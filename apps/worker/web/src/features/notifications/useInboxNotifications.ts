@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   api,
-  formatUserError,
+  formatUserErrorDetail,
   getSessionGeneration,
   type NotificationItem,
   type UnreadNotificationsByKind,
+  type UserFacingError,
 } from "../../api";
 import {
   applyOptimisticReadAll,
@@ -88,7 +89,7 @@ export function useInboxNotifications({
   const [loading, setLoading] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [markingAll, setMarkingAll] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<UserFacingError | null>(null);
 
   const lastUnreadCheckAtRef = useRef(0);
   const unreadInFlightRef = useRef(false);
@@ -218,7 +219,7 @@ export function useInboxNotifications({
         lastUnreadCheckAtRef.current = Date.now();
       } catch (reason) {
         if (session !== getSessionGeneration() || requestId !== listRequestRef.current) return;
-        setError(formatUserError(reason));
+        setError(formatUserErrorDetail(reason));
       } finally {
         if (session === getSessionGeneration() && requestId === listRequestRef.current) {
           setLoading(false);
@@ -265,7 +266,7 @@ export function useInboxNotifications({
         }
       } catch (reason) {
         if (session === getSessionGeneration()) {
-          setError(formatUserError(reason));
+          setError(formatUserErrorDetail(reason));
           if (openRef.current) void loadPage(filter, category, null);
           else void refreshUnread(true);
         }
@@ -317,13 +318,37 @@ export function useInboxNotifications({
       }
     } catch (reason) {
       if (session !== getSessionGeneration()) return;
-      setError(formatUserError(reason));
+      setError(formatUserErrorDetail(reason));
       if (openRef.current) void loadPage(filter, category, null);
       else void refreshUnread(true);
     } finally {
       if (session === getSessionGeneration()) setMarkingAll(false);
     }
   }, [userId, markingAll, loading, unreadCount, unreadByKind, items, filter, category, loadPage, refreshUnread]);
+
+  const changeFilter = useCallback(
+    (next: NotificationFilter) => {
+      if (next === filter) return;
+      setItems([]);
+      setNextCursor(null);
+      setError(null);
+      if (openRef.current && userId) setLoading(true);
+      setFilter(next);
+    },
+    [filter, userId],
+  );
+
+  const changeCategory = useCallback(
+    (next: NotificationCategoryFilter) => {
+      if (next === category) return;
+      setItems([]);
+      setNextCursor(null);
+      setError(null);
+      if (openRef.current && userId) setLoading(true);
+      setCategory(next);
+    },
+    [category, userId],
+  );
 
   const badgeUnreadCount = useMemo(
     () => computeBadgeUnreadCount(unreadCount, unreadByKind, mutedDotCategories),
@@ -338,9 +363,9 @@ export function useInboxNotifications({
     toggleMutedDotCategory,
     resetMutedDotCategories,
     filter,
-    setFilter,
+    setFilter: changeFilter,
     category,
-    setCategory,
+    setCategory: changeCategory,
     items,
     nextCursor,
     loading,

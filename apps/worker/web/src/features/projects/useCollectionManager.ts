@@ -1,6 +1,13 @@
 import { COLLECTION_LIMITS } from "@workshop/domain";
 import { useEffect, useReducer, useRef, useState } from "react";
-import { ApiError, type AuthorCollection, api, formatUserError } from "../../api";
+import {
+  ApiError,
+  type AuthorCollection,
+  api,
+  formatUserErrorDetail,
+  type ReportRequiredError,
+  type UserFacingError,
+} from "../../api";
 import { useConfirm } from "../../components/ui/confirm-dialog";
 import { useAsyncAction } from "../../hooks/useAsyncAction";
 import { closedEditor, collectionEditor, hasCollectionEdits } from "./collectionEditor";
@@ -8,17 +15,20 @@ import { closedEditor, collectionEditor, hasCollectionEdits } from "./collection
 export type CollectionManagerOptions = {
   canAuthor?: boolean;
   collections: AuthorCollection[];
+  collectionsError?: UserFacingError | null;
+  projectsError?: UserFacingError | null;
   loading: boolean;
   stale: boolean;
-  onReload: (scope: "collection" | "collectionWrite") => Promise<void>;
+  onReload: (scope?: "collection" | "collectionWrite") => Promise<void>;
   onDirtyChange: (dirty: boolean) => void;
   onNotice: (message: string) => void;
-  onError: (message: string) => void;
+  onError: ReportRequiredError;
 };
 
 export function useCollectionManager({
   canAuthor = true,
   collections,
+  collectionsError = null,
   loading,
   stale,
   onReload,
@@ -67,7 +77,7 @@ export function useCollectionManager({
 
   const collectionsFull = collections.length >= COLLECTION_LIMITS.maxCollectionsPerAuthor;
   const projectsFull = selectedIds.length >= COLLECTION_LIMITS.maxProjectsPerCollection;
-  const createBlocked = loading || stale || busy || collectionsFull;
+  const createBlocked = loading || stale || Boolean(collectionsError) || busy || collectionsFull;
   const canSave =
     canAuthor &&
     !busy &&
@@ -145,7 +155,7 @@ export function useCollectionManager({
       if (original && reason instanceof ApiError && reason.status === 412) {
         await readLatest();
       } else {
-        onError(formatUserError(reason));
+        onError(formatUserErrorDetail(reason));
       }
     } finally {
       setSaving(false);

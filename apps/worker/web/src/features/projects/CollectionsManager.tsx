@@ -1,11 +1,21 @@
 import { COLLECTION_LIMITS } from "@workshop/domain";
 import { FolderPlus, Pencil, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { ApiError, type AuthorCollection, type AuthorProject, api, formatUserError } from "../../api";
+import {
+  ApiError,
+  type AuthorCollection,
+  type AuthorProject,
+  api,
+  formatUserErrorDetail,
+  type ReportRequiredError,
+  type UserFacingError,
+} from "../../api";
 import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { ConfirmDialog } from "../../components/ui/confirm-dialog";
+import { DiagnosticDetails } from "../../components/ui/diagnostic-details";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
+import { InlineErrorBanner, LoadErrorPanel, RequestIdBadge } from "../../components/ui/error-state";
 import { Input } from "../../components/ui/input";
 import { Textarea } from "../../components/ui/textarea";
 import { collectionMembership } from "./collectionMembership";
@@ -28,8 +38,74 @@ function focusConflict(element: HTMLDivElement | null) {
   element?.focus();
 }
 
+export function CollectionProjectsFieldset({
+  projects,
+  projectsError = null,
+  loading = false,
+  selectedIds,
+  saving,
+  projectsFull,
+  onToggleProject,
+  onReload,
+}: {
+  projects: AuthorProject[];
+  projectsError?: UserFacingError | null;
+  loading?: boolean;
+  selectedIds: readonly string[];
+  saving: boolean;
+  projectsFull: boolean;
+  onToggleProject: (projectId: string) => void;
+  onReload: () => void;
+}) {
+  return (
+    <fieldset className="m-0 rounded-lg border border-border px-3 py-2.5">
+      <legend className="px-1 text-compact text-muted">选择收录的本人作品（已选 {selectedIds.length} 个）</legend>
+      {projectsFull ? (
+        <p className="mb-1.5 mt-0 text-compact text-warning" role="status">
+          每个合集最多收录 {COLLECTION_LIMITS.maxProjectsPerCollection} 个作品。要换作品，请先取消勾选。
+        </p>
+      ) : null}
+      {loading && projects.length === 0 ? (
+        <p className={WS_STATE} role="status">
+          正在加载作品列表…
+        </p>
+      ) : projects.length === 0 && projectsError ? (
+        <InlineErrorBanner title="无法加载本人作品列表" error={projectsError} onRetry={onReload} retrying={loading} />
+      ) : projects.length === 0 ? (
+        <p className={WS_MUTED}>你还没有创建任何项目，可先保存空合集。</p>
+      ) : (
+        <div className="grid max-h-[200px] gap-1.5 overflow-y-auto">
+          {projects.map((item) => (
+            <label key={item.project.id} className={WS_CHECK_ROW}>
+              <input
+                type="checkbox"
+                className={WS_CHECKBOX}
+                checked={selectedIds.includes(item.project.id)}
+                disabled={saving || (projectsFull && !selectedIds.includes(item.project.id))}
+                onChange={() => onToggleProject(item.project.id)}
+              />
+              <span className="min-w-0 flex-auto [overflow-wrap:anywhere]">{item.project.title}</span>
+              <small className="ml-auto shrink-0 whitespace-nowrap text-dim">
+                {item.project.visibility === "public" && item.project.publishedVersionId ? "公开" : "未公开"}
+              </small>
+            </label>
+          ))}
+        </div>
+      )}
+    </fieldset>
+  );
+}
+
 export function CollectionsManager({ projects, ...options }: CollectionManagerOptions & { projects: AuthorProject[] }) {
-  const { canAuthor = true, collections, loading, stale, onReload } = options;
+  const {
+    canAuthor = true,
+    collections,
+    collectionsError = null,
+    projectsError = null,
+    loading,
+    stale,
+    onReload,
+  } = options;
   const {
     draft,
     dispatch,
@@ -52,6 +128,7 @@ export function CollectionsManager({ projects, ...options }: CollectionManagerOp
     confirmDelete,
   } = useCollectionManager(options);
   const { editing, title, description, selectedIds, conflict } = draft;
+  const staleError = collectionsError ?? projectsError;
   return (
     <section className="min-w-0 text-sm text-ink" aria-labelledby="author-collections-heading">
       <div className={WS_HEADING}>
@@ -73,20 +150,42 @@ export function CollectionsManager({ projects, ...options }: CollectionManagerOp
       </div>
 
       {stale && !loading ? (
-        <Alert role="alert" tone="warning">
-          合集修改已生效，但列表刷新失败。请重新读取，无需重复操作。
-          <button type="button" className={WS_BTN} disabled={busy} onClick={() => void onReload("collectionWrite")}>
-            重新读取合集
-          </button>
+        <Alert role="alert" tone="warning" className="mb-3 flex flex-col gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>合集修改已生效，但列表刷新失败。请重新读取，无需重复操作。</span>
+            <button type="button" className={WS_BTN} disabled={busy} onClick={() => void onReload("collectionWrite")}>
+              重新读取合集
+            </button>
+          </div>
+          <RequestIdBadge requestId={staleError?.requestId} tone="warning" className="mt-0 self-start" />
+          <DiagnosticDetails detail={staleError?.detail} tone="warning" className="mt-0.5" />
         </Alert>
       ) : null}
-      {canAuthor && collectionsFull ? (
+      {!stale && !loading && collectionsError && collections.length > 0 ? (
+        <InlineErrorBanner
+          title="刷新合集列表失败"
+          error={collectionsError}
+          onRetry={() => void onReload()}
+          retrying={loading}
+          className="mb-3"
+        />
+      ) : null}
+      {canAuthor && !collectionsError && collectionsFull ? (
         <p className={WS_MUTED}>
           最多可创建 {COLLECTION_LIMITS.maxCollectionsPerAuthor} 个合集。如需新建，请先删除一个合集。
         </p>
       ) : null}
       {loading && collections.length === 0 ? <p className={WS_STATE}>正在加载合集…</p> : null}
-      {!loading && !stale && collections.length === 0 ? (
+      {!loading && !stale && collectionsError && collections.length === 0 ? (
+        <LoadErrorPanel
+          title="无法加载作品合集"
+          description="这只是暂时读取失败，您已创建的合集与作品不会因此丢失。"
+          error={collectionsError}
+          retrying={loading}
+          onRetry={() => void onReload()}
+        />
+      ) : null}
+      {!loading && !stale && !collectionsError && collections.length === 0 ? (
         <p className={WS_MUTED}>
           {canAuthor
             ? "还没有合集，点击右上角「新建合集」即可串联多个作品。"
@@ -190,37 +289,16 @@ export function CollectionsManager({ projects, ...options }: CollectionManagerOp
                 onChange={(event) => dispatch({ type: "description", value: event.target.value })}
               />
             </label>
-            <fieldset className="m-0 rounded-lg border border-border px-3 py-2.5">
-              <legend className="px-1 text-compact text-muted">
-                选择收录的本人作品（已选 {selectedIds.length} 个）
-              </legend>
-              {projectsFull ? (
-                <p className="mb-1.5 mt-0 text-compact text-warning" role="status">
-                  每个合集最多收录 {COLLECTION_LIMITS.maxProjectsPerCollection} 个作品。要换作品，请先取消勾选。
-                </p>
-              ) : null}
-              {projects.length === 0 ? (
-                <p className={WS_MUTED}>你还没有创建任何项目，可先保存空合集。</p>
-              ) : (
-                <div className="grid max-h-[200px] gap-1.5 overflow-y-auto">
-                  {projects.map((item) => (
-                    <label key={item.project.id} className={WS_CHECK_ROW}>
-                      <input
-                        type="checkbox"
-                        className={WS_CHECKBOX}
-                        checked={selectedIds.includes(item.project.id)}
-                        disabled={saving || (projectsFull && !selectedIds.includes(item.project.id))}
-                        onChange={() => toggleProject(item.project.id)}
-                      />
-                      <span className="min-w-0 flex-auto [overflow-wrap:anywhere]">{item.project.title}</span>
-                      <small className="ml-auto shrink-0 whitespace-nowrap text-dim">
-                        {item.project.visibility === "public" && item.project.publishedVersionId ? "公开" : "未公开"}
-                      </small>
-                    </label>
-                  ))}
-                </div>
-              )}
-            </fieldset>
+            <CollectionProjectsFieldset
+              projects={projects}
+              projectsError={projectsError}
+              loading={loading}
+              selectedIds={selectedIds}
+              saving={saving}
+              projectsFull={projectsFull}
+              onToggleProject={toggleProject}
+              onReload={() => void onReload()}
+            />
           </div>
           <div className="flex justify-end gap-2 border-t border-border px-5 py-3.5">
             <Button
@@ -272,6 +350,8 @@ export function ProjectCollectionsField({
   projectId,
   initialCollectionIds,
   collections,
+  collectionsError = null,
+  collectionsLoading = false,
   busy,
   setBusy,
   onSaved,
@@ -284,13 +364,15 @@ export function ProjectCollectionsField({
   projectId: string;
   initialCollectionIds: string[];
   collections: AuthorCollection[];
+  collectionsError?: UserFacingError | null;
+  collectionsLoading?: boolean;
   busy: boolean;
   setBusy: (busy: boolean) => void;
   onSaved: (collectionIds: string[]) => Promise<void>;
   onReloadMemberships: () => Promise<void>;
   onDirtyChange: (dirty: boolean) => void;
   onNotice: (message: string) => void;
-  onError: (message: string) => void;
+  onError: ReportRequiredError;
 }) {
   const [edits, setEdits] = useState(() => new Map<string, boolean>());
   const [selectionRemoved, setSelectionRemoved] = useState(false);
@@ -332,6 +414,18 @@ export function ProjectCollectionsField({
     }
   }
 
+  async function retryCollectionsLoad(): Promise<void> {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await onReloadMemberships();
+    } catch {
+      // collectionsError is updated by onReloadMemberships.
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function saveMembership(): Promise<void> {
     if (!canSave) return;
     setBusy(true);
@@ -345,7 +439,7 @@ export function ProjectCollectionsField({
       if (reason instanceof ApiError && reason.status === 412) {
         setRecovery("stale");
       } else {
-        onError(formatUserError(reason));
+        onError(formatUserErrorDetail(reason));
       }
     } finally {
       setBusy(false);
@@ -357,10 +451,18 @@ export function ProjectCollectionsField({
       <h3 className="m-0 text-base font-semibold text-ink">所属作品合集</h3>
       {conflict ? (
         <div key={conflict} role="alert" tabIndex={-1} ref={focusConflict}>
-          <Alert tone="warning">
-            项目的合集归属已在其他地方更新。本次未保存，仍保留你的勾选修改。
-            <br />
-            {conflict === "read-failed" ? "未能读取最新归属，请重试。" : "请先读取最新归属，再核对并保存。"}
+          <Alert tone="warning" className="flex flex-col gap-1.5">
+            <span>
+              项目的合集归属已在其他地方更新。本次未保存，仍保留你的勾选修改。
+              <br />
+              {conflict === "read-failed" ? "未能读取最新归属，请重试。" : "请先读取最新归属，再核对并保存。"}
+            </span>
+            {conflict === "read-failed" ? (
+              <>
+                <RequestIdBadge requestId={collectionsError?.requestId} tone="warning" className="mt-0 self-start" />
+                <DiagnosticDetails detail={collectionsError?.detail} tone="warning" className="mt-0.5" />
+              </>
+            ) : null}
           </Alert>
         </div>
       ) : recovery === "reloaded" ? (
@@ -373,7 +475,27 @@ export function ProjectCollectionsField({
           有勾选的合集已不可用，已从本次选择中移除。
         </p>
       ) : null}
-      {collections.length === 0 ? (
+      {!conflict && !collectionsLoading && collectionsError && collections.length > 0 ? (
+        <InlineErrorBanner
+          title="合集列表刷新失败"
+          error={collectionsError}
+          onRetry={() => void retryCollectionsLoad()}
+          retrying={busy}
+        />
+      ) : null}
+      {collectionsLoading && collections.length === 0 ? (
+        <p className={WS_STATE} role="status">
+          正在加载合集…
+        </p>
+      ) : collectionsError && collections.length === 0 ? (
+        <LoadErrorPanel
+          title="无法加载作品合集"
+          description="暂时无法读取您的合集列表，当前作品的合集归属不会丢失。"
+          error={collectionsError}
+          retrying={busy}
+          onRetry={() => void retryCollectionsLoad()}
+        />
+      ) : collections.length === 0 ? (
         <p className={WS_MUTED}>暂无合集，可在「我的项目」页面新建系列合集。</p>
       ) : (
         <>

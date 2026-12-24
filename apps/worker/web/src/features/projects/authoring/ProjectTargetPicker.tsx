@@ -1,9 +1,10 @@
 import { clsx } from "clsx";
 import { Search, X } from "lucide-react";
 import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { api, type ProjectSummary } from "../../../api";
+import { api, formatUserErrorDetail, type ProjectSummary, type UserFacingError } from "../../../api";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
+import { RequestIdBadge } from "../../../components/ui/error-state";
 import { Input } from "../../../components/ui/input";
 
 const RAW_PROJECT_ID_RE = /^[A-Za-z0-9_-]{8,80}$/;
@@ -49,6 +50,8 @@ export function ProjectTargetPicker({
 }) {
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<ProjectSummary[] | null>([]);
+  const [searchError, setSearchError] = useState<UserFacingError | null>(null);
+  const [searchRetry, setSearchRetry] = useState(0);
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [activeId, setActiveId] = useState<string | null>(null);
   const [selected, setSelected] = useState<ProjectSummary | null>(null);
@@ -78,6 +81,7 @@ export function ProjectTargetPicker({
   }, [projectId, selected?.id]);
 
   useEffect(() => {
+    void searchRetry;
     const trimmed = query.trim();
     if (!trimmed || /^https?:\/\//i.test(trimmed)) return;
     let active = true;
@@ -85,17 +89,23 @@ export function ProjectTargetPicker({
       void api
         .projects({ search: trimmed, limit: 8 })
         .then((res) => {
-          if (active) setResults(res.items);
+          if (active) {
+            setResults(res.items);
+            setSearchError(null);
+          }
         })
-        .catch(() => {
-          if (active) setResults([]);
+        .catch((reason: unknown) => {
+          if (active) {
+            setResults([]);
+            setSearchError(formatUserErrorDetail(reason));
+          }
         });
     }, 250);
     return () => {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [query]);
+  }, [query, searchRetry]);
 
   const directId = extractPastedProjectId(query);
   const showDropdown = !disabled && dropdownOpen && query.trim().length > 0;
@@ -130,6 +140,7 @@ export function ProjectTargetPicker({
     onSelect(id);
     setQuery("");
     setResults([]);
+    setSearchError(null);
     closeDropdown();
   }
 
@@ -234,6 +245,7 @@ export function ProjectTargetPicker({
                 return;
               }
               setQuery(next);
+              setSearchError(null);
               setResults(next.trim() && !isUrl ? null : []);
               setActiveId(null);
               setDropdownOpen(true);
@@ -252,6 +264,30 @@ export function ProjectTargetPicker({
           aria-busy={results === null}
         >
           {results === null ? <p className="m-0 px-2.5 py-2 text-compact text-muted">正在搜索站内作品…</p> : null}
+          {searchError ? (
+            <div
+              className="flex flex-col gap-1.5 rounded-md border border-danger-border/70 bg-danger-soft px-2.5 py-2 text-compact text-[#ffddd6]"
+              role="alert"
+              onMouseDown={(event) => event.preventDefault()}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="min-w-0 [overflow-wrap:anywhere]">搜索失败：{searchError.message}</span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    setSearchError(null);
+                    setResults(null);
+                    setSearchRetry((count) => count + 1);
+                  }}
+                >
+                  重试
+                </Button>
+              </div>
+              <RequestIdBadge requestId={searchError.requestId} tone="danger" className="mt-0 self-start" />
+            </div>
+          ) : null}
           {options.map(({ id, project }, index) => (
             <button
               id={`${listId}-${index}`}
@@ -283,7 +319,7 @@ export function ProjectTargetPicker({
               </span>
             </button>
           ))}
-          {results !== null && options.length === 0 ? (
+          {results !== null && !searchError && options.length === 0 ? (
             <p className="m-0 px-2.5 py-2 text-compact text-muted">
               未找到匹配作品，可更换关键词，或直接粘贴作品链接 / 项目 ID。
             </p>

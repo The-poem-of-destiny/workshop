@@ -4,16 +4,19 @@ import { lazy, type ReactNode, useCallback, useEffect, useMemo, useRef, useState
 import {
   ApiError,
   api,
-  formatApiErrorMessage,
-  formatUserError,
+  formatEmbeddedApiError,
+  formatUserErrorDetail,
   getSessionGeneration,
   type HomeResponse,
   type ProjectSummary,
+  type ReportError,
+  type UserFacingError,
 } from "./api";
 import { IntroSplash } from "./components/IntroSplash";
 import { TurnstileDialog } from "./components/TurnstileDialog";
 import { ConfirmProvider } from "./components/ui/confirm-dialog";
 import { DiagnosticDetails } from "./components/ui/diagnostic-details";
+import { RequestIdBadge } from "./components/ui/error-state";
 import { ToastViewport, useToastQueue } from "./components/ui/toast";
 import { useCatalogue } from "./features/catalogue/useCatalogue";
 import { WorkshopCatalogue } from "./features/catalogue/WorkshopCatalogue";
@@ -55,11 +58,13 @@ function StatusNotice({
   title,
   body,
   detail,
+  requestId,
   reset,
 }: {
   title: string;
   body: string;
   detail?: string | null;
+  requestId?: string | null;
   reset?: boolean;
 }) {
   const [, tick] = useState(0);
@@ -79,6 +84,7 @@ function StatusNotice({
             {`距离下次额度刷新还有 ${hms[0]} 小时 ${hms[1]} 分 ${hms[2]} 秒（北京时间 08:00）`}
           </p>
         )}
+        <RequestIdBadge requestId={requestId} tone="danger" />
         {detail && <DiagnosticDetails detail={detail} tone="danger" />}
       </section>
     </main>
@@ -212,27 +218,26 @@ function useExternalUrlOpener(setNotice: (message: string) => void) {
   return { openExternalUrl, bindHostBridge, openLink };
 }
 
-function useHomeErrorSync(home: HomeLoadState, setError: (message: string | null, detail?: string | null) => void) {
+function useHomeErrorSync(home: HomeLoadState, setError: ReportError) {
   useEffect(() => {
     if (home.status === "error") {
-      const detail =
-        home.error instanceof ApiError && typeof home.error.details === "string" ? home.error.details : null;
-      setError(
-        home.error instanceof Error ? formatUserError(home.error) : "服务暂时繁忙，请稍后刷新页面再试。",
-        detail,
-      );
+      setError(formatUserErrorDetail(home.error));
     } else if (home.status === "ready" && !home.data.site.ok) {
-      const siteErr = home.data.site.error;
-      const detail = typeof siteErr.details === "string" ? siteErr.details : null;
-      setError(formatApiErrorMessage(500, siteErr.code, siteErr.message, siteErr.details), detail);
+      setError(formatEmbeddedApiError(home.data.site.error));
     }
   }, [home, setError]);
 }
 
 function useAppFeedback() {
-  const [errorState, setErrorState] = useState<{ message: string; detail: string | null } | null>(null);
-  const setError = useCallback((message: string | null, detail: string | null = null) => {
-    setErrorState(message ? { message, detail } : null);
+  const [errorState, setErrorState] = useState<UserFacingError | null>(null);
+  const setError = useCallback<ReportError>((error, detail = null, requestId = null) => {
+    if (error === null) {
+      setErrorState(null);
+    } else if (typeof error === "string") {
+      setErrorState(error ? { message: error, detail, ...(requestId ? { requestId } : {}) } : null);
+    } else {
+      setErrorState(error.message ? error : null);
+    }
   }, []);
   const { toasts, pushToast, dismissToast, dismissToastByKey, clearToasts } = useToastQueue();
   const setNotice = useCallback(
@@ -248,6 +253,7 @@ function useAppFeedback() {
   return {
     error: errorState?.message ?? null,
     errorDetail: errorState?.detail ?? null,
+    errorRequestId: errorState?.requestId ?? null,
     setError,
     toasts,
     pushToast,
@@ -311,7 +317,7 @@ function useInboxNavigation({
   setSelected: (project: ProjectSummary | null) => void;
   setInitialProjectSelection: (selection: { id: string; tab: EditorTabId; nonce: number } | null) => void;
   setNotice: (message: string | null) => void;
-  setError: (message: string | null) => void;
+  setError: ReportError;
   leaveCatalogueDetail: (finish?: () => void) => void;
   openCatalogueDetail: (project: ProjectSummary | null) => void;
   readDetailExitState: () => DetailExitState;
@@ -452,7 +458,7 @@ function useInboxNavigation({
           setNotice("该项目当前未公开或已删除，可在「我的项目」中查看。");
           return;
         }
-        setError(formatUserError(reason));
+        setError(formatUserErrorDetail(reason));
       });
   };
 
@@ -529,11 +535,19 @@ function useAgentToolControls(
 function renderUnavailableNotice(home: HomeLoadState, installedAvailable: boolean) {
   if (home.status !== "error" || !(home.error instanceof ApiError) || home.error.status !== 503) return null;
   if (home.error.code === "maintenance") {
-    return <StatusNotice title="工坊维护中" body="请稍后刷新页面再试。" />;
+    return <StatusNotice title="工坊维护中" body="请稍后刷新页面再试。" requestId={home.error.requestId} />;
   }
   if (home.error.code === "quota_exceeded" && !installedAvailable) {
     const quotaDetail = typeof home.error.details === "string" ? home.error.details : null;
-    return <StatusNotice title="今日云端额度已用完" body={home.error.message} detail={quotaDetail} reset />;
+    return (
+      <StatusNotice
+        title="今日云端额度已用完"
+        body={home.error.message}
+        detail={quotaDetail}
+        requestId={home.error.requestId}
+        reset
+      />
+    );
   }
   return null;
 }
@@ -575,8 +589,17 @@ function WorkshopApp() {
   const detailOpener = useRef<HTMLElement | null>(null);
   const { selected, setSelected, clearSavedScroll, openProjectDetail, closeProjectDetail } =
     useSelectedProjectDetail(discordPrompt);
-  const { error, errorDetail, setError, toasts, pushToast, dismissToast, dismissToastByKey, setNotice } =
-    useAppFeedback();
+  const {
+    error,
+    errorDetail,
+    errorRequestId,
+    setError,
+    toasts,
+    pushToast,
+    dismissToast,
+    dismissToastByKey,
+    setNotice,
+  } = useAppFeedback();
   const params = new URLSearchParams(location.search);
   const embedded = params.get("embed") === "1";
   const hostToolbar = embedded && params.get("hostToolbar") === "1";
@@ -795,8 +818,9 @@ function WorkshopApp() {
           <WorkshopMessages
             site={site}
             view={view}
-            error={loginError ?? error}
-            errorDetail={loginError ? null : errorDetail}
+            error={loginError?.message ?? error}
+            errorDetail={loginError ? loginError.detail : errorDetail}
+            errorRequestId={loginError ? loginError.requestId : errorRequestId}
             dismissError={loginError ? dismissLoginError : () => setError(null)}
             authInviteHint={Boolean(loginError && authInviteHint)}
             pendingPolicyUser={pendingPolicyUser}

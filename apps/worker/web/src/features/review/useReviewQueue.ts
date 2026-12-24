@@ -1,6 +1,12 @@
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
-import type { AdminSubmissionDetail, AdminSubmissionListItem, AdminSubmissionListResponse } from "../../api";
-import { api, formatUserError, subscribeSessionChange } from "../../api";
+import type {
+  AdminSubmissionDetail,
+  AdminSubmissionListItem,
+  AdminSubmissionListResponse,
+  ReportRequiredError,
+  UserFacingError,
+} from "../../api";
+import { api, formatUserErrorDetail, subscribeSessionChange } from "../../api";
 import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
 import { useReviewPolling } from "./useReviewPolling";
 import { useReviewSelection } from "./useReviewSelection";
@@ -39,7 +45,7 @@ function nextVisibleItem(visibleItems: AdminSubmissionListItem[], currentId: str
   return remaining.length > 0 ? (remaining[Math.min(Math.max(index, 0), remaining.length - 1)] ?? null) : null;
 }
 
-type ReviewQueueOptions = { onError: (message: string) => void; onNotice: (message: string) => void };
+type ReviewQueueOptions = { onError: ReportRequiredError; onNotice: (message: string) => void };
 export function useReviewQueue({ onError, onNotice }: ReviewQueueOptions) {
   const [items, setItems] = useState<AdminSubmissionListItem[]>([]);
   const [polling, setPolling] = useState(false);
@@ -47,7 +53,7 @@ export function useReviewQueue({ onError, onNotice }: ReviewQueueOptions) {
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadingQueue, setLoadingQueue] = useState(true);
-  const [queueError, setQueueError] = useState<string | null>(null);
+  const [queueError, setQueueError] = useState<UserFacingError | null>(null);
   const [query, setQuery] = useState("");
   const queueGuard = useSessionRequestGuard();
   const loadMoreGuard = useSessionRequestGuard();
@@ -115,9 +121,9 @@ export function useReviewQueue({ onError, onNotice }: ReviewQueueOptions) {
       else if (current) clearSelection();
     } catch (value) {
       if (!req.isCurrent()) return;
-      const message = formatUserError(value);
-      setQueueError(message);
-      onError(message);
+      const formatted = formatUserErrorDetail(value);
+      setQueueError(formatted);
+      onError(formatted);
     } finally {
       if (req.isCurrent()) setLoadingQueue(false);
     }
@@ -136,7 +142,7 @@ export function useReviewQueue({ onError, onNotice }: ReviewQueueOptions) {
       setNextCursor(result.nextCursor);
     } catch (value) {
       if (!req.isCurrent()) return;
-      onError(formatUserError(value));
+      onError(formatUserErrorDetail(value));
     } finally {
       if (req.isCurrent()) {
         loadingMoreRef.current = false;

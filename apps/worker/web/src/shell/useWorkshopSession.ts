@@ -2,12 +2,14 @@ import { type MutableRefObject, useEffect, useEffectEvent, useRef, useState } fr
 import {
   ApiError,
   api,
-  formatUserError,
+  formatUserErrorDetail,
   getSessionGeneration,
   type MeResponse,
   setSessionToken,
   subscribeSessionChange,
+  type UserFacingError,
   type UserPolicyState,
+  withErrorPrefix,
 } from "../api";
 import { type ExternalUrlOpenResult, openDeviceLoginUrl } from "../lib/install-bridge";
 import {
@@ -54,7 +56,7 @@ async function executeOAuthFlow({
   setLoginFallback: (url: string | null) => void;
   setNotice: Feedback["setNotice"];
   onSuccess: (token: string, notify: boolean) => Promise<void>;
-  onFailure: (message: string, hasExplicitInvite?: boolean) => void;
+  onFailure: (error: UserFacingError, hasExplicitInvite?: boolean) => void;
 }): Promise<void> {
   if (mode === "browser") {
     const { flow } = await api.createAuthFlow("browser");
@@ -70,7 +72,7 @@ async function executeOAuthFlow({
       if (data.type === "oauth-error" && typeof data.error === "string") {
         controller.abort();
         if (loginController.current === controller) loginController.current = null;
-        onFailure(formatUserError(data.error), typeof data.inviteUrl === "string" && data.inviteUrl.length > 0);
+        onFailure(formatUserErrorDetail(data.error), typeof data.inviteUrl === "string" && data.inviteUrl.length > 0);
         return;
       }
       if (data.type !== "oauth-success" || typeof data.token !== "string") return;
@@ -111,7 +113,7 @@ async function executeOAuthFlow({
   try {
     await finishDeviceLogin(login, controller, (token) => onSuccess(token, true));
   } catch (reason) {
-    if (loginController.current === controller) onFailure(formatUserError(reason));
+    if (loginController.current === controller) onFailure(formatUserErrorDetail(reason));
   } finally {
     if (loginController.current === controller) {
       forgetDeviceLogin(login);
@@ -133,8 +135,8 @@ export function useWorkshopSession({
   const [policyDialogOpen, setPolicyDialogOpen] = useState(false);
   const [authInviteHint, setAuthInviteHint] = useState(false);
   const [loginFallback, setLoginFallback] = useState<string | null>(null);
-  const [sessionError, setSessionError] = useState(false);
-  const [loginError, setLoginError] = useState<string | null>(null);
+  const [sessionError, setSessionError] = useState<UserFacingError | null>(null);
+  const [loginError, setLoginError] = useState<UserFacingError | null>(null);
   const loginController = useRef<AbortController | null>(null);
   const deviceLogin = useRef<DeviceLogin | null>(null);
   const promptedGeneration = useRef<number>(-1);
@@ -156,7 +158,7 @@ export function useWorkshopSession({
 
   async function refreshMe(attempt?: { signal: AbortSignal; notify: boolean; token: string }): Promise<void> {
     if (!api.hasSession(attempt?.token)) {
-      if (attempt) setLoginError(STORAGE_ERROR);
+      if (attempt) setLoginError({ message: STORAGE_ERROR, detail: null });
       setAccount(null);
       return;
     }
@@ -166,12 +168,12 @@ export function useWorkshopSession({
       // Clearing site data outside the app does not advance the in-memory generation.
       if (attempt && !api.hasSession(attempt.token)) {
         setAccount(null);
-        setLoginError("登录状态已变化，请重新登录。");
+        setLoginError({ message: "登录状态已变化，请重新登录。", detail: null });
         return false;
       }
       return true;
     }
-    setSessionError(false);
+    setSessionError(null);
     try {
       const value = await api.me(attempt?.signal);
       if (!stillCurrent()) return;
@@ -188,9 +190,9 @@ export function useWorkshopSession({
       if (reason instanceof ApiError && reason.status === 401) {
         setSessionToken(null);
         setAccount(null);
-        if (attempt) setLoginError(formatUserError(reason));
+        if (attempt) setLoginError(formatUserErrorDetail(reason));
       } else {
-        setSessionError(true);
+        setSessionError(withErrorPrefix("无法恢复登录状态：", reason));
       }
     }
   }
@@ -210,7 +212,7 @@ export function useWorkshopSession({
     setAuthInviteHint(false);
     setAccount(null);
     setPolicyDialogOpen(false);
-    setSessionError(false);
+    setSessionError(null);
     if (api.hasSession()) {
       void refreshMe();
     } else {
@@ -235,7 +237,7 @@ export function useWorkshopSession({
     loginController.current = controller;
     setLoginError(null);
     setNotice(null);
-    setSessionError(false);
+    setSessionError(null);
     setAuthInviteHint(false);
     setLoginFallback(null);
     void executeOAuthFlow({
@@ -260,21 +262,21 @@ export function useWorkshopSession({
           internalSessionChange.current = false;
         }
         if (!stored) {
-          setLoginError(STORAGE_ERROR);
+          setLoginError({ message: STORAGE_ERROR, detail: null });
           return;
         }
         await refreshMe({ signal: controller.signal, notify, token });
       },
-      onFailure: (message, hasExplicitInvite = false) => {
+      onFailure: (error, hasExplicitInvite = false) => {
         setLoginFallback(null);
         setNotice(null);
-        setLoginError(message);
-        setAuthInviteHint(hasExplicitInvite || isGuildAdmissionError(message));
+        setLoginError(error);
+        setAuthInviteHint(hasExplicitInvite || isGuildAdmissionError(error.message));
       },
     }).catch((reason) => {
       if (loginController.current !== controller) return;
       loginController.current = null;
-      setLoginError(formatUserError(reason));
+      setLoginError(formatUserErrorDetail(reason));
     });
   }
 
@@ -285,7 +287,7 @@ export function useWorkshopSession({
       forgetDeviceLogin(resumeDeviceLogin());
       return;
     }
-    const pending = resumeDeviceLogin(setLoginError);
+    const pending = resumeDeviceLogin((message) => setLoginError({ message, detail: null }));
     if (pending) startLogin(pending);
   });
 
@@ -332,12 +334,12 @@ export function useWorkshopSession({
       .then(() => {
         if (generation !== getSessionGeneration() && api.hasSession()) return;
         setAccount(null);
-        setSessionError(false);
+        setSessionError(null);
         void setView("browse");
       })
-      .catch(() => {
+      .catch((reason) => {
         if (generation === getSessionGeneration()) {
-          setLoginError("退出登录失败，请检查网络后再次点击退出登录。");
+          setLoginError(withErrorPrefix("退出登录失败：", reason));
         }
       });
   }

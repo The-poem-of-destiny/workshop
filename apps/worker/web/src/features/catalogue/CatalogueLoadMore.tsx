@@ -1,6 +1,9 @@
 import { clsx } from "clsx";
 import { ArrowUp, LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import type { UserFacingError } from "../../api";
+import { DiagnosticDetails } from "../../components/ui/diagnostic-details";
+import { RequestIdBadge } from "../../components/ui/error-state";
 import { CATALOGUE_LOAD_MORE_BTN_CLASS } from "../projects/CardMetaParts";
 import {
   computeTouchPullPx,
@@ -160,7 +163,7 @@ export function CatalogueLoadMoreFooter({
   total: number;
   nextCursor: string | null;
   loadingMore: boolean;
-  loadMoreError: string | null;
+  loadMoreError: UserFacingError | null;
   onLoadMore: () => void;
 }) {
   const canDeliberateLoad = visible && nextCursor !== null && !loadingMore && !loadMoreError;
@@ -179,8 +182,13 @@ export function CatalogueLoadMoreFooter({
       style={pullPx > 0 ? { transform: `translateY(-${Math.round(pullPx * 0.28)}px)` } : undefined}
     >
       {loadMoreError ? (
-        <div className="flex flex-col items-center gap-2.5 text-sm text-danger" role="alert">
-          <span>{loadMoreError}</span>
+        <div
+          className="flex w-[min(100%,460px)] flex-col items-center gap-2 text-center text-sm text-danger"
+          role="alert"
+        >
+          <span className="[overflow-wrap:anywhere]">{loadMoreError.message}</span>
+          <RequestIdBadge requestId={loadMoreError.requestId} tone="danger" className="mt-0" />
+          <DiagnosticDetails detail={loadMoreError.detail} tone="danger" className="w-full text-left" />
           <button type="button" className={CATALOGUE_LOAD_MORE_BTN_CLASS} onClick={onLoadMore}>
             重试加载更多
           </button>

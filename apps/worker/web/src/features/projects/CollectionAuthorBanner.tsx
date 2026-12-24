@@ -12,7 +12,7 @@ export function CollectionAuthorBanner({
 }: {
   author: { id: string; name: string } | null;
   collection: { id: string; title: string } | null;
-  total: number;
+  total: number | null;
   onSelectAuthor: (author: { id: string; name: string }) => void;
   onSelectCollection: (collection: { id: string; title: string }) => void;
   onClearScope: () => void;
@@ -69,6 +69,7 @@ export function CollectionAuthorBanner({
     const title = activeDetail?.title ?? collection.title;
     const description = activeDetail?.description?.trim() ?? "";
     const owner = activeDetail?.author ?? null;
+    const collectionCount = activeDetail?.projectCount ?? total;
     return (
       <section className={bannerClass} aria-label="作品合集展示">
         <div className="flex flex-wrap items-start justify-between gap-3.5 max-sm:flex-col max-sm:items-stretch max-sm:gap-2.5">
@@ -97,7 +98,11 @@ export function CollectionAuthorBanner({
                     作者：{owner.name}（查看作者全部作品）
                   </button>
                 ) : null}
-                <span>合集公开作品 {activeDetail?.projectCount ?? total} 个 · 可继续使用分类与标签筛选</span>
+                <span>
+                  {collectionCount !== null
+                    ? `合集公开作品 ${collectionCount} 个 · 可继续使用分类与标签筛选`
+                    : "可继续使用分类与标签筛选"}
+                </span>
               </div>
             </div>
           </div>
@@ -114,6 +119,7 @@ export function CollectionAuthorBanner({
     const activeProfile = authorProfile?.author.id === author.id ? authorProfile : null;
     const displayAuthor = activeProfile?.author ?? { id: author.id, name: author.name, avatarUrl: null };
     const collections = activeProfile?.collections ?? [];
+    const authorCount = activeProfile?.projectCount ?? total;
     return (
       <section className={bannerClass} aria-label="作者作品展示">
         <div className="flex flex-wrap items-start justify-between gap-3.5 max-sm:flex-col max-sm:items-stretch max-sm:gap-2.5">
@@ -137,7 +143,7 @@ export function CollectionAuthorBanner({
               <p className="mb-0.5 mt-0 text-compact text-accent">创作者作品集</p>
               <h2 className="m-0 text-heading leading-tight">{displayAuthor.name}</h2>
               <div className="mt-1.5 flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-compact text-dim">
-                <span>共 {activeProfile?.projectCount ?? total} 个公开发布作品</span>
+                {authorCount !== null ? <span>共 {authorCount} 个公开发布作品</span> : null}
                 <span>可叠加使用分类、标签与搜索筛选该作者的作品</span>
               </div>
             </div>

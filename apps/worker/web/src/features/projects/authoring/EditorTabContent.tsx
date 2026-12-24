@@ -13,6 +13,8 @@ export function EditorTabContent({ state, inputs }: { state: ProjectEditorState;
     canAuthor = true,
     entry,
     collections = [],
+    collectionsError = null,
+    collectionsLoading = false,
     checkCover,
     visibilityRecovery,
     onRefresh,
@@ -50,7 +52,9 @@ export function EditorTabContent({ state, inputs }: { state: ProjectEditorState;
     dangerOpen,
     setDangerOpen,
     submissions,
+    submissionsLoading,
     submissionError,
+    retrySubmissions,
     setBusy,
     setRowVersion,
     setGalleryPending,
@@ -226,6 +230,8 @@ export function EditorTabContent({ state, inputs }: { state: ProjectEditorState;
           canAuthor={canAuthor}
           entry={entry}
           collections={collections}
+          collectionsError={collectionsError}
+          collectionsLoading={collectionsLoading}
           rowVersion={rowVersion}
           busy={anyBusy}
           visibilityRecovery={visibilityRecovery}
@@ -234,7 +240,9 @@ export function EditorTabContent({ state, inputs }: { state: ProjectEditorState;
           dangerOpen={dangerOpen}
           onDangerOpenChange={setDangerOpen}
           submissions={submissions}
+          submissionsLoading={submissionsLoading}
           submissionError={submissionError}
+          onRetrySubmissions={retrySubmissions}
           setBusy={setBusy}
           onRowVersionChange={setRowVersion}
           onRefresh={onRefresh}

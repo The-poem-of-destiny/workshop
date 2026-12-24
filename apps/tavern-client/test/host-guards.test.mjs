@@ -877,9 +877,33 @@ test("compatibility checks map all server/network states accurately and block no
       blocksWrite: true,
     },
     {
-      name: "http 500 -> unverified",
+      name: "http 503 -> unverified with diagnostic",
       handler: async () => ({ ok: false, status: 503, json: async () => ({}) }),
-      expected: { state: "unverified" },
+      expected: { state: "unverified", diagnostic: "HTTP 503" },
+      blocksWrite: true,
+    },
+    {
+      name: "http 500 with body code and requestId -> unverified with diagnostic",
+      handler: async () => ({
+        ok: false,
+        status: 500,
+        headers: { get: (k) => (k === "x-request-id" ? "hdr-ignored" : null) },
+        json: async () => ({ error: { code: "internal_error", requestId: "req-body-500" } }),
+      }),
+      expected: { state: "unverified", diagnostic: "HTTP 500 (internal_error) · req-body-500" },
+      blocksWrite: true,
+    },
+    {
+      name: "http 502 non-json with x-request-id header -> unverified with diagnostic",
+      handler: async () => ({
+        ok: false,
+        status: 502,
+        headers: { get: (k) => (k === "x-request-id" ? "req-hdr-502" : null) },
+        json: async () => {
+          throw new SyntaxError("Unexpected token <");
+        },
+      }),
+      expected: { state: "unverified", diagnostic: "HTTP 502 · req-hdr-502" },
       blocksWrite: true,
     },
     {

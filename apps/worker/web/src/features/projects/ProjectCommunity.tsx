@@ -2,7 +2,18 @@ import type { InteractionStateItem } from "@workshop/contracts";
 import { clsx } from "clsx";
 import { Bookmark, ExternalLink, Heart, MessageSquarePlus, RefreshCcw } from "lucide-react";
 import { useRef, useState } from "react";
-import { ApiError, api, formatUserError, type MeResponse, type ProjectSummary } from "../../api";
+import {
+  ApiError,
+  api,
+  formatUserErrorDetail,
+  type MeResponse,
+  type ProjectSummary,
+  type ReportRequiredError,
+  type UserFacingError,
+  withErrorPrefix,
+} from "../../api";
+import { DiagnosticDetails } from "../../components/ui/diagnostic-details";
+import { RequestIdBadge } from "../../components/ui/error-state";
 import { WorkshopLink } from "../../lib/WorkshopLink";
 import type { DiscordPromptTarget } from "../policy/DiscordLinkPrompt";
 import {
@@ -73,7 +84,7 @@ export function ProjectCommunity({
   loggedIn: boolean;
   currentUser?: MeResponse["user"] | null;
   onLogin: () => void;
-  onError: (message: string) => void;
+  onError: ReportRequiredError;
   subscriptionMutations: SubscriptionMutations;
   interactions: ProjectInteractions;
   onDiscordPrompt?: (target: DiscordPromptTarget) => void;
@@ -81,7 +92,14 @@ export function ProjectCommunity({
 }) {
   const isAuthor = Boolean(currentUser && currentUser.id === project.author.id);
   const isStaff = currentUser?.role === "reviewer" || currentUser?.role === "owner";
-  const { interaction, setInteraction, status: interactionStatus, reload, refresh } = interactions;
+  const {
+    interaction,
+    setInteraction,
+    status: interactionStatus,
+    error: interactionError,
+    reload,
+    refresh,
+  } = interactions;
   const { isArchived, canRecommend, label, hint } = recommendationControls(project, interaction, isAuthor);
   const likePending = useRef(false);
   const [likeSaving, setLikeSaving] = useState(false);
@@ -93,7 +111,7 @@ export function ProjectCommunity({
   const [durationDays, setDurationDays] = useState<14 | 30>(defaultDurationDays);
   const [recommendationSaving, setRecommendationSaving] = useState(false);
   const [recommendationStatus, setRecommendationStatus] = useState<string | null>(null);
-  const [recommendationError, setRecommendationError] = useState<string | null>(null);
+  const [recommendationError, setRecommendationError] = useState<UserFacingError | null>(null);
   const [recommendationOpen, setRecommendationOpen] = useState(false);
   const needsDuration = isStaff && canRecommend && !interaction?.recommendation?.expiresAt;
   const recommendationDirty =
@@ -106,7 +124,7 @@ export function ProjectCommunity({
     if (!remove && !canRecommend) return;
     const comment = recommendationComment.trim();
     if (!remove && !comment) {
-      setRecommendationError("请填写推荐语后再提交。");
+      setRecommendationError({ message: "请填写推荐语后再提交。", detail: null });
       return;
     }
     recommendationPending.current = true;
@@ -142,15 +160,19 @@ export function ProjectCommunity({
           const detailReason = (reason.details as { reason?: string } | undefined)?.reason;
           if (reason.status === 403 && detailReason === "subscription_required") {
             setInteraction((value) => ({ ...value, subscribed: false, recommendationEligible: false }));
-            setRecommendationError("订阅作品后即可撰写或更新本版推荐。");
+            setRecommendationError({
+              message: "订阅作品后即可撰写或更新本版推荐。",
+              detail: null,
+              ...(reason.requestId ? { requestId: reason.requestId } : {}),
+            });
             return;
           }
           if (reason.status === 400 || reason.status === 403 || reason.status === 409) {
-            setRecommendationError(reason.message);
+            setRecommendationError(formatUserErrorDetail(reason));
             return;
           }
         }
-        setRecommendationError(`保存失败：${formatUserError(reason)}`);
+        setRecommendationError(withErrorPrefix("保存失败：", reason));
       })
       .finally(() => {
         recommendationPending.current = false;
@@ -209,7 +231,7 @@ export function ProjectCommunity({
                 setInteraction((value) => ({ ...value, liked: next }));
                 void refresh(project.id);
               })
-              .catch((reason) => onError(formatUserError(reason)))
+              .catch((reason) => onError(formatUserErrorDetail(reason)))
               .finally(() => {
                 likePending.current = false;
                 setLikeSaving(false);
@@ -245,7 +267,7 @@ export function ProjectCommunity({
                   recommendationEligible: !isArchived && !isAuthor && (isStaff || next),
                 }));
               })
-              .catch((reason) => onError(formatUserError(reason)));
+              .catch((reason) => onError(formatUserErrorDetail(reason)));
           }}
         >
           <Bookmark aria-hidden="true" fill={interaction?.subscribed ? "currentColor" : "none"} />
@@ -275,7 +297,13 @@ export function ProjectCommunity({
       ) : null}
       {loggedIn && interactionStatus === "error" ? (
         <div className={DETAIL_STATE_ERROR_CLASS} role="alert">
-          <p>互动状态加载失败。</p>
+          <div className="min-w-0 flex-1">
+            <p className="m-0 [overflow-wrap:anywhere]">
+              {interactionError ? `互动状态加载失败：${interactionError.message}` : "互动状态加载失败。"}
+            </p>
+            <RequestIdBadge requestId={interactionError?.requestId} tone="danger" />
+            <DiagnosticDetails detail={interactionError?.detail} tone="danger" />
+          </div>
           <button type="button" className={DETAIL_SUBTLE_BTN_CLASS} onClick={reload}>
             <RefreshCcw aria-hidden="true" />
             重试
@@ -353,9 +381,11 @@ export function ProjectCommunity({
             </p>
           ) : null}
           {recommendationError ? (
-            <p className="m-0 text-compact text-danger" role="alert">
-              {recommendationError}
-            </p>
+            <div className="flex flex-col gap-1 text-compact text-danger" role="alert">
+              <p className="m-0 [overflow-wrap:anywhere]">{recommendationError.message}</p>
+              <RequestIdBadge requestId={recommendationError.requestId} tone="danger" className="mt-0 self-start" />
+              <DiagnosticDetails detail={recommendationError.detail} tone="danger" />
+            </div>
           ) : null}
         </section>
       ) : null}

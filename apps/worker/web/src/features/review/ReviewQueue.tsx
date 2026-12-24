@@ -1,6 +1,7 @@
 import { clsx } from "clsx";
 import type { ReactNode } from "react";
-import { REVIEW_BTN_SECONDARY, REVIEW_SECTION_HEAD_CLASS, reviewGateClass } from "./reviewStyles";
+import { InlineErrorBanner, LoadErrorPanel } from "../../components/ui/error-state";
+import { REVIEW_SECTION_HEAD_CLASS, reviewGateClass } from "./reviewStyles";
 import type { useReviewQueue } from "./useReviewQueue";
 
 const checkStatusLabels: Record<string, string> = {
@@ -59,11 +60,17 @@ export function ReviewQueue({
           <div className="min-w-0 [overflow-wrap:anywhere]">
             <h3 className="m-0 text-base tracking-normal text-ink">待审核队列</h3>
             <p className="mb-0 mt-1.5 text-compact leading-normal text-muted">
-              {items.length ? "点击条目查看审核证据" : "当前页没有待处理提交"}
+              {items.length > 0
+                ? "点击条目查看审核证据"
+                : loadingQueue
+                  ? "正在加载待处理提交…"
+                  : queueError
+                    ? "队列加载失败，请重试"
+                    : "当前页没有待处理提交"}
             </p>
           </div>
           <span className="flex-none text-compact tabular-nums text-muted">
-            已加载 {items.length} / 待审 {counts?.pending ?? "…"}
+            已加载 {items.length} / 待审 {counts?.pending ?? (queueError ? "—" : "…")}
           </span>
         </div>
         {decisionWarning}
@@ -90,18 +97,27 @@ export function ReviewQueue({
       </div>
 
       <div className="min-h-0 flex-auto overflow-y-auto overscroll-contain px-3 pb-3.5 pt-1.5 max-[1099px]:overflow-visible">
+        {queueError && items.length > 0 ? (
+          <InlineErrorBanner
+            title="队列刷新失败"
+            error={queueError}
+            retrying={loadingQueue}
+            onRetry={() => void refresh()}
+            className="my-2"
+          />
+        ) : null}
         {loadingQueue && items.length === 0 ? (
           <p className="my-5 grid gap-2 text-compact leading-normal text-muted" role="status">
             正在加载队列...
           </p>
         ) : queueError && items.length === 0 ? (
-          <div className="my-5 grid gap-2 text-compact leading-normal text-danger" role="alert">
-            <strong className="text-ink">队列加载失败</strong>
-            <span>{queueError}</span>
-            <button className={REVIEW_BTN_SECONDARY} type="button" onClick={() => void refresh()}>
-              重试
-            </button>
-          </div>
+          <LoadErrorPanel
+            title="队列加载失败"
+            error={queueError}
+            retrying={loadingQueue}
+            onRetry={() => void refresh()}
+            className="my-3"
+          />
         ) : items.length === 0 ? (
           <p className="my-5 grid gap-2 text-compact leading-normal text-muted">暂无待处理提交。</p>
         ) : visibleItems.length === 0 ? (

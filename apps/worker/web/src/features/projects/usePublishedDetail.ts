@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
-import { api, formatUserError, getSessionGeneration, type ProjectDetail } from "../../api";
+import { api, formatUserErrorDetail, getSessionGeneration, type ProjectDetail, type UserFacingError } from "../../api";
 
 type DetailRequest = { projectId: string; session: number; attempt: number };
-type DetailResult = { request: DetailRequest; detail: ProjectDetail | null; error: string | null };
+type DetailResult = { request: DetailRequest; detail: ProjectDetail | null; error: UserFacingError | null };
 
 export function usePublishedDetail(projectId: string | undefined) {
   const [attempt, setAttempt] = useState(0);
@@ -27,7 +27,7 @@ export function usePublishedDetail(projectId: string | undefined) {
         setResult({ request, detail, error: null });
       })
       .catch((reason) => {
-        if (active) setResult({ request, detail: null, error: formatUserError(reason) });
+        if (active) setResult({ request, detail: null, error: formatUserErrorDetail(reason) });
       });
     return () => {
       active = false;

@@ -1,5 +1,11 @@
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import type { AuthorCollection, AuthorProject, AuthorSubmission } from "../../../api";
+import type {
+  AuthorCollection,
+  AuthorProject,
+  AuthorSubmission,
+  ReportRequiredError,
+  UserFacingError,
+} from "../../../api";
 import { useBeforeUnload } from "../../../hooks/useBeforeUnload";
 import { findEditorMetadataIssue, type ProjectForm, projectForm } from "../projectMetadata";
 import { useSavedEntries } from "./CurrentVersionEntries";
@@ -51,6 +57,8 @@ export interface ProjectEditorProps {
   initialTabNonce?: number;
   badges?: ReactNode;
   collections?: AuthorCollection[];
+  collectionsError?: UserFacingError | null;
+  collectionsLoading?: boolean;
   onBack: () => void;
   onPreview?: (opener: HTMLElement) => void;
   onWithdrawAndEdit?: () => void;
@@ -63,7 +71,7 @@ export interface ProjectEditorProps {
   uploadCoverFile: ReturnType<typeof useCoverWrites>["upload"];
   checkCover: boolean;
   onReloadMemberships: () => Promise<void>;
-  onError: (message: string) => void;
+  onError: ReportRequiredError;
   onNotice: (message: string) => void;
   onDirtyChange?: (dirty: boolean) => void;
 }
@@ -268,10 +276,8 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     props.acknowledgedRowVersion ?? null,
     setRowVersion,
   );
-  const { coverUrl, submissions, submissionError, setHistoryNonce } = useDraftCoverAndHistory(
-    entry.project.id,
-    coverSource,
-  );
+  const { coverUrl, submissions, submissionsLoading, submissionError, setHistoryNonce, retrySubmissions } =
+    useDraftCoverAndHistory(entry.project.id, coverSource);
   const withdrawn = entry.latestSubmission?.withdrawnAt ? entry.latestSubmission : null;
   const inventory = useSavedEntries(entry.project.id, workingVersionId, rowVersion, !readOnly);
   const { liveWorldbookEntries, liveTokenEstimate } = useWorldbookTokenPreview(
@@ -454,7 +460,9 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     rowVersion,
     setRowVersion,
     submissions: withdrawn ? submissions.map((item) => (item.id === withdrawn.id ? withdrawn : item)) : submissions,
+    submissionsLoading,
     submissionError,
+    retrySubmissions,
     inventory,
     refreshCheck,
     check,

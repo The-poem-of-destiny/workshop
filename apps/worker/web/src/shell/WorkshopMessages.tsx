@@ -1,8 +1,9 @@
 import { Megaphone, ShieldAlert } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { MeResponse, SiteSettings } from "../api";
+import type { MeResponse, SiteSettings, UserFacingError } from "../api";
 import { DiagnosticDetails } from "../components/ui/diagnostic-details";
+import { RequestIdBadge } from "../components/ui/error-state";
 import { copyToClipboard } from "../lib/clipboard";
 import { parseSiteContent } from "../lib/siteContent";
 import { WorkshopLink } from "../lib/WorkshopLink";
@@ -14,6 +15,7 @@ export function WorkshopMessages({
   view,
   error,
   errorDetail,
+  errorRequestId,
   dismissError,
   authInviteHint,
   pendingPolicyUser,
@@ -28,11 +30,12 @@ export function WorkshopMessages({
   view: ReturnType<typeof useWorkshopNavigation>["view"];
   error: string | null;
   errorDetail?: string | null;
+  errorRequestId?: string | null;
   dismissError: () => void;
   authInviteHint?: boolean;
   pendingPolicyUser?: MeResponse["user"] | null;
   onOpenPolicy?: () => void;
-  sessionError: boolean;
+  sessionError: UserFacingError | null;
   retrySession: () => void;
   cancelLogin: () => void;
   loginFallback: ReturnType<typeof useWorkshopSession>["loginFallback"];
@@ -95,7 +98,7 @@ export function WorkshopMessages({
       {portalTarget && hasFloating
         ? createPortal(
             <div
-              className="pointer-events-none fixed bottom-[calc(20px_+_env(safe-area-inset-bottom))] left-1/2 z-[125] grid w-[min(760px,calc(100vw_-_32px))] -translate-x-1/2 grid-cols-[minmax(0,1fr)] gap-2"
+              className="pointer-events-none fixed bottom-[calc(20px_+_env(safe-area-inset-bottom))] left-4 right-4 z-[125] grid grid-cols-[minmax(0,1fr)] gap-2 sm:right-auto sm:w-[min(460px,calc(100vw_-_32px))]"
               aria-live="polite"
               data-workshop-floating-layer=""
             >
@@ -116,6 +119,7 @@ export function WorkshopMessages({
                         </WorkshopLink>
                       ) : null}
                     </div>
+                    <RequestIdBadge requestId={errorRequestId} tone="danger" />
                     <DiagnosticDetails detail={errorDetail} tone="danger" />
                   </div>
                   <button
@@ -129,15 +133,23 @@ export function WorkshopMessages({
                 </div>
               ) : null}
               {sessionError ? (
-                <p
-                  className="pointer-events-auto m-0 flex items-center justify-between gap-2.5 rounded-lg border border-danger/50 bg-[#2a1111]/96 px-3 py-2.25 text-sm text-[#f1c4bf] shadow-[0_12px_36px_rgba(0,0,0,0.55)] backdrop-blur-md"
+                <div
+                  className="pointer-events-auto m-0 flex items-start justify-between gap-2.5 rounded-lg border border-danger/50 bg-[#2a1111]/96 px-3 py-2.25 text-sm text-[#f1c4bf] shadow-[0_12px_36px_rgba(0,0,0,0.55)] backdrop-blur-md"
                   role="alert"
                 >
-                  无法恢复登录状态，请检查网络后重试。
-                  <button type="button" className="border-0 bg-transparent text-md text-inherit" onClick={retrySession}>
+                  <div className="min-w-0 flex-1">
+                    <span className="[overflow-wrap:anywhere]">{sessionError.message}</span>
+                    <RequestIdBadge requestId={sessionError.requestId} tone="danger" />
+                    <DiagnosticDetails detail={sessionError.detail} tone="danger" />
+                  </div>
+                  <button
+                    type="button"
+                    className="flex-none cursor-pointer rounded border border-danger/45 bg-danger/15 px-2.5 py-1 text-compact font-medium text-inherit hover:bg-danger/25"
+                    onClick={retrySession}
+                  >
                     重试
                   </button>
-                </p>
+                </div>
               ) : null}
               {loginFallback !== null ? (
                 <div className="pointer-events-auto m-0 flex flex-wrap items-center justify-between gap-2.5 rounded-lg border border-accent/45 bg-[#1c1914]/96 px-3 py-2.25 text-sm text-[#ddcfb9] shadow-[0_12px_36px_rgba(0,0,0,0.55)] backdrop-blur-md">
