@@ -12,6 +12,7 @@ import {
   type UnreadNotificationsByKind,
   type Visibility,
 } from "@workshop/contracts";
+import { logStorageParseError } from "./stored-json.js";
 
 const DISCOVERY_COOLDOWN_MS = 24 * 60 * 60 * 1000;
 const RETENTION_DAYS = 90;
@@ -62,15 +63,36 @@ function decodeNotificationCursor(cursor: string): [string, string] | null {
   }
 }
 
-function parseNotificationRow(row: NotificationRow): NotificationItem {
-  return notificationItemSchema.parse({
+function parseNotificationRow(row: NotificationRow): NotificationItem | null {
+  let payload: unknown;
+  try {
+    payload = JSON.parse(row.payload) as unknown;
+  } catch (error) {
+    const reason = error instanceof Error ? `Invalid JSON: ${error.message}` : "Invalid JSON";
+    logStorageParseError({ table: "user_notifications", column: "payload", rowId: row.id }, reason);
+    return null;
+  }
+  const parsed = notificationItemSchema.safeParse({
     id: row.id,
     kind: row.kind,
     projectId: row.project_id,
     createdAt: row.created_at,
     readAt: row.read_at,
-    payload: JSON.parse(row.payload) as unknown,
+    payload,
   });
+  if (!parsed.success) {
+    const issues = parsed.error.issues.slice(0, 10).map((issue) => {
+      const issuePath = issue.path.length > 0 ? issue.path.join(".") : "$";
+      return `${issuePath}: ${issue.message}`;
+    });
+    logStorageParseError(
+      { table: "user_notifications", column: "payload", rowId: row.id },
+      `Schema validation failed (${issues.join("; ")})`,
+      issues,
+    );
+    return null;
+  }
+  return parsed.data;
 }
 
 // ---------------------------------------------------------------------------
@@ -442,10 +464,15 @@ export async function listUserNotifications(
   const last = page.at(-1);
   const unreadSummary = summarizeUnreadRows((unreadResult?.results ?? []) as UnreadKindRow[]);
 
+  const items = page.flatMap((row) => {
+    const item = parseNotificationRow(row);
+    return item ? [item] : [];
+  });
+
   return {
     ok: true,
     data: {
-      items: page.map(parseNotificationRow),
+      items,
       nextCursor: rows.length > limit && last ? encodeNotificationCursor(last) : null,
       unreadCount: unreadSummary.unreadCount,
       unreadByKind: unreadSummary.unreadByKind,

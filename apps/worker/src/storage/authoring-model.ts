@@ -8,11 +8,15 @@ import {
   type Requirements,
   requirementsSchema,
   type Session,
+  storedAuthorTokenEstimateSchema,
+  storedRequirementsSchema,
+  storedVariableUsageSchema,
+  storedWorldbookTokenEstimateSchema,
   type VariableUsageContract,
   variableUsageSchema,
   type WorldbookTokenEstimateContract,
-  worldbookTokenEstimateSchema,
 } from "@workshop/contracts";
+import { parseStoredJson, type StoredJsonContext } from "./stored-json.js";
 
 export interface ProjectAccessRow {
   id: string;
@@ -94,8 +98,8 @@ export function parseGallery(value: string): Array<{ slot: number; url: string }
   }
 }
 
-export function parseIncludedTypes(value: string): ProjectType[] {
-  return includedTypesSchema.parse(JSON.parse(value));
+export function parseIncludedTypes(value: string, context: StoredJsonContext): ProjectType[] {
+  return parseStoredJson(value, includedTypesSchema, context);
 }
 
 export async function getAuthoringProject(
@@ -171,9 +175,17 @@ export interface VersionValues {
 }
 
 export function versionValues(current: WorkingVersionRow, patch: PatchProject): VersionValues {
+  const versionRowId = current.working_version_id ?? current.id;
   const taxonomy = projectTaxonomySchema.parse({
     projectType: patch.projectType ?? current.version_project_type,
-    includedTypes: patch.includedTypes ?? parseIncludedTypes(current.version_included_types),
+    includedTypes:
+      patch.includedTypes ??
+      parseIncludedTypes(current.version_included_types, {
+        table: "project_versions",
+        column: "included_types",
+        rowId: versionRowId,
+        versionId: current.working_version_id,
+      }),
   });
   return {
     title: patch.title ?? current.version_title,
@@ -210,16 +222,19 @@ export function versionValues(current: WorkingVersionRow, patch: PatchProject): 
   };
 }
 
-export function parseRequirements(value: string | null): Requirements | null {
-  return value === null ? null : requirementsSchema.parse(JSON.parse(value));
+export function parseRequirements(value: string | null, context: StoredJsonContext): Requirements | null {
+  return value === null ? null : parseStoredJson(value, storedRequirementsSchema, context);
 }
 
-export function parseVariableUsage(value: string | null): VariableUsageContract | null {
-  return value === null ? null : variableUsageSchema.parse(JSON.parse(value));
+export function parseVariableUsage(value: string | null, context: StoredJsonContext): VariableUsageContract | null {
+  return value === null ? null : parseStoredJson(value, storedVariableUsageSchema, context);
 }
 
-export function parseTokenEstimate(value: string | null): WorldbookTokenEstimateContract | null {
-  return value === null ? null : worldbookTokenEstimateSchema.parse(JSON.parse(value));
+export function parseTokenEstimate(
+  value: string | null,
+  context: StoredJsonContext,
+): WorldbookTokenEstimateContract | null {
+  return value === null ? null : parseStoredJson(value, storedWorldbookTokenEstimateSchema, context);
 }
 
 export function summarizeAuthorTokenEstimate(
@@ -233,6 +248,16 @@ export function summarizeAuthorTokenEstimate(
   };
 }
 
-export function parseAuthorTokenEstimate(value: string | null): AuthorTokenEstimateContract | null {
-  return value === null ? null : authorTokenEstimateSchema.parse(JSON.parse(value));
+export function parseAuthorTokenEstimate(
+  value: string | null,
+  context: StoredJsonContext,
+): AuthorTokenEstimateContract | null {
+  return value === null ? null : parseStoredJson(value, storedAuthorTokenEstimateSchema, context);
+}
+
+export function parseAuthorTokenEstimateForSummary(
+  value: string | null,
+  context: StoredJsonContext,
+): AuthorTokenEstimateContract | null {
+  return value === null ? null : parseStoredJson(value, storedAuthorTokenEstimateSchema, context, { fallback: null });
 }

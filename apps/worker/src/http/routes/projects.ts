@@ -3,7 +3,8 @@ import { type Context, Hono } from "hono";
 import { z } from "zod";
 import { dataClient, fetchProjectPreview } from "../../data-client.js";
 import type { Env } from "../../env";
-import { ACCOUNT_BANNED_MESSAGE, jsonError, sessionToken } from "../helpers.js";
+import { logEvent } from "../../observability.js";
+import { ACCOUNT_BANNED_MESSAGE, getContextRequestId, jsonError, sessionToken } from "../helpers.js";
 import { TURNSTILE_REQUIRED_MESSAGE, turnstilePublicConfig, verifyTurnstileRequest } from "../turnstile.js";
 
 const POLICY_REQUIRED_MESSAGE = "请先阅读并同意工坊使用政策并完成准入问答";
@@ -49,9 +50,19 @@ projectsRoutes.get("/:id/preview/:kind", async (c) => {
     return c.json(
       projectPreviewSchema.parse({ versionId: result.target.versionId, kind: result.target.kind, entries: [] }),
     );
-  const response = await fetchProjectPreview(c.executionCtx, result.target);
+  const requestId = getContextRequestId(c);
+  const response = await fetchProjectPreview(c.executionCtx, result.target, requestId);
   if (response.status === 404) return jsonError(c, "not_found", "Project preview not found");
-  if (!response.ok) return jsonError(c, "internal", "Project preview unavailable");
+  if (!response.ok) {
+    logEvent("error", "project_preview_upstream_failed", {
+      requestId,
+      projectId: c.req.param("id"),
+      versionId: result.target.versionId,
+      kind: result.target.kind,
+      upstreamStatus: response.status,
+    });
+    return jsonError(c, "internal", "Project preview unavailable");
+  }
   return c.json(projectPreviewSchema.parse(await response.json()));
 });
 

@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import type { Env } from "./env";
+import { logEvent, REQUEST_ID_HEADER } from "./observability";
 
 const NAME = "application-writes";
 const PREFIX = "ticket:";
@@ -84,13 +85,25 @@ function coordinator(env: Env): DurableObjectStub {
   return env.WRITE_BARRIER.get(env.WRITE_BARRIER.idFromName(NAME));
 }
 
-export function maintenanceUnavailable(): Response {
+export function maintenanceUnavailable(requestId?: string): Response {
+  const headers: Record<string, string> = {
+    "cache-control": "private, no-store",
+    "retry-after": "30",
+    "x-content-type-options": "nosniff",
+  };
+  if (requestId) {
+    headers[REQUEST_ID_HEADER] = requestId;
+    headers["access-control-expose-headers"] = REQUEST_ID_HEADER;
+  }
   return Response.json(
-    { error: { code: "maintenance", message: "Service temporarily unavailable" } },
     {
-      status: 503,
-      headers: { "cache-control": "private, no-store", "retry-after": "30" },
+      error: {
+        code: "maintenance",
+        message: "Service temporarily unavailable",
+        ...(requestId ? { requestId } : {}),
+      },
     },
+    { status: 503, headers },
   );
 }
 
@@ -108,7 +121,8 @@ export async function withWriteBarrier<T>(
       method: "POST",
       body: JSON.stringify({ id, kind }),
     });
-  } catch {
+  } catch (error) {
+    logEvent("error", "write_barrier_rpc_error", { action: "acquire", kind, ticketId: id, error });
     return { admitted: false };
   }
   if (!admission.ok) return { admitted: false };
@@ -119,7 +133,15 @@ export async function withWriteBarrier<T>(
     method: "POST",
     body: JSON.stringify({ id }),
   });
-  if (!release.ok) throw new Error("Maintenance barrier release failed");
+  if (!release.ok) {
+    logEvent("error", "write_barrier_rpc_error", {
+      action: "release",
+      kind,
+      ticketId: id,
+      upstreamStatus: release.status,
+    });
+    throw new Error("Maintenance barrier release failed");
+  }
   return { admitted: true, value };
 }
 
@@ -139,7 +161,7 @@ export async function hasMaintenanceBearer(request: Request, env: Env): Promise<
   return mismatch === 0;
 }
 
-export async function barrierControl(request: Request, env: Env): Promise<Response> {
+export async function barrierControl(request: Request, env: Env, requestId?: string): Promise<Response> {
   if (!(await hasMaintenanceBearer(request, env))) return new Response(null, { status: 401 });
   let path = "/status";
   if (request.method === "POST") {
@@ -160,7 +182,13 @@ export async function barrierControl(request: Request, env: Env): Promise<Respon
   } else if (request.method !== "GET") return new Response(null, { status: 405 });
   try {
     return await coordinator(env).fetch(`https://write-barrier${path}`, { method: request.method });
-  } catch {
-    return maintenanceUnavailable();
+  } catch (error) {
+    logEvent("error", "write_barrier_rpc_error", {
+      action: path.slice(1),
+      method: request.method,
+      requestId,
+      error,
+    });
+    return maintenanceUnavailable(requestId);
   }
 }

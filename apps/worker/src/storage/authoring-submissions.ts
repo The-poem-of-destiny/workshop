@@ -4,6 +4,7 @@ import {
   regexKeysSchema,
   type Session,
   type SubmitProject,
+  serializeAuditDetail,
   worldbookTokenEstimateSchema,
 } from "@workshop/contracts";
 import {
@@ -16,6 +17,7 @@ import {
 import type { PrevalidatedContent } from "../data/contracts.js";
 import { getWorkingVersion } from "./authoring-model.js";
 import { sha256Hex } from "./authoring-versions.js";
+import { parseStoredJson } from "./stored-json.js";
 
 const REVIEW_CHECKER_VERSION = bundleManifest.revision;
 
@@ -107,9 +109,13 @@ async function freezeRegexKeys(
   if (!base) return null;
   if (base.regex_keys === null) return hashes.map(freshKey);
   if (!base.r2_key || !base.sha256) return null;
-  const parsed = regexKeysSchema.safeParse(JSON.parse(base.regex_keys));
-  if (!parsed.success || parsed.data.length !== base.regex_count) return null;
-  const previous = parsed.data;
+  const previous = parseStoredJson(base.regex_keys, regexKeysSchema, {
+    table: "project_versions",
+    column: "regex_keys",
+    rowId: baseVersionId,
+    versionId: baseVersionId,
+  });
+  if (previous.length !== base.regex_count) return null;
   if (base.sha256 === sha256) return previous.length === hashes.length ? previous : null;
 
   // The public index's contentHash only covers the replacement text. Compare
@@ -299,7 +305,13 @@ export async function withdrawSubmission(
     db
       .prepare(`INSERT INTO audit_events (id, action, target_type, target_id, actor_id, detail, created_at)
       SELECT ?, 'submission.withdraw', 'submission', ?, ?, ?, ? WHERE changes() = 1`)
-      .bind(crypto.randomUUID(), submissionId, session.userId, JSON.stringify({ projectId }), now),
+      .bind(
+        crypto.randomUUID(),
+        submissionId,
+        session.userId,
+        serializeAuditDetail("submission.withdraw", { projectId }),
+        now,
+      ),
     db
       .prepare(`UPDATE automated_reviews
       SET status = CASE WHEN status IN ('queued', 'running') THEN 'failed' ELSE status END,

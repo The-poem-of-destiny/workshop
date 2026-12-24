@@ -7,11 +7,14 @@ import {
   type ProjectContentValidation,
   WORKSHOP_LIMITS,
 } from "@workshop/domain";
+import { INTERNAL_REQUEST_ID_HEADER, logEvent } from "../observability.js";
+import { isStorageQuotaError } from "../quota-error.js";
 import { getVersionAsset, type UploadResult, upsertStreamedAsset } from "../storage/authoring-assets.js";
 import { getAuthoringProject } from "../storage/authoring-model.js";
 import { getVersionForProject } from "../storage/authoring-versions.js";
 import { uploadGalleryImage } from "../storage/project-gallery.js";
 import type { AuthenticatedSession } from "../storage/sessions.js";
+import { isMaintenanceUnavailableError } from "../write-barrier.js";
 import {
   ACCOUNT_BANNED_MESSAGE,
   AUTHOR_GUILD_REQUIRED_MESSAGE,
@@ -414,6 +417,7 @@ async function handlePutGalleryImage(
       { ...metadata, copyTo: staged.copyTo.bind(staged) },
       mime,
       () => withdrawPublicGallery(env, project.id, slot, expectedVersion),
+      (error) => isMaintenanceUnavailableError(error) || isStorageQuotaError(error),
     );
   } finally {
     await staged.dispose().catch(() => {});
@@ -428,7 +432,12 @@ async function handlePutGalleryImage(
   await replicatePublicGallery(env, project.id, slot).catch((error) => {
     // The original and its row are already committed; the private bucket
     // still serves the current image through the public authorization route.
-    console.error("Public gallery replication failed", error);
+    logEvent("error", "public_gallery_replication_failed", {
+      requestId: request.headers.get(INTERNAL_REQUEST_ID_HEADER) ?? undefined,
+      projectId: project.id,
+      slot,
+      error,
+    });
   });
   return Response.json({
     rowVersion: result.rowVersion,

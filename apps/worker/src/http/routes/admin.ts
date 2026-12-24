@@ -16,8 +16,9 @@ import { ifMatchVersion } from "@workshop/domain";
 import { Hono } from "hono";
 import { dataClient } from "../../data-client.js";
 import type { Env } from "../../env.js";
+import { logEvent } from "../../observability.js";
 import { enqueueSubmission } from "../../scheduler.js";
-import { ACCOUNT_BANNED_MESSAGE, jsonError, requireSession, versionConflict } from "../helpers.js";
+import { ACCOUNT_BANNED_MESSAGE, getContextRequestId, jsonError, requireSession, versionConflict } from "../helpers.js";
 
 export const adminRoutes = new Hono<{ Bindings: Env }>();
 
@@ -111,11 +112,27 @@ adminRoutes.post("/submissions/:id/recheck", async (c) => {
   if (result.kind === "not_found") return jsonError(c, "not_found", "Submission not found");
   if (result.kind === "resolved") return jsonError(c, "conflict", "Submission is already resolved");
   if (result.kind === "running") return jsonError(c, "conflict", "Checker is already running");
+  const requestId = getContextRequestId(c);
+  const submissionId = c.req.param("id");
   try {
     c.executionCtx.waitUntil(
-      enqueueSubmission(c.env, c.req.param("id")).catch((error) => {
-        console.error("ContentService recheck failed", error);
-      }),
+      enqueueSubmission(c.env, submissionId)
+        .then((res) => {
+          if (!res.ok) {
+            logEvent("warn", "content_service_recheck_rejected", {
+              requestId,
+              submissionId,
+              upstreamStatus: res.status,
+            });
+          }
+        })
+        .catch((error) => {
+          logEvent("error", "content_service_recheck_failed", {
+            requestId,
+            submissionId,
+            error,
+          });
+        }),
     );
   } catch {
     // Direct route tests have no ExecutionContext.

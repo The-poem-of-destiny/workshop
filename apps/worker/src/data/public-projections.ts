@@ -1,6 +1,7 @@
 import { homeResponseSchema } from "@workshop/contracts";
 import type { PublicRead } from "../cache/public-cache";
-import { isStorageQuotaError, quotaExceededMessage } from "../quota-error";
+import { logEvent } from "../observability";
+import { isStorageQuotaError, quotaErrorDetail, quotaExceededMessage } from "../quota-error";
 import { getPublicAuthorProfile, getPublicCollection, listPublicCollections } from "../storage/collections";
 import { getHome } from "../storage/home";
 import { getPublishedProjectsByIds } from "../storage/projects";
@@ -28,7 +29,11 @@ async function projectBatch(ids: string[], env: DataEnv): Promise<Response> {
   return Response.json({ items, missingIds: ids.filter((id) => !found.has(id)) });
 }
 
-export async function publicProjection(operation: PublicRead["operation"], env: DataEnv): Promise<Response> {
+export async function publicProjection(
+  operation: PublicRead["operation"],
+  env: DataEnv,
+  requestId?: string,
+): Promise<Response> {
   try {
     switch (operation.kind) {
       case "image":
@@ -37,8 +42,12 @@ export async function publicProjection(operation: PublicRead["operation"], env: 
         return await readClientAsset(operation.asset, env);
       case "home": {
         const home = homeResponseSchema.parse(
-          await getHome(env.DB, env, (reason) =>
-            isStorageQuotaError(reason) ? { code: "quota_exceeded", message: quotaExceededMessage() } : null,
+          await getHome(
+            env.DB,
+            env,
+            (reason) =>
+              isStorageQuotaError(reason) ? { code: "quota_exceeded", message: quotaExceededMessage() } : null,
+            requestId,
           ),
         );
         const segments = [home.site, home.discovery, home.projects];
@@ -92,6 +101,12 @@ export async function publicProjection(operation: PublicRead["operation"], env: 
     }
   } catch (cause) {
     if (isStorageQuotaError(cause)) {
+      logEvent("error", "storage_quota_exceeded", {
+        requestId,
+        operation: operation.kind,
+        quotaDetail: quotaErrorDetail(cause),
+        error: cause,
+      });
       return error(503, "quota_exceeded", quotaExceededMessage());
     }
     throw cause;

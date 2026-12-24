@@ -1,4 +1,5 @@
 import {
+  type AdminAuditEvent,
   type AdminBanRequest,
   type AuditAction,
   adminAuditEventSchema,
@@ -6,20 +7,25 @@ import {
   type ProjectType,
   serializeAuditDetail,
 } from "@workshop/contracts";
-import { parseIncludedTypes } from "./authoring-model.js";
+import { parseIncludedTypes, parseTags } from "./authoring-model.js";
 import { literalLikePattern } from "./literal-like-pattern.js";
 import {
   memberRoleChangedNotificationStatement,
   memberUnbannedNotificationStatement,
   projectAdminActionNotificationStatement,
 } from "./notifications.js";
+import { logStorageParseError } from "./stored-json.js";
 
-export function parseJson(value: string | null): unknown {
-  if (value === null) return null;
+const INVALID_STORED_JSON = Symbol("invalid_stored_json");
+
+function parseAuditDetailJson(row: AuditEventRow): unknown {
+  if (row.detail === null) return null;
   try {
-    return JSON.parse(value) as unknown;
-  } catch {
-    return value;
+    return JSON.parse(row.detail) as unknown;
+  } catch (error) {
+    const reason = error instanceof Error ? `Invalid JSON: ${error.message}` : "Invalid JSON";
+    logStorageParseError({ table: "audit_events", column: "detail", rowId: row.id }, reason);
+    return INVALID_STORED_JSON;
   }
 }
 
@@ -39,6 +45,7 @@ function decodeCursor(cursor: string | undefined): number {
 
 interface ProjectRow {
   id: string;
+  version_id: string;
   author_id: string;
   author_name: string;
   title: string;
@@ -95,7 +102,7 @@ export async function listAdminProjects(
   }
   const result = await db
     .prepare(`
-    SELECT p.id, p.author_id, COALESCE(u.global_name, u.username) AS author_name,
+    SELECT p.id, v.id AS version_id, p.author_id, COALESCE(u.global_name, u.username) AS author_name,
            v.title, v.description, v.project_type, v.included_types,
            v.tags AS search_tags, p.visibility, p.archived_at, p.working_version_id, p.published_version_id,
            p.published_at, p.downloads_count, p.likes_count, p.subscriptions_count,
@@ -114,8 +121,13 @@ export async function listAdminProjects(
       title: row.title,
       description: row.description,
       projectType: row.project_type,
-      includedTypes: parseIncludedTypes(row.included_types),
-      searchTags: parseJson(row.search_tags),
+      includedTypes: parseIncludedTypes(row.included_types, {
+        table: "project_versions",
+        column: "included_types",
+        rowId: row.version_id,
+        versionId: row.version_id,
+      }),
+      searchTags: parseTags(row.search_tags),
       visibility: row.visibility,
       author: { id: row.author_id, name: row.author_name },
       workingVersionId: row.working_version_id,
@@ -374,19 +386,36 @@ export async function listAdminAuditEvents(
   `)
     .bind(...(action ? [action] : []), limit + 1, offset)
     .all<AuditEventRow>();
+  const items: AdminAuditEvent[] = [];
+  for (const row of result.results.slice(0, limit)) {
+    const detail = parseAuditDetailJson(row);
+    if (detail === INVALID_STORED_JSON) continue;
+    const parsed = adminAuditEventSchema.safeParse({
+      id: row.id,
+      action: row.action,
+      targetType: row.target_type,
+      targetId: row.target_id,
+      actorId: row.actor_id,
+      actorName: row.actor_name,
+      detail,
+      createdAt: row.created_at,
+    });
+    if (!parsed.success) {
+      const issues = parsed.error.issues.slice(0, 10).map((issue) => {
+        const issuePath = issue.path.length > 0 ? issue.path.join(".") : "$";
+        return `${issuePath}: ${issue.message}`;
+      });
+      logStorageParseError(
+        { table: "audit_events", column: "detail", rowId: row.id },
+        `Schema validation failed (${issues.join("; ")})`,
+        issues,
+      );
+      continue;
+    }
+    items.push(parsed.data);
+  }
   return {
-    items: result.results.slice(0, limit).map((row) =>
-      adminAuditEventSchema.parse({
-        id: row.id,
-        action: row.action,
-        targetType: row.target_type,
-        targetId: row.target_id,
-        actorId: row.actor_id,
-        actorName: row.actor_name,
-        detail: parseJson(row.detail),
-        createdAt: row.created_at,
-      }),
-    ),
+    items,
     nextCursor: result.results.length > limit ? encodeCursor(offset + limit) : null,
   };
 }

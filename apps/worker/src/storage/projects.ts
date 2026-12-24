@@ -9,6 +9,7 @@ import {
 import { discordAvatarUrl, presetTagGroup, summarizeVariableUsage } from "@workshop/domain";
 import {
   parseAuthorTokenEstimate,
+  parseAuthorTokenEstimateForSummary,
   parseIncludedTypes,
   parseRequirements,
   parseTags,
@@ -174,6 +175,7 @@ function parseGallery(value: string, baseUrl?: string): ProjectSummary["gallery"
 const avatarUrl = discordAvatarUrl;
 
 function toSummary(row: ProjectRow, publicAssetsBaseUrl?: string): ProjectSummary {
+  const versionRowId = row.published_version_id ?? row.id;
   return {
     id: row.id,
     title: row.title,
@@ -186,7 +188,12 @@ function toSummary(row: ProjectRow, publicAssetsBaseUrl?: string): ProjectSummar
       avatarUrl: avatarUrl(row.author_id, row.author_avatar),
     },
     projectType: row.project_type,
-    includedTypes: parseIncludedTypes(row.included_types),
+    includedTypes: parseIncludedTypes(row.included_types, {
+      table: "project_versions",
+      column: "included_types",
+      rowId: versionRowId,
+      versionId: row.published_version_id,
+    }),
     tags: parseTags(row.tags),
     entries: {
       worldbook: row.worldbook_count,
@@ -213,7 +220,14 @@ function toSummary(row: ProjectRow, publicAssetsBaseUrl?: string): ProjectSummar
     publishedAt: row.published_at,
     updatedAt: row.updated_at,
     publishedVersionId: row.published_version_id,
-    authorTokenEstimate: summarizeAuthorTokenEstimate(parseAuthorTokenEstimate(row.author_token_estimate)),
+    authorTokenEstimate: summarizeAuthorTokenEstimate(
+      parseAuthorTokenEstimateForSummary(row.author_token_estimate, {
+        table: "project_versions",
+        column: "author_token_estimate",
+        rowId: versionRowId,
+        versionId: row.published_version_id,
+      }),
+    ),
   };
 }
 
@@ -222,13 +236,36 @@ function toDetail(
   collections: ProjectDetail["collections"],
   publicAssetsBaseUrl?: string,
 ): ProjectDetail {
-  const fullAuthorTokenEstimate = parseAuthorTokenEstimate(row.author_token_estimate);
+  const versionRowId = row.published_version_id ?? row.id;
+  const fullAuthorTokenEstimate = parseAuthorTokenEstimate(row.author_token_estimate, {
+    table: "project_versions",
+    column: "author_token_estimate",
+    rowId: versionRowId,
+    versionId: row.published_version_id,
+  });
   return {
     ...toSummary(row, publicAssetsBaseUrl),
-    requirements: parseRequirements(row.requirements),
-    tokenEstimate: parseTokenEstimate(row.token_estimate),
+    requirements: parseRequirements(row.requirements, {
+      table: "project_versions",
+      column: "requirements",
+      rowId: versionRowId,
+      versionId: row.published_version_id,
+    }),
+    tokenEstimate: parseTokenEstimate(row.token_estimate, {
+      table: "project_versions",
+      column: "token_estimate",
+      rowId: versionRowId,
+      versionId: row.published_version_id,
+    }),
     authorTokenEstimate: fullAuthorTokenEstimate,
-    variableSummary: summarizeVariableUsage(parseVariableUsage(row.variable_usage ?? null)),
+    variableSummary: summarizeVariableUsage(
+      parseVariableUsage(row.variable_usage ?? null, {
+        table: "project_versions",
+        column: "variable_usage",
+        rowId: versionRowId,
+        versionId: row.published_version_id,
+      }),
+    ),
     discordThreadUrl: row.discord_thread_url,
     collections,
   };
@@ -690,7 +727,17 @@ export async function getPublishedVariablePreview(db: D1Database, id: string) {
     WHERE p.id = ? AND ${PUBLIC_PROJECT}`)
     .bind(id)
     .first<{ published_version_id: string; variable_usage: string | null }>();
-  return row ? { versionId: row.published_version_id, variableUsage: parseVariableUsage(row.variable_usage) } : null;
+  return row
+    ? {
+        versionId: row.published_version_id,
+        variableUsage: parseVariableUsage(row.variable_usage, {
+          table: "project_versions",
+          column: "variable_usage",
+          rowId: row.published_version_id,
+          versionId: row.published_version_id,
+        }),
+      }
+    : null;
 }
 
 export async function getPublishedProject(db: D1Database, id: string, publicAssetsBaseUrl?: string) {

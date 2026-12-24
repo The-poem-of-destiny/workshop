@@ -18,6 +18,7 @@ import { z } from "zod";
 import { discoveryFeaturedNotificationsStatement } from "./notifications.js";
 import { getPublishedProjectsByIds } from "./projects.js";
 import { loadEstimatedOpportunities } from "./recommendation-opportunities";
+import { parseStoredJson } from "./stored-json.js";
 
 const budgetSchema = z
   .object({
@@ -413,7 +414,11 @@ export async function readRecommendationBatch(db: D1Database, now = Date.now(), 
     .bind(iso, iso, iso, iso)
     .first<{ id: string; scheduled_at: string; display_start_at: string; display_end_at: string; result: string }>();
   if (!row) return null;
-  const result: RecommendationBatchResult = recommendationBatchResultSchema.parse(JSON.parse(row.result));
+  const result: RecommendationBatchResult = parseStoredJson(row.result, recommendationBatchResultSchema, {
+    table: "recommendation_batches",
+    column: "result",
+    rowId: row.id,
+  });
   const eligible = await db
     .prepare(`SELECT project_id,project_version_id FROM recommendation_batch_eligibility
     WHERE batch_id=? AND (ended_at IS NULL OR ended_at>?)`)

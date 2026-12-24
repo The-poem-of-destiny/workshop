@@ -87,8 +87,11 @@ function mergedWorldbookEstimate(next: unknown, retained: EntryEstimates): Autho
   if (Object.keys(retained).length === 0) return null;
   const { constant, peak } = mergeWorldbookEntryTokenEstimates(extractWorldbookEntryTokenSummaries(next), retained);
   const merged = authorTokenEstimateSchema.safeParse({ schemaVersion: 1, constant, peak, entries: retained });
-  // The existing bounds can exclude a merged total, but must not erase valid individual annotations.
-  return merged.success ? merged.data : { schemaVersion: 1, entries: retained };
+  if (merged.success) return merged.data;
+  // The existing bounds can exclude a merged total, but must not erase valid individual annotations
+  // or emit an invalid/empty estimate object.
+  const entriesOnly = authorTokenEstimateSchema.safeParse({ schemaVersion: 1, entries: retained });
+  return entriesOnly.success ? entriesOnly.data : null;
 }
 
 function estimateAfterDeletion(raw: unknown, removedKey: string, next: unknown, entries: EntryEstimates) {
@@ -269,7 +272,12 @@ export async function deleteProjectEntry(
   const values = versionValues(current, {});
   let authorTokenEstimate: DeleteProjectEntryResponse["authorTokenEstimate"];
   if (kind === "worldbook") {
-    authorTokenEstimate = parseAuthorTokenEstimate(values.authorTokenEstimate);
+    authorTokenEstimate = parseAuthorTokenEstimate(values.authorTokenEstimate, {
+      table: "project_versions",
+      column: "author_token_estimate",
+      rowId: versionId,
+      versionId,
+    });
     if (authorTokenEstimate?.entries && Object.keys(authorTokenEstimate.entries).length > 0) {
       const next: unknown = removed.entryCount > 0 ? JSON.parse(removed.text) : null;
       authorTokenEstimate = estimateAfterDeletion(raw, entryKey, next, authorTokenEstimate.entries);
@@ -329,7 +337,7 @@ export async function upsertStreamedAsset(
 
   const r2Key = assetKey(projectId, kind, sha256, mime);
   await copyTo(r2Key, { httpMetadata: { contentType: mime } });
-  const estimate = worldbook ? await reconcileUploadedWorldbook(r2, worldbook, r2Key) : undefined;
+  const estimate = worldbook ? await reconcileUploadedWorldbook(r2, worldbook, versionId, r2Key) : undefined;
   return registerAsset(
     db,
     projectId,
@@ -349,9 +357,15 @@ export async function upsertStreamedAsset(
 async function reconcileUploadedWorldbook(
   r2: R2Bucket,
   previous: { author_token_estimate: string | null; r2_key: string | null },
+  versionId: string,
   key: string,
 ): Promise<ReconciledEstimate> {
-  const estimate = parseAuthorTokenEstimate(previous.author_token_estimate);
+  const estimate = parseAuthorTokenEstimate(previous.author_token_estimate, {
+    table: "project_versions",
+    column: "author_token_estimate",
+    rowId: versionId,
+    versionId,
+  });
   if (!estimate?.entries || Object.keys(estimate.entries).length === 0 || previous.r2_key === key) return { estimate };
   // A failed read of a prior book does not make this a first upload.
   const before = previous.r2_key ? await readWorldbookFingerprints(r2, previous.r2_key, estimate.entries) : null;

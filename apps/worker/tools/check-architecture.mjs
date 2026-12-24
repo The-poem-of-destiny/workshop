@@ -165,6 +165,7 @@ function scanFile(base, dir, file, names, errors, { options, resolutionCache }) 
       !inside(target, "apps/worker/src/storage") &&
       !inside(target, "apps/worker/src/cache") &&
       target !== "apps/worker/src/content-checker.ts" &&
+      target !== "apps/worker/src/observability.ts" &&
       target !== "apps/worker/src/quota-error.ts" &&
       target !== "apps/worker/src/traffic-profile.ts" &&
       target !== "apps/worker/src/write-barrier.ts" &&

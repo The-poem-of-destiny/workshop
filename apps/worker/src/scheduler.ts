@@ -1,9 +1,11 @@
 import type { Env } from "./env";
+import { getVersionId, logEvent } from "./observability";
 import { isMaintenanceUnavailableError } from "./write-barrier";
 
 export async function runScheduled(env: Env, exports: Cloudflare.Exports, scheduledTime?: number): Promise<void> {
   const scheduled = new Date(scheduledTime ?? Date.now());
   const timestamp = scheduled.getTime();
+  const versionId = getVersionId(env);
   const data = exports.DataService;
   const failures: unknown[] = [];
   async function runJob(name: string, operation: () => Promise<void>) {
@@ -11,7 +13,7 @@ export async function runScheduled(env: Env, exports: Cloudflare.Exports, schedu
       await operation();
     } catch (error) {
       if (isMaintenanceUnavailableError(error)) throw error;
-      console.error("Scheduled job failed", { job: name, scheduledTime: timestamp }, error);
+      logEvent("error", "scheduled_job_failed", { job: name, scheduledTime: timestamp, versionId, error });
       failures.push(error);
     }
   }
@@ -22,7 +24,7 @@ export async function runScheduled(env: Env, exports: Cloudflare.Exports, schedu
         await data.refreshProjectPeriodMetrics(timestamp);
       } catch (error) {
         if (isMaintenanceUnavailableError(error)) throw error;
-        console.error("Scheduled period metrics refresh failed", error);
+        logEvent("error", "scheduled_period_metrics_refresh_failed", { scheduledTime: timestamp, versionId, error });
       }
     }
     await runJob("recommendation batch", () => data.buildScheduledRecommendationBatch(timestamp));
@@ -30,7 +32,7 @@ export async function runScheduled(env: Env, exports: Cloudflare.Exports, schedu
   if (scheduled.getUTCHours() === 0 && scheduled.getUTCMinutes() === 5) {
     await runJob("cleanup observation", async () => {
       const result = await data.cleanupScheduledData(timestamp);
-      console.log("cleanup observation; retention policy undecided", result);
+      logEvent("info", "scheduled_cleanup_observation", { scheduledTime: timestamp, versionId, ...result });
     });
     await runJob("notification cleanup", async () => {
       await data.pruneExpiredNotifications(timestamp);
@@ -40,7 +42,15 @@ export async function runScheduled(env: Env, exports: Cloudflare.Exports, schedu
   await runJob("submission recovery", async () => {
     const due = await data.findDueSubmissions(timestamp);
     for (const submissionId of due) {
-      await enqueueSubmission(env, submissionId);
+      const response = await enqueueSubmission(env, submissionId);
+      if (!response.ok) {
+        logEvent("warn", "scheduled_submission_enqueue_rejected", {
+          submissionId,
+          scheduledTime: timestamp,
+          versionId,
+          upstreamStatus: response.status,
+        });
+      }
     }
   });
 

@@ -9,6 +9,7 @@ import {
 import { DEFAULT_COMMUNITY_INVITE_URL, discordAvatarUrl, parseDiscordInviteUrl } from "@workshop/domain";
 import { getPublishedProjectsByIds, listPublishedProjects } from "./projects.js";
 import { readRecommendationBatch } from "./recommendation-batches.js";
+import { logStorageError } from "./stored-json.js";
 
 interface RecommendationRow {
   id: string;
@@ -113,6 +114,7 @@ export async function getHome(
   db: D1Database,
   origins?: PublicAssetOrigins,
   classifyError?: (reason: unknown) => { code: "quota_exceeded"; message: string; details?: string } | null,
+  requestId?: string,
 ): Promise<HomeResponse> {
   const [site, discovery, projects] = await Promise.allSettled([
     getSiteContent(db).then((siteContent) => siteSettingsSchema.parse({ siteContent })),
@@ -131,16 +133,17 @@ export async function getHome(
       origins?.PUBLIC_ASSETS_BASE_URL,
     ),
   ]);
-  function section<T>(result: PromiseSettledResult<T>, message: string) {
+  function section<T>(name: "site" | "discovery" | "projects", result: PromiseSettledResult<T>, message: string) {
     if (result.status === "fulfilled") return { ok: true as const, data: result.value };
+    logStorageError("home_section_failed", result.reason, { section: name, requestId });
     const classified = classifyError?.(result.reason);
     if (classified) return { ok: false as const, error: classified };
     return { ok: false as const, error: { code: "internal" as const, message } };
   }
   return {
-    site: section(site, "Site unavailable"),
-    discovery: section(discovery, "Discovery unavailable"),
-    projects: section(projects, "Projects unavailable"),
+    site: section("site", site, "Site unavailable"),
+    discovery: section("discovery", discovery, "Discovery unavailable"),
+    projects: section("projects", projects, "Projects unavailable"),
   };
 }
 

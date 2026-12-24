@@ -1,13 +1,17 @@
-import type {
-  AdminReviewRequest,
-  AdminSubmissionListQuery,
-  AdminSubmissionStatus,
-  ProjectType,
+import {
+  type AdminReviewRequest,
+  type AdminSubmissionListQuery,
+  type AdminSubmissionStatus,
+  jsonValueSchema,
+  type ProjectType,
 } from "@workshop/contracts";
-import { parseJson } from "./admin-directory.js";
+import { z } from "zod";
 import { parseIncludedTypes, parseVariableUsage } from "./authoring-model.js";
 import { readFrozenReviewReport } from "./content-reviews.js";
 import { manualReviewNotificationStatement } from "./notifications.js";
+import { parseStoredJson } from "./stored-json.js";
+
+const storedStringArraySchema = z.array(z.string());
 
 interface SubmissionRow {
   id: string;
@@ -195,7 +199,20 @@ function submissionDetail(row: DetailSubmissionRow, report: string | null) {
     checkStatus: row.check_status,
     checkAttempts: row.check_attempts,
     checkError: row.check_error,
-    checkReport: parseJson(report),
+    checkReport:
+      report === null
+        ? null
+        : parseStoredJson(
+            report,
+            jsonValueSchema,
+            {
+              table: "automated_reviews",
+              column: "report",
+              rowId: row.id,
+              versionId: row.version_id,
+            },
+            { fallback: report },
+          ),
     checkReportHash: row.check_report_hash,
     reportCleanedAt: row.report_cleaned_at,
     routeGate: row.route_gate,
@@ -274,9 +291,24 @@ export async function getAdminSubmission(db: D1Database, r2: R2Bucket, id: strin
       changelog: row.version_changelog,
       description: row.version_description,
       projectType: row.version_project_type,
-      includedTypes: parseIncludedTypes(row.version_included_types),
-      searchTags: parseJson(row.version_tags),
-      variableUsage: parseVariableUsage(row.version_variable_usage),
+      includedTypes: parseIncludedTypes(row.version_included_types, {
+        table: "project_versions",
+        column: "included_types",
+        rowId: row.version_id,
+        versionId: row.version_id,
+      }),
+      searchTags: parseStoredJson(row.version_tags, storedStringArraySchema, {
+        table: "project_versions",
+        column: "tags",
+        rowId: row.version_id,
+        versionId: row.version_id,
+      }),
+      variableUsage: parseVariableUsage(row.version_variable_usage, {
+        table: "project_versions",
+        column: "variable_usage",
+        rowId: row.version_id,
+        versionId: row.version_id,
+      }),
       manifestHash: row.version_manifest_hash,
       createdAt: row.version_created_at,
     },
