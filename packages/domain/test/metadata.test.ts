@@ -49,10 +49,33 @@ describe("project metadata", () => {
     ["leading NUL", "\u0000x"],
     ["embedded US control char", "tag\u001fname"],
     ["DEL control char", "tag\u007f"],
+    ["embedded newline", "tag\nname"],
+    ["embedded carriage return", "tag\rname"],
+    ["embedded tab", "tag\tname"],
   ])("blocks control characters in tags (%s)", (_, tag) => {
     const result = inspectProjectMetadata({ title: "项目", tags: [tag] });
     expect(result.gate).toBe("block");
     expect(result.findings).toEqual([{ field: "tags", severity: "block", message: "包含控制字符" }]);
+  });
+
+  it.each([
+    ["newline", "主角.名称\n注入"],
+    ["carriage return", "主角.名称\r注入"],
+    ["tab", "主角.名称\t注入"],
+    ["pipe", "主角.名称|分支"],
+    ["backtick", "主角.`名称`"],
+  ])("blocks disallowed characters in variable usage path (%s)", (_, path) => {
+    const result = inspectProjectMetadata({
+      title: "项目",
+      variableUsage: {
+        schemaVersion: 1,
+        entries: [{ scope: "stat_data", path, access: "read", source: "manual" }],
+      },
+    });
+    expect(result.gate).toBe("block");
+    expect(result.findings).toEqual([
+      { field: "variableUsage", severity: "block", message: "变量路径无效或包含控制字符" },
+    ]);
   });
 
   it.each([

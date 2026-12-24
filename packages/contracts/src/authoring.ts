@@ -17,8 +17,11 @@ import {
   projectTitleInputSchema,
   projectTypeSchema,
   requirementsSchema,
+  storedAuthorTokenEstimateSchema,
+  storedRequirementsSchema,
+  storedVariableUsageSchema,
+  storedWorldbookTokenEstimateSchema,
   variableUsageSchema,
-  worldbookTokenEstimateSchema,
 } from "./catalog.js";
 import { visibilitySchema } from "./common.js";
 
@@ -135,7 +138,7 @@ export const authoringVersionResponseSchema = z.object({
 
 export const deleteProjectEntryResponseSchema = authoringVersionResponseSchema.extend({
   entryCount: z.number().int().nonnegative(),
-  authorTokenEstimate: authorTokenEstimateSchema.nullable().optional(),
+  authorTokenEstimate: storedAuthorTokenEstimateSchema.nullable().optional(),
 });
 export type DeleteProjectEntryResponse = z.infer<typeof deleteProjectEntryResponseSchema>;
 
@@ -147,7 +150,7 @@ export const uploadResponseSchema = z.object({
   r2Key: z.string(),
   coverCrop: coverCropSchema.optional(),
   rowVersion: z.number().int().positive(),
-  authorTokenEstimate: authorTokenEstimateSchema.nullable().optional(),
+  authorTokenEstimate: storedAuthorTokenEstimateSchema.nullable().optional(),
   unmatchedTokenEntries: z.number().int().positive().optional(),
 });
 export type UploadResponse = z.infer<typeof uploadResponseSchema>;
@@ -182,7 +185,7 @@ export const publishedBaselineSchema = z.object({
   versionId: z.string(),
   title: z.string(),
   projectType: projectTypeSchema,
-  variableUsage: variableUsageSchema.nullable(),
+  variableUsage: storedVariableUsageSchema.nullable(),
   contentHashes: z.object({
     worldbook: z.string().nullable(),
     regex: z.string().nullable(),
@@ -197,10 +200,10 @@ export const authorProjectSchema = z.object({
   workingVersionId: z.string().nullable(),
   canDeleteUnsubmittedDraft: z.boolean().optional(),
   latestSubmission: authorSubmissionSchema.nullable(),
-  requirements: requirementsSchema.nullable().optional(),
-  variableUsage: variableUsageSchema.nullable().optional(),
-  tokenEstimate: worldbookTokenEstimateSchema.nullable().optional(),
-  authorTokenEstimate: authorTokenEstimateSchema.nullable().optional(),
+  requirements: storedRequirementsSchema.nullable().optional(),
+  variableUsage: storedVariableUsageSchema.nullable().optional(),
+  tokenEstimate: storedWorldbookTokenEstimateSchema.nullable().optional(),
+  authorTokenEstimate: storedAuthorTokenEstimateSchema.nullable().optional(),
   collectionIds: z.array(z.string()).default([]),
   publishedBaseline: publishedBaselineSchema.nullable().optional(),
   remoteCheckerEnabled: z.boolean().optional(),

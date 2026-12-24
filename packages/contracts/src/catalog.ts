@@ -1,4 +1,6 @@
 import {
+  DISALLOWED_TAG_CHARACTERS,
+  DISALLOWED_VARIABLE_PATH_CHARACTERS,
   hasInvalidVariableWildcard,
   MAX_AUTHOR_TOKEN_ENTRIES,
   MAX_AUTHOR_TOKEN_ENTRY_KEY_LENGTH,
@@ -24,41 +26,82 @@ const CONTROL_CHARACTERS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
 // ---------------------------------------------------------------------------
 // Requirements & variable usage
 // ---------------------------------------------------------------------------
+// Stored (read) schemas validate persisted JSON shape, schemaVersion, primitives
+// and enums without `.strict()` or evolving policy caps/refinements so historical
+// records stay readable. Write schemas derive directly from the same field
+// definitions and add strict policy bounds and refinements.
+
+const storedRequirementTargetProjectSchema = z.object({
+  kind: z.literal("project"),
+  projectId: z.string(),
+  versionConstraint: z.string().optional(),
+});
+
+const storedRequirementTargetOriginalEntrySchema = z.object({
+  kind: z.literal("original-entry"),
+  entryKind: z.enum(["worldbook", "regex"]),
+  key: z.string(),
+  name: z.string().optional(),
+});
+
+const storedRequirementTargetExternalSchema = z.object({
+  kind: z.literal("external"),
+  text: z.string(),
+});
+
+const storedRequirementTargetSchema = z.discriminatedUnion("kind", [
+  storedRequirementTargetProjectSchema,
+  storedRequirementTargetOriginalEntrySchema,
+  storedRequirementTargetExternalSchema,
+]);
+
+const storedRecommendedTargetSchema = z.object({
+  target: storedRequirementTargetSchema,
+  note: z.string().optional(),
+});
+
+export const storedRequirementsSchema = z.object({
+  schemaVersion: z.literal(1),
+  dependencies: z.array(storedRequirementTargetSchema),
+  conflicts: z.array(z.object({ target: storedRequirementTargetSchema, mode: z.enum(["conflict", "override"]) })),
+  // Optional for existing records; recommendations never block installation.
+  recommended: z.array(storedRecommendedTargetSchema).optional(),
+  notes: z.string(),
+});
 
 export const requirementTargetSchema = z.discriminatedUnion("kind", [
-  z
-    .object({
-      kind: z.literal("project"),
+  storedRequirementTargetProjectSchema
+    .extend({
       projectId: z.string().min(1).max(80),
       versionConstraint: z.string().trim().max(200).optional(),
     })
     .strict(),
-  z
-    .object({
-      kind: z.literal("original-entry"),
-      entryKind: z.enum(["worldbook", "regex"]),
+  storedRequirementTargetOriginalEntrySchema
+    .extend({
       key: z.string().min(1).max(1000),
       name: z.string().max(500).optional(),
     })
     .strict(),
-  z.object({ kind: z.literal("external"), text: z.string().trim().min(1).max(2000) }).strict(),
+  storedRequirementTargetExternalSchema
+    .extend({
+      text: z.string().trim().min(1).max(2000),
+    })
+    .strict(),
 ]);
 
-export const recommendedTargetSchema = z
-  .object({
+export const recommendedTargetSchema = storedRecommendedTargetSchema
+  .extend({
     target: requirementTargetSchema,
     note: z.string().trim().max(300).optional(),
   })
   .strict();
 
-export const requirementsSchema = z
-  .object({
-    schemaVersion: z.literal(1),
+export const requirementsSchema = storedRequirementsSchema
+  .extend({
     dependencies: z.array(requirementTargetSchema).max(100),
     conflicts: z
       .array(z.object({ target: requirementTargetSchema, mode: z.enum(["conflict", "override"]) }).strict())
       .max(100),
-    // Optional for existing records; recommendations never block installation.
     recommended: z.array(recommendedTargetSchema).max(50).optional(),
     notes: z.string().max(2000),
   })
@@ -69,24 +112,34 @@ export const variableScopeSchema = z.enum(VARIABLE_SCOPES);
 export const variableAccessSchema = z.enum(VARIABLE_ACCESS_MODES);
 export const variableSourceSchema = z.enum(VARIABLE_SOURCES);
 
-export const variableUsageEntrySchema = z
-  .object({
-    scope: variableScopeSchema.default("stat_data"),
+const storedVariableUsageEntrySchema = z.object({
+  scope: variableScopeSchema.default("stat_data"),
+  path: z.string(),
+  access: variableAccessSchema,
+  source: variableSourceSchema.default("manual"),
+  note: z.string().optional(),
+  clearContainer: z.boolean().optional(),
+});
+
+export const storedVariableUsageSchema = z.object({
+  schemaVersion: z.literal(1),
+  entries: z.array(storedVariableUsageEntrySchema),
+});
+
+export const variableUsageEntrySchema = storedVariableUsageEntrySchema
+  .extend({
     path: z
       .string()
       .trim()
       .min(1, "变量路径不能为空")
       .max(MAX_VARIABLE_PATH_LENGTH, `变量路径不能超过 ${MAX_VARIABLE_PATH_LENGTH} 个字符`)
-      .refine((value) => !CONTROL_CHARACTERS.test(value), "变量路径包含无效字符"),
-    access: variableAccessSchema,
-    source: variableSourceSchema.default("manual"),
+      .refine((value) => !DISALLOWED_VARIABLE_PATH_CHARACTERS.test(value), "变量路径包含无效字符"),
     note: z
       .string()
       .trim()
       .max(MAX_VARIABLE_NOTE_LENGTH, `变量说明不能超过 ${MAX_VARIABLE_NOTE_LENGTH} 个字符`)
       .refine((value) => !CONTROL_CHARACTERS.test(value), "变量说明包含无效字符")
       .optional(),
-    clearContainer: z.boolean().optional(),
   })
   .strict()
   .superRefine((value, ctx) => {
@@ -110,9 +163,8 @@ export const variableUsageEntrySchema = z
     ...(clearContainer === true ? { clearContainer: true } : {}),
   }));
 
-export const variableUsageSchema = z
-  .object({
-    schemaVersion: z.literal(1),
+export const variableUsageSchema = storedVariableUsageSchema
+  .extend({
     entries: z.array(variableUsageEntrySchema).max(MAX_VARIABLE_USAGE_ENTRIES),
   })
   .strict()
@@ -143,8 +195,13 @@ const variableUsageSummarySchema = z
   })
   .strict();
 
-export const tokenRangeSchema = z
-  .object({
+const storedTokenRangeSchema = z.object({
+  min: z.number().int().min(0),
+  max: z.number().int().min(0),
+});
+
+export const tokenRangeSchema = storedTokenRangeSchema
+  .extend({
     min: z.number().int().min(0).max(MAX_AUTHOR_TOKEN_ESTIMATE),
     max: z.number().int().min(0).max(MAX_AUTHOR_TOKEN_ESTIMATE),
   })
@@ -152,8 +209,13 @@ export const tokenRangeSchema = z
   .refine((value) => value.min <= value.max, "下限不能大于上限");
 export type TokenRangeContract = z.infer<typeof tokenRangeSchema>;
 
-export const entryAuthorTokenEstimateSchema = z
-  .object({
+const storedEntryAuthorTokenEstimateSchema = z.object({
+  constant: storedTokenRangeSchema.optional(),
+  peak: storedTokenRangeSchema.optional(),
+});
+
+export const entryAuthorTokenEstimateSchema = storedEntryAuthorTokenEstimateSchema
+  .extend({
     constant: tokenRangeSchema.optional(),
     peak: tokenRangeSchema.optional(),
   })
@@ -168,9 +230,15 @@ export const entryAuthorTokenEstimateSchema = z
   });
 export type EntryAuthorTokenEstimateContract = z.infer<typeof entryAuthorTokenEstimateSchema>;
 
-export const authorTokenEstimateSchema = z
-  .object({
-    schemaVersion: z.literal(1),
+export const storedAuthorTokenEstimateSchema = z.object({
+  schemaVersion: z.literal(1),
+  constant: storedTokenRangeSchema.optional(),
+  peak: storedTokenRangeSchema.optional(),
+  entries: z.record(z.string(), storedEntryAuthorTokenEstimateSchema).optional(),
+});
+
+export const authorTokenEstimateSchema = storedAuthorTokenEstimateSchema
+  .extend({
     constant: tokenRangeSchema.optional(),
     peak: tokenRangeSchema.optional(),
     entries: z
@@ -193,19 +261,19 @@ export const authorTokenEstimateSchema = z
   });
 export type AuthorTokenEstimateContract = z.infer<typeof authorTokenEstimateSchema>;
 
-export const worldbookTokenEstimateSchema = z
-  .object({
-    schemaVersion: z.literal(1),
-    constantTokens: z.number().int().nonnegative(),
-    conditionalTokens: z.number().int().nonnegative(),
-    disabledTokens: z.number().int().nonnegative(),
-    constantCount: z.number().int().nonnegative(),
-    conditionalCount: z.number().int().nonnegative(),
-    disabledCount: z.number().int().nonnegative(),
-    hasEjs: z.boolean(),
-    ejsEntryCount: z.number().int().nonnegative(),
-  })
-  .strict();
+export const storedWorldbookTokenEstimateSchema = z.object({
+  schemaVersion: z.literal(1),
+  constantTokens: z.number().int().nonnegative(),
+  conditionalTokens: z.number().int().nonnegative(),
+  disabledTokens: z.number().int().nonnegative(),
+  constantCount: z.number().int().nonnegative(),
+  conditionalCount: z.number().int().nonnegative(),
+  disabledCount: z.number().int().nonnegative(),
+  hasEjs: z.boolean(),
+  ejsEntryCount: z.number().int().nonnegative(),
+});
+
+export const worldbookTokenEstimateSchema = storedWorldbookTokenEstimateSchema.strict();
 export type WorldbookTokenEstimateContract = z.infer<typeof worldbookTokenEstimateSchema>;
 
 // ---------------------------------------------------------------------------
@@ -313,7 +381,9 @@ const projectTagItemSchema = z
   .min(1)
   .max(400)
   .refine((value) => Array.from(value).length <= 100, "单个标签不能超过 100 个字符")
-  .refine((value) => !CONTROL_CHARACTERS.test(value), "标签包含无效字符");
+  .refine((value) => !DISALLOWED_TAG_CHARACTERS.test(value), "标签包含无效字符");
+
+const storedProjectTagsSchema = z.array(z.string());
 
 export const projectTagsSchema = z
   .array(projectTagItemSchema)
@@ -339,7 +409,7 @@ export const projectSummarySchema = z.object({
   }),
   projectType: projectTypeSchema,
   includedTypes: includedTypesSchema,
-  tags: projectTagsSchema,
+  tags: storedProjectTagsSchema,
   entries: z.object({
     worldbook: z.number().int().nonnegative(),
     regex: z.number().int().nonnegative(),
@@ -368,15 +438,15 @@ export const projectSummarySchema = z.object({
   publishedAt: z.string().nullable(),
   updatedAt: z.string(),
   publishedVersionId: z.string().nullable().optional(),
-  authorTokenEstimate: authorTokenEstimateSchema.nullable().optional(),
+  authorTokenEstimate: storedAuthorTokenEstimateSchema.nullable().optional(),
 });
 
 export type ProjectSummary = z.infer<typeof projectSummarySchema>;
 
 export const projectDetailSchema = projectSummarySchema.extend({
-  requirements: requirementsSchema.nullable().optional(),
-  tokenEstimate: worldbookTokenEstimateSchema.nullable().optional(),
-  authorTokenEstimate: authorTokenEstimateSchema.nullable().optional(),
+  requirements: storedRequirementsSchema.nullable().optional(),
+  tokenEstimate: storedWorldbookTokenEstimateSchema.nullable().optional(),
+  authorTokenEstimate: storedAuthorTokenEstimateSchema.nullable().optional(),
   variableSummary: variableUsageSummarySchema.nullable().optional(),
   discordThreadUrl: z.string().nullable(),
   collections: z.array(projectCollectionBadgeSchema).default([]),
@@ -386,7 +456,7 @@ export type ProjectDetail = z.infer<typeof projectDetailSchema>;
 
 export const projectVariablePreviewSchema = z.object({
   versionId: z.string(),
-  variableUsage: variableUsageSchema.nullable(),
+  variableUsage: storedVariableUsageSchema.nullable(),
 });
 export type ProjectVariablePreview = z.infer<typeof projectVariablePreviewSchema>;
 
@@ -625,8 +695,8 @@ export const acquisitionProjectSchema = z.object({
   version: z.string(),
   manifestHash: z.string().nullable(),
   updatedAt: z.string(),
-  tags: projectTagsSchema,
-  authorTokenEstimate: authorTokenEstimateSchema.nullable().optional(),
+  tags: storedProjectTagsSchema,
+  authorTokenEstimate: storedAuthorTokenEstimateSchema.nullable().optional(),
 });
 
 export const acquisitionResponseSchema = z.object({
