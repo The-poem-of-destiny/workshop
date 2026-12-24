@@ -186,7 +186,7 @@ test("a malformed row blocks updates while a single rule takes priority over nes
   await deliver(h.manager, update(JSON.stringify(rule)));
   assert.deepEqual(
     h.state.regex.map(({ script_name, find_regex, replace_string }) => [script_name, find_regex, replace_string]),
-    [["Updated", "/new/g", ""]],
+    [["[工坊][未命名项目]Updated", "/new/g", ""]],
   );
 });
 
@@ -326,7 +326,7 @@ test("published rules survive a new session, card copy, reorder and rename witho
   assert.equal(result.scan.instances[0].state, "clean");
   assert.deepEqual(
     h.state.regex.map((r) => r.script_name),
-    ["renamed", "private", "b", "c"],
+    ["[工坊][未命名项目]renamed", "private", "[工坊][未命名项目]b", "[工坊][未命名项目]c"],
   );
   assert.deepEqual(
     h.state.regex.slice(0, 3).map((r) => r.id),
@@ -388,7 +388,14 @@ test("install and update keep author-disabled character regexes inactive", async
 test("same project in two books has independent versions and character regex ownership", async () => {
   const h = harness();
   const a = await install(h, "A");
-  const b = await install(h, "B", "2");
+  // Seed a pre-existing historical second copy in book B so update/uninstall isolation remains covered
+  // while fresh duplicate regex installs on the same character card are blocked.
+  const seeded = harness();
+  seeded.state.nextId = 100;
+  const b = await install(seeded, "B", "2");
+  h.state.books.B = clone(seeded.state.books.B);
+  h.state.regex.push(...clone(seeded.state.regex));
+  h.state.records[b] = clone(seeded.state.records[b]);
   const untouched = clone(h.state.books.B);
   const bIds = new Set(h.state.records[b].baseline.regex.map((r) => r.id));
   const untouchedRegex = clone(h.state.regex.filter((r) => bIds.has(r.id)));
@@ -1148,8 +1155,14 @@ test("install leaves a private note with the registry name untouched", async () 
 
 test("new installations write one YAML registry per book and isolate updates and removal", async () => {
   const h = harness();
-  const a = await install(h, "A", "1");
-  await install(h, "B", "2");
+  const bookOnly = (targetWorldbook, version) => ({
+    action: "install",
+    project: { id: "p", version },
+    files: { worldbook: files(version).worldbook },
+    targetWorldbook,
+  });
+  const { instanceId: a } = await deliver(h.manager, bookOnly("A", "1"));
+  await deliver(h.manager, bookOnly("B", "2"));
   for (const [name, version] of [
     ["A", "1"],
     ["B", "2"],
@@ -3177,4 +3190,203 @@ test("failing globalRegexIds does not block keyed regex install/update/uninstall
   await assert.rejects(h.manager.confirm(updatePreview.previewId), /角色正则与全局正则编号重复/);
   assert.equal(h.state.writes, beforeWrites);
   assert.deepEqual(h.state.regex, beforeRegex);
+});
+
+test("blocks duplicate regex install for same project across cw2, recorded UUID, creative_workshop, and legacy manifest with or without regexKeys", async () => {
+  const key = "a".repeat(32);
+  const regexFile = JSON.stringify([{ id: "r1", scriptName: "状态栏", findRegex: "a", replaceString: "b" }]);
+  const keyedNewInstall = (targetWorldbook = "B") => ({
+    action: "install",
+    targetWorldbook,
+    project: { id: "dup-proj", version: "2", title: "重复校验作品", regexKeys: [key] },
+    files: { worldbook: files("2").worldbook, regex: regexFile },
+  });
+  const unkeyedNewInstall = (targetWorldbook = "B") => ({
+    action: "install",
+    targetWorldbook,
+    project: { id: "dup-proj", version: "2", title: "重复校验作品" },
+    files: { worldbook: files("2").worldbook, regex: regexFile },
+  });
+
+  // 1. Existing cw2_ keyed regex blocks both keyed and unkeyed new installs.
+  const hCw2 = keyedHarness();
+  await deliver(hCw2.manager, {
+    action: "install",
+    project: { id: "dup-proj", version: "1", title: "重复校验作品", regexKeys: [key] },
+    files: { regex: regexFile },
+  });
+  await assert.rejects(hCw2.manager.preview(keyedNewInstall()), /当前角色卡已安装此作品的正则，请先核对并更新原安装/);
+  await assert.rejects(hCw2.manager.preview(unkeyedNewInstall()), /当前角色卡已安装此作品的正则，请先核对并更新原安装/);
+
+  // 2. Existing recorded UUID regex blocks both keyed and unkeyed new installs, but allows a different character card.
+  const hUuid = keyedHarness();
+  await deliver(hUuid.manager, {
+    action: "install",
+    targetWorldbook: "A",
+    project: { id: "dup-proj", version: "1", title: "重复校验作品" },
+    files: { worldbook: files("1").worldbook, regex: regexFile },
+  });
+  await assert.rejects(hUuid.manager.preview(keyedNewInstall()), /当前角色卡已安装此作品的正则，请先核对并更新原安装/);
+  await assert.rejects(
+    hUuid.manager.preview(unkeyedNewInstall()),
+    /当前角色卡已安装此作品的正则，请先核对并更新原安装/,
+  );
+  hUuid.state.character = "other.png";
+  hUuid.state.regex = [];
+  const otherCardPreview = await hUuid.manager.preview(keyedNewInstall("B"));
+  assert.ok(otherCardPreview.previewId);
+
+  // 3. Existing versioned creative_workshop: regex blocks both keyed and unkeyed new installs.
+  const hLegacyId = keyedHarness();
+  hLegacyId.state.regex = [
+    persistRegex({
+      id: "creative_workshop:dup-proj:v1:k1:1.0",
+      script_name: "[工坊] 重复校验作品 - 状态栏",
+      enabled: true,
+      find_regex: "old",
+      replace_string: "old",
+    }),
+  ];
+  await assert.rejects(
+    hLegacyId.manager.preview(keyedNewInstall()),
+    /当前角色卡已安装此作品的正则，请先核对并更新原安装/,
+  );
+  await assert.rejects(
+    hLegacyId.manager.preview(unkeyedNewInstall()),
+    /当前角色卡已安装此作品的正则，请先核对并更新原安装/,
+  );
+
+  // 4. Existing legacy manifest regex in bound worldbook blocks pure-regex and cross-book installs.
+  const hManifest = keyedHarness();
+  hManifest.state.regex = [
+    persistRegex({
+      id: "legacy-uuid-1",
+      script_name: "旧清单规则",
+      enabled: true,
+      find_regex: "old",
+      replace_string: "old",
+    }),
+  ];
+  hManifest.state.books.A = [
+    persistBook({
+      uid: 99,
+      name: "[WS]角色正则清单",
+      enabled: false,
+      content: `poem-workshop-character-regex-meta:v1\n${JSON.stringify({
+        schemaVersion: 1,
+        characterAvatar: "avatar.png",
+        pending: [],
+        projects: [
+          {
+            schemaVersion: 1,
+            projectId: "dup-proj",
+            installedVersion: "1.0",
+            entries: [{ regexId: "legacy-uuid-1", entryKey: "k1" }],
+          },
+        ],
+      })}`,
+    }),
+  ];
+  await assert.rejects(
+    hManifest.manager.preview({
+      action: "install",
+      project: { id: "dup-proj", version: "2", title: "重复校验作品", regexKeys: [key] },
+      files: { regex: regexFile },
+    }),
+    /当前角色卡已安装此作品的正则，请先核对并更新原安装/,
+  );
+  await assert.rejects(
+    hManifest.manager.preview(unkeyedNewInstall("B")),
+    /当前角色卡已安装此作品的正则，请先核对并更新原安装/,
+  );
+});
+
+test("warns on unclaimed same-name or same-behavior regex without overwriting and avoids false warning on in-place update", async () => {
+  const h = keyedHarness();
+  const keyA = "a".repeat(32);
+  const keyB = "b".repeat(32);
+  const keyC = "c".repeat(32);
+  const keyD = "d".repeat(32);
+  const existingUnclaimed = [
+    persistRegex({
+      id: "u-name",
+      script_name: "状态栏美化",
+      enabled: true,
+      find_regex: "legacy",
+      replace_string: "old",
+    }),
+    persistRegex({
+      id: "u-behav",
+      script_name: "玩家自改名",
+      enabled: true,
+      find_regex: "same-pat",
+      replace_string: "same-rep",
+    }),
+    persistRegex({
+      id: "u-legacy",
+      script_name: "[工坊] 星海物语 - 界面增强",
+      enabled: true,
+      find_regex: "diff3",
+      replace_string: "r3",
+    }),
+    persistRegex({ id: "u-fourth", script_name: "气泡样式", enabled: true, find_regex: "diff4", replace_string: "r4" }),
+  ];
+  h.state.regex = clone(existingUnclaimed);
+
+  const preview = await h.manager.preview({
+    action: "install",
+    project: { id: "star-sea", version: "1", title: "星海物语", regexKeys: [keyA, keyB, keyC, keyD] },
+    files: {
+      regex: JSON.stringify([
+        { id: "r1", scriptName: "状态栏美化", findRegex: "new-pat", replaceString: "new-rep" },
+        { id: "r2", scriptName: "全新规则名", findRegex: "same-pat", replaceString: "same-rep" },
+        { id: "r3", scriptName: "界面增强", findRegex: "p3", replaceString: "v3" },
+        { id: "r4", scriptName: "气泡样式", findRegex: "p4", replaceString: "v4" },
+      ]),
+    },
+  });
+  const warning = preview.warnings?.find((item) => item.includes("未绑定的同名或同内容正则"));
+  assert.ok(warning, `expected unclaimed regex warning, got: ${JSON.stringify(preview.warnings)}`);
+  assert.match(warning, /「状态栏美化」、「玩家自改名」、「\[工坊\] 星海物语 - 界面增强」等 4 条/);
+
+  await h.manager.confirm(preview.previewId);
+  // Original unclaimed rules remain untouched; formatted rules are added alongside them.
+  assert.equal(h.state.regex.length, 8);
+  assert.deepEqual(h.state.regex.slice(0, 4), existingUnclaimed);
+  assert.deepEqual(
+    h.state.regex.slice(4).map((r) => r.script_name),
+    [
+      "[工坊][星海物语]状态栏美化",
+      "[工坊][星海物语]全新规则名",
+      "[工坊][星海物语]界面增强",
+      "[工坊][星海物语]气泡样式",
+    ],
+  );
+
+  // Updating an existing legacy-named rule upgrades its name in place, preserves enabled=false, and emits no false warning.
+  const hUpdate = keyedHarness();
+  const oldRule = persistRegex({
+    id: `cw2_star-sea_${"1".repeat(32)}_${keyA}`,
+    script_name: "[工坊] 星海物语 - 状态栏美化",
+    enabled: false,
+    find_regex: "old",
+    replace_string: "old",
+  });
+  hUpdate.state.regex = [oldRule];
+  const scan = await hUpdate.manager.scan();
+  const instanceId = scan.instances[0].instanceId;
+  const updatePreview = await hUpdate.manager.preview({
+    action: "update",
+    instanceId,
+    project: { id: "star-sea", version: "2", title: "星海物语", regexKeys: [keyA] },
+    files: {
+      regex: JSON.stringify([{ id: "r1", scriptName: "状态栏美化", findRegex: "new", replaceString: "new" }]),
+    },
+  });
+  assert.equal(updatePreview.warnings, undefined);
+  await hUpdate.manager.confirm(updatePreview.previewId);
+  assert.equal(hUpdate.state.regex.length, 1);
+  assert.equal(hUpdate.state.regex[0].id, oldRule.id);
+  assert.equal(hUpdate.state.regex[0].script_name, "[工坊][星海物语]状态栏美化");
+  assert.equal(hUpdate.state.regex[0].enabled, false);
 });

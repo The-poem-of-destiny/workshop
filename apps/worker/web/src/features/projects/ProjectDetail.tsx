@@ -283,7 +283,7 @@ type DetailInstallation = {
   installedWorldbook: string | null;
 };
 
-function DetailInstallCard({
+export function DetailInstallCard({
   project,
   loggedIn,
   onLogin,
@@ -296,6 +296,8 @@ function DetailInstallCard({
   installedWorldbook,
 }: DetailInstallation & { project: ProjectSummary; loggedIn: boolean; onLogin: () => void }) {
   const installState = installationState(project);
+  const showInstallButton =
+    installState === "notInstalled" || (project.entries.worldbook > 0 && project.entries.regex === 0);
   return (
     <section
       className={`${RAIL_SECTION_CLASS} border-accent/30 bg-[linear-gradient(160deg,rgba(207,169,110,0.08),var(--surface)_65%)]`}
@@ -335,14 +337,16 @@ function DetailInstallCard({
               {installing ? "处理中…" : installLabels[installState]}
             </button>
           ) : null}
-          <button
-            type="button"
-            className={`${installState === "notInstalled" ? DETAIL_PRIMARY_BTN_CLASS : DETAIL_ACTION_BTN_CLASS} min-h-9.5 flex-auto`}
-            disabled={installing}
-            onClick={() => onInstall(project)}
-          >
-            {installState === "notInstalled" ? "安装到角色卡 / 世界书" : "安装到新位置"}
-          </button>
+          {showInstallButton ? (
+            <button
+              type="button"
+              className={`${installState === "notInstalled" ? DETAIL_PRIMARY_BTN_CLASS : DETAIL_ACTION_BTN_CLASS} min-h-9.5 flex-auto`}
+              disabled={installing}
+              onClick={() => onInstall(project)}
+            >
+              {installState === "notInstalled" ? "安装到角色卡 / 世界书" : "安装到新位置"}
+            </button>
+          ) : null}
           {import.meta.env.VITE_WORKSHOP_MANUAL_ASSOCIATION === "1" ? (
             <ManualContentProjectEntry project={project} disabled={installing} />
           ) : null}

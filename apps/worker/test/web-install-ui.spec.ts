@@ -1,0 +1,115 @@
+import type { InstallDiff, ProjectSummary } from "@workshop/contracts";
+import { type ComponentType, createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import type { InstallState } from "../web/src/features/installed/projectInstallState";
+
+// Dynamic path indirection keeps apps/worker/tsconfig.json (non-JSX) clean while web/tsconfig.json typechecks .tsx.
+const installDialogStepsPath = "../web/src/features/installed/InstallDialogSteps.tsx";
+const projectDetailPath = "../web/src/features/projects/ProjectDetail.tsx";
+
+const { diffEntryTitle } = (await import(installDialogStepsPath)) as {
+  diffEntryTitle: (change: InstallDiff, fallbackIndex: number) => string;
+};
+const { DetailInstallCard } = (await import(projectDetailPath)) as {
+  DetailInstallCard: ComponentType<Record<string, unknown>>;
+};
+
+function makeProject(entries: ProjectSummary["entries"]): ProjectSummary {
+  return {
+    id: "proj-1",
+    title: "星海物语",
+    summary: "测试简介",
+    changelog: null,
+    description: null,
+    projectType: "玩法机制",
+    includedTypes: [],
+    tags: [],
+    coverUrl: null,
+    gallery: [],
+    editorialRecommended: false,
+    visibility: "public",
+    schemaVersion: "v4.4",
+    author: { id: "u1", name: "作者", avatarUrl: null },
+    publishedVersionId: "v1",
+    versionLabel: "1.0.0",
+    publishedAt: "2026-01-01T00:00:00Z",
+    updatedAt: "2026-01-01T00:00:00Z",
+    entries,
+    counts: { downloads: 10, likes: 2, subscriptions: 3, recommendations: 0 },
+  };
+}
+
+function renderInstallCard(entries: ProjectSummary["entries"], state: InstallState): string {
+  return renderToStaticMarkup(
+    createElement(DetailInstallCard, {
+      project: makeProject(entries),
+      loggedIn: true,
+      onLogin: () => {},
+      onInstall: () => {},
+      onUpdate: () => {},
+      onUninstall: () => {},
+      installationState: () => state,
+      installing: false,
+      installBlock: null,
+      installedWorldbook: entries.worldbook > 0 && state !== "notInstalled" ? "主世界书" : null,
+    }),
+  );
+}
+
+describe("diffEntryTitle", () => {
+  it("extracts script_name for regex diffs instead of showing raw cw2/UUID keys", () => {
+    const addChange: InstallDiff = {
+      kind: "regex",
+      key: "cw2_proj-1_0123456789abcdef0123456789abcdef_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      before: null,
+      after: JSON.stringify({
+        id: "cw2_proj-1_0123456789abcdef0123456789abcdef_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        script_name: "[工坊][星海物语]状态栏美化",
+        find_regex: "a",
+        replace_string: "b",
+      }),
+    };
+    expect(diffEntryTitle(addChange, 0)).toBe("[工坊][星海物语]状态栏美化");
+
+    const removeChange: InstallDiff = {
+      kind: "regex",
+      key: "4c748ef9-cdc8-4cfb-b47e-dc7bd4cdd49e",
+      before: JSON.stringify({
+        id: "4c748ef9-cdc8-4cfb-b47e-dc7bd4cdd49e",
+        script_name: "[工坊][星海物语]旧规则",
+      }),
+      after: null,
+    };
+    expect(diffEntryTitle(removeChange, 1)).toBe("[工坊][星海物语]旧规则");
+  });
+});
+
+describe("DetailInstallCard", () => {
+  it("hides '安装到新位置' for installed projects containing regex or lacking worldbook entries", () => {
+    const mixedMarkup = renderInstallCard({ worldbook: 2, regex: 1, start: 0 }, "upToDate");
+    expect(mixedMarkup).not.toContain("安装到新位置");
+    expect(mixedMarkup).toContain("已是最新");
+    expect(mixedMarkup).toContain("卸载");
+
+    const pureRegexMarkup = renderInstallCard({ worldbook: 0, regex: 2, start: 0 }, "updateAvailable");
+    expect(pureRegexMarkup).not.toContain("安装到新位置");
+    expect(pureRegexMarkup).toContain("更新");
+    expect(pureRegexMarkup).toContain("卸载");
+
+    const pureStartMarkup = renderInstallCard({ worldbook: 0, regex: 0, start: 1 }, "upToDate");
+    expect(pureStartMarkup).not.toContain("安装到新位置");
+    expect(pureStartMarkup).toContain("卸载");
+  });
+
+  it("keeps '安装到新位置' for installed pure-worldbook projects and primary install button when not installed", () => {
+    const pureBookMarkup = renderInstallCard({ worldbook: 3, regex: 0, start: 0 }, "upToDate");
+    expect(pureBookMarkup).toContain("安装到新位置");
+    expect(pureBookMarkup).toContain("已是最新");
+    expect(pureBookMarkup).toContain("卸载");
+
+    const notInstalledRegexMarkup = renderInstallCard({ worldbook: 0, regex: 1, start: 0 }, "notInstalled");
+    expect(notInstalledRegexMarkup).toContain("安装到角色卡 / 世界书");
+    expect(notInstalledRegexMarkup).not.toContain("卸载");
+  });
+});

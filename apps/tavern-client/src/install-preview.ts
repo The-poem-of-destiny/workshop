@@ -1,4 +1,5 @@
 import type { InstallIntent, InstallPreview } from "@workshop/contracts/install";
+import { formatRegexScriptName, normalizeRegexBaseName } from "@workshop/domain/regex-format";
 import { normalizeStartContentPack, type StartContentPack } from "@workshop/domain/start-pack";
 import { formatWorldbookEntryName } from "@workshop/domain/worldbook-format";
 import { planOpening, planRuleRemoval } from "./card-ownership.js";
@@ -26,6 +27,7 @@ import {
   isRow,
   MANIFEST,
   type Plan,
+  REGEX_RECORD,
   type Row,
   requireOpeningWriter,
   type SessionComparison,
@@ -34,7 +36,7 @@ import {
   startDifferences,
 } from "./install-model.js";
 import { regexEntries, worldbookEntries } from "./lib.js";
-import { planRuleIds, ruleIdentity, standaloneRegexTarget, verifyRuleScope } from "./regex-identity.js";
+import { planRuleIds, regexBehavior, ruleIdentity, standaloneRegexTarget, verifyRuleScope } from "./regex-identity.js";
 import {
   cleanIncomingLegacy,
   indexProject,
@@ -154,7 +156,7 @@ function incomingRegex(intent: InstallIntent) {
   }
   try {
     return regexEntries(raw).map((row) => ({
-      script_name: row.scriptName,
+      script_name: formatRegexScriptName(row.scriptName, { projectTitle: intent.project?.title }),
       enabled: row.disabled !== true && row.disable !== true && row.enabled !== false,
       find_regex: String(row.findRegex ?? row.find_regex ?? ""),
       replace_string: row.replaceString,
@@ -599,6 +601,13 @@ export function scopeWorldbooksForIntent(
 ): string[] {
   const books = new Set<string>(extraWorldbooks.filter((name) => typeof name === "string" && name.length > 0));
   if (intent.targetWorldbook) books.add(intent.targetWorldbook);
+  if (intent.files?.regex) {
+    const bindings = host.bindings();
+    if (bindings.primary) books.add(bindings.primary);
+    for (const additional of bindings.additional ?? []) {
+      if (additional) books.add(additional);
+    }
+  }
   const records = host.records();
   const recordedInstance = intent.instanceId ? records[intent.instanceId] : undefined;
   if (recordedInstance?.instance.location.worldbook) {
@@ -786,6 +795,96 @@ async function inspectTargets(
   return inspect(await capture(host, undefined, snapshot));
 }
 
+function unclaimedRegexConflictWarning(
+  snapshot: Snapshot,
+  old: Group | null | undefined,
+  incoming: Row[],
+): string | null {
+  if (!incoming.length || !snapshot.regex.length) return null;
+  const oldIds = new Set((old?.regex ?? []).map((row) => row.id).filter((id): id is string => Boolean(id)));
+  const oldRows = new Set((old?.regex ?? []).map((row) => stable(row)));
+
+  const incomingBehaviors = new Set<string>();
+  const incomingExactNames = new Set<string>();
+  const incomingBaseNames = new Set<string>();
+  for (const row of incoming) {
+    incomingBehaviors.add(regexBehavior(projectRegex(row)));
+    const exact = typeof row.script_name === "string" ? row.script_name.trim() : "";
+    if (exact) incomingExactNames.add(exact);
+    const base = normalizeRegexBaseName(exact);
+    if (base) incomingBaseNames.add(base);
+  }
+
+  const conflicts: string[] = [];
+  for (const existing of snapshot.regex) {
+    if ((existing.id && oldIds.has(existing.id)) || oldRows.has(stable(existing))) continue;
+    if (String(existing.replace_string ?? "").startsWith(REGEX_RECORD)) continue;
+    const exact = typeof existing.script_name === "string" ? existing.script_name.trim() : "";
+    const base = normalizeRegexBaseName(exact);
+    const sameBehavior = incomingBehaviors.has(regexBehavior(projectRegex(existing)));
+    const sameName =
+      (exact.length > 0 && (incomingExactNames.has(exact) || incomingBaseNames.has(exact))) ||
+      (base.length > 0 && incomingBaseNames.has(base));
+    if (sameBehavior || sameName) {
+      conflicts.push(exact || String(existing.id ?? "").trim() || "未命名正则");
+    }
+  }
+
+  if (!conflicts.length) return null;
+  const shown = conflicts
+    .slice(0, 3)
+    .map((name) => `「${name}」`)
+    .join("、");
+  const suffix = conflicts.length > 3 ? `等 ${conflicts.length} 条` : "";
+  return `当前角色卡已存在未绑定的同名或同内容正则${shown}${suffix}。继续安装会保留原规则并新增一条；如果它们是此前安装的旧版，建议先在角色正则中删除旧规则后再安装，以免重复生效。`;
+}
+
+function collectPlanWarnings(
+  host: InstallHost,
+  intent: InstallIntent,
+  snapshot: Snapshot,
+  old: Group | null | undefined,
+  openingWarnings: readonly string[],
+  rules: { keepRegex: boolean; warnings: readonly string[] },
+  regex: Row[],
+  regexChanges: readonly unknown[],
+  startChanges: readonly unknown[],
+): string[] {
+  const warnings = [...openingWarnings, ...rules.warnings];
+  if (intent.action === "migrate") return warnings;
+  if (startChanges.length) requireOpeningWriter(host);
+  if (regexChanges.length && snapshot.regexRewriteWarning) warnings.unshift(snapshot.regexRewriteWarning);
+  if (!rules.keepRegex && regex.length > 0) {
+    const conflictWarning = unclaimedRegexConflictWarning(snapshot, old, regex);
+    if (conflictWarning) warnings.push(conflictWarning);
+  }
+  return warnings;
+}
+
+function assertNotAlreadyInTargetWorldbook(
+  intent: InstallIntent,
+  found: Discovery,
+  old: Group | null | undefined,
+  projectId: string | undefined,
+  targetWorldbook: string | null,
+) {
+  if (!targetWorldbook) return;
+  const duplicate = found.scan.instances.some(
+    (i) =>
+      i.instanceId !== old?.instance.instanceId &&
+      i.projectId === projectId &&
+      i.location.worldbook === targetWorldbook &&
+      !(
+        intent.action === "install" &&
+        i.entryCount === 0 &&
+        i.regexCount === 0 &&
+        i.startCount === 0 &&
+        !i.location.character
+      ),
+  );
+  if (duplicate) throw new Error("目标世界书已安装过此作品");
+}
+
 export async function preparePlan(
   host: InstallHost,
   intent: InstallIntent,
@@ -804,7 +903,7 @@ export async function preparePlan(
   const { rows: regex, regexRuleKeys } =
     intent.action === "migrate"
       ? { rows: content.regex, regexRuleKeys: undefined }
-      : planRuleIds(host, snapshot, intent, old, content.regex);
+      : planRuleIds(host, snapshot, found, intent, old, content.regex);
   if (intent.action !== "migrate") verifyRuleScope(host, old?.regex ?? [], regex, snapshot);
   const movedBookId =
     intent.action === "migrate" && !intent.bindWorldbook ? independentMove(snapshot, old, target) : undefined;
@@ -828,23 +927,7 @@ export async function preparePlan(
     (!old!.book.length || !target.worldbook || target.worldbook === old!.instance.location.worldbook)
   )
     throw new Error("请选择不同的迁移目标");
-  if (
-    target.worldbook &&
-    found.scan.instances.some(
-      (i) =>
-        i.instanceId !== old?.instance.instanceId &&
-        i.projectId === (project?.id ?? old?.instance.projectId) &&
-        i.location.worldbook === target.worldbook &&
-        !(
-          intent.action === "install" &&
-          i.entryCount === 0 &&
-          i.regexCount === 0 &&
-          i.startCount === 0 &&
-          !i.location.character
-        ),
-    )
-  )
-    throw new Error("目标世界书已安装过此作品");
+  assertNotAlreadyInTargetWorldbook(intent, found, old, project?.id ?? old?.instance.projectId, target.worldbook);
   if (book.length && target.worldbook) {
     const targetRows = snapshot.books.get(target.worldbook) ?? [];
     const nextUid = worldbookUidAllocator(targetRows);
@@ -869,11 +952,17 @@ export async function preparePlan(
   const rules = planRuleRemoval(intent, snapshot, old, delta.length > 0);
   const regexChanges = rules.keepRegex ? [] : delta;
   const startChanges = opening.keepStart ? [] : startDifferences(old?.start, start);
-  const warnings = [...opening.warnings, ...rules.warnings];
-  if (intent.action !== "migrate") {
-    if (startChanges.length) requireOpeningWriter(host);
-    if (regexChanges.length && snapshot.regexRewriteWarning) warnings.unshift(snapshot.regexRewriteWarning);
-  }
+  const warnings = collectPlanWarnings(
+    host,
+    intent,
+    snapshot,
+    old,
+    opening.warnings,
+    rules,
+    regex,
+    regexChanges,
+    startChanges,
+  );
   const result: InstallPreview = {
     previewId: host.uuid(),
     instanceId,

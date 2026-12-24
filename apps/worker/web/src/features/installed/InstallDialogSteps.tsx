@@ -99,14 +99,14 @@ function formatDiffContent(raw: string | null, fallback: string): string {
   return raw;
 }
 
-function diffEntryTitle(change: InstallDiff, fallbackIndex: number): string {
+export function diffEntryTitle(change: InstallDiff, fallbackIndex: number): string {
   for (const raw of [change.after, change.before]) {
     if (!raw) continue;
     const trimmed = raw.trim();
     if (!trimmed.startsWith("{")) continue;
     try {
       const parsed = JSON.parse(trimmed) as Record<string, unknown>;
-      for (const field of ["comment", "name", "scriptName", "title"]) {
+      for (const field of ["comment", "name", "scriptName", "script_name", "title"]) {
         const value = parsed[field];
         if (typeof value === "string" && value.trim()) return value.trim();
       }
