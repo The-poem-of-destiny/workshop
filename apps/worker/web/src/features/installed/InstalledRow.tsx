@@ -190,7 +190,9 @@ export function InstalledRow({
           <p className="m-0 text-sm leading-[1.55] text-muted">暂无法获取线上版本，本地内容仍在。</p>
         ) : null}
         {item.failed ? (
-          <p className="m-0 text-sm leading-[1.55] text-muted">网络失败不代表下架；本地已安装模组不受影响。</p>
+          <p className="m-0 text-sm leading-[1.55] text-muted">
+            暂时无法获取线上信息，不代表下架；本地已安装模组不受影响。
+          </p>
         ) : null}
       </div>
 

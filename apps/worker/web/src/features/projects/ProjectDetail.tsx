@@ -17,12 +17,17 @@ import {
   History,
   PanelRightClose,
   PanelRightOpen,
-  RefreshCcw,
 } from "lucide-react";
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
-import type { MeResponse, ProjectDetail as ProjectDetailResponse, ProjectSummary } from "../../api";
+import type {
+  MeResponse,
+  ProjectDetail as ProjectDetailResponse,
+  ProjectSummary,
+  ReportRequiredError,
+} from "../../api";
 import { projectTypeBadgeClass } from "../../components/ui/badge";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
+import { LoadErrorPanel } from "../../components/ui/error-state";
 import { Markdown } from "../../lib/markdown";
 import { prefetchTurnstileToken } from "../../lib/turnstile";
 import { ManualContentProjectEntry } from "../installed/ManualContent";
@@ -35,7 +40,6 @@ import {
   DETAIL_SECTION_BADGE_CLASS,
   DETAIL_SECTION_CLASS,
   DETAIL_SECTION_HEAD_CLASS,
-  DETAIL_STATE_ERROR_CLASS,
   DETAIL_SUBTLE_BTN_CLASS,
   RAIL_SECTION_CLASS,
 } from "./detailStyles";
@@ -384,7 +388,7 @@ export function ProjectDetail({
   onTag: (tag: string) => void;
   onProjectType: (type: ProjectType) => void;
   onLogin: () => void;
-  onError: (message: string) => void;
+  onError: ReportRequiredError;
   subscriptionMutations: SubscriptionMutations;
   interactions: ProjectInteractions;
   loggedIn: boolean;
@@ -665,13 +669,7 @@ export function ProjectDetail({
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-6 pb-7 pt-5 max-[900px]:p-3">
           {error ? (
-            <div className={DETAIL_STATE_ERROR_CLASS} role="alert">
-              <p>{error}</p>
-              <button type="button" className={DETAIL_SUBTLE_BTN_CLASS} onClick={retry}>
-                <RefreshCcw aria-hidden="true" />
-                重试
-              </button>
-            </div>
+            <LoadErrorPanel title="无法加载作品详情" error={error} onRetry={retry} />
           ) : (
             <p className="m-0 text-compact text-muted" role="status">
               正在加载详情…

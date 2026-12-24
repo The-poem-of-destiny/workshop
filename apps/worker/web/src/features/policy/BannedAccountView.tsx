@@ -1,14 +1,24 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { type AuthorProject, api, formatUserError, type MeResponse } from "../../api";
+import {
+  type AuthorProject,
+  api,
+  formatUserErrorDetail,
+  type MeResponse,
+  type UserFacingError,
+  withErrorPrefix,
+} from "../../api";
 import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { Card, CardHeading } from "../../components/ui/card";
 import { ConfirmDialog } from "../../components/ui/confirm-dialog";
+import { InlineErrorBanner, LoadErrorPanel } from "../../components/ui/error-state";
 
 export function BannedAccountView({ user, onLogout }: { user: MeResponse["user"]; onLogout: () => void }) {
   const [projects, setProjects] = useState<AuthorProject[]>([]);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [hasLoaded, setHasLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<UserFacingError | null>(null);
+  const [actionError, setActionError] = useState<UserFacingError | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<AuthorProject | null>(null);
   const [deleteBusy, setDeleteBusy] = useState(false);
@@ -16,12 +26,13 @@ export function BannedAccountView({ user, onLogout }: { user: MeResponse["user"]
 
   const loadProjects = useCallback(async () => {
     setLoading(true);
-    setError(null);
+    setLoadError(null);
     try {
       const result = await api.myProjects();
       setProjects(result.items);
+      setHasLoaded(true);
     } catch (reason) {
-      setError(`加载已有项目失败：${formatUserError(reason)}`);
+      setLoadError(formatUserErrorDetail(reason));
     } finally {
       setLoading(false);
     }
@@ -35,14 +46,14 @@ export function BannedAccountView({ user, onLogout }: { user: MeResponse["user"]
     if (!deleteTarget || deleteBusyRef.current) return;
     deleteBusyRef.current = true;
     setDeleteBusy(true);
-    setError(null);
+    setActionError(null);
     try {
       await api.deleteProject(deleteTarget.project.id, deleteTarget.rowVersion);
       setProjects((previous) => previous.filter((item) => item.project.id !== deleteTarget.project.id));
       setNotice(`已删除项目《${deleteTarget.project.title}》。`);
       setDeleteTarget(null);
     } catch (reason) {
-      setError(`删除项目失败：${formatUserError(reason)}`);
+      setActionError(withErrorPrefix("删除项目失败：", reason));
       setDeleteTarget(null);
     } finally {
       deleteBusyRef.current = false;
@@ -76,21 +87,40 @@ export function BannedAccountView({ user, onLogout }: { user: MeResponse["user"]
           {notice}
         </Alert>
       ) : null}
-      {error ? (
-        <Alert tone="danger" role="alert">
-          {error}
-        </Alert>
-      ) : null}
+      {actionError ? <InlineErrorBanner error={actionError} onDismiss={() => setActionError(null)} /> : null}
 
       <Card className="gap-3 p-4">
         <CardHeading>
           <h2 className="m-0 text-base font-semibold text-ink">我的已有项目</h2>
-          <span className="text-sm text-muted">{projects.length} 个</span>
+          <div className="flex items-center gap-2">
+            {!loading && !loadError && hasLoaded ? (
+              <span className="text-sm text-muted">{projects.length} 个</span>
+            ) : null}
+            <Button type="button" variant="secondary" size="sm" disabled={loading} onClick={() => void loadProjects()}>
+              {loading ? "刷新中…" : "刷新"}
+            </Button>
+          </div>
         </CardHeading>
-        {loading ? (
+        {loadError && projects.length > 0 ? (
+          <InlineErrorBanner
+            title="刷新项目列表失败"
+            error={loadError}
+            retrying={loading}
+            onRetry={() => void loadProjects()}
+          />
+        ) : null}
+        {loading && projects.length === 0 ? (
           <p className="m-0 text-sm text-muted" role="status">
             正在加载项目列表…
           </p>
+        ) : loadError && projects.length === 0 ? (
+          <LoadErrorPanel
+            title="无法加载已有项目"
+            description="这只是暂时读取失败，您已创建的项目不会因此变化。"
+            error={loadError}
+            retrying={loading}
+            onRetry={() => void loadProjects()}
+          />
         ) : projects.length === 0 ? (
           <p className="m-0 text-sm text-muted">您当前没有未删除的项目。</p>
         ) : (

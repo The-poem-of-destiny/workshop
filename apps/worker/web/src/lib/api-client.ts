@@ -4,10 +4,14 @@ export {
   ApiError,
   DiagnosticError,
   formatApiErrorMessage,
+  formatEmbeddedApiError,
   formatUnverifiedClientMessage,
   formatUserError,
   formatUserErrorDetail,
+  type ReportError,
+  type ReportRequiredError,
   type UserFacingError,
+  withErrorPrefix,
 } from "./api-errors";
 
 const TOKEN_KEY = "cw_session_token";
@@ -128,6 +132,7 @@ async function throwApiError(response: Response): Promise<never> {
   let message = "";
   let code: string | null = null;
   let details: unknown;
+  let requestId: string | null = null;
   try {
     const body: unknown = await response.json();
     if (typeof body === "object" && body !== null && !Array.isArray(body)) {
@@ -135,12 +140,19 @@ async function throwApiError(response: Response): Promise<never> {
         if ("message" in body.error && typeof body.error.message === "string") message = body.error.message;
         if ("code" in body.error && typeof body.error.code === "string") code = body.error.code;
         if ("details" in body.error) details = body.error.details;
+        if ("requestId" in body.error && typeof body.error.requestId === "string" && body.error.requestId.trim()) {
+          requestId = body.error.requestId.trim();
+        }
       }
     }
   } catch {
     /* non-json error */
   }
-  throw new ApiError(response.status, response.statusText, code, message, details);
+  if (!requestId) {
+    const headerId = response.headers?.get?.("x-request-id")?.trim() || response.headers?.get?.("cf-ray")?.trim();
+    if (headerId) requestId = headerId;
+  }
+  throw new ApiError(response.status, response.statusText, code, message, details, requestId);
 }
 
 export async function requestJsonWithHeaders<T>(

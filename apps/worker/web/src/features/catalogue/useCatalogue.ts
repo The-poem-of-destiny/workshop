@@ -8,7 +8,17 @@ import {
   useRef,
   useState,
 } from "react";
-import { ApiError, api, type ProjectListResponse, type ProjectPeriod, type ProjectSummary } from "../../api";
+import {
+  api,
+  formatEmbeddedApiError,
+  formatUserErrorDetail,
+  type ProjectListResponse,
+  type ProjectPeriod,
+  type ProjectSummary,
+  type ReportError,
+  type UserFacingError,
+  withErrorPrefix,
+} from "../../api";
 import type { HomeLoadState, PublicRefresh } from "../../shell/useWorkshopHome";
 import { withInteractionCounts } from "../projects/useProjectInteractions";
 import { catalogueHeaderBottom } from "./catalogueViewport";
@@ -26,7 +36,8 @@ export interface CatalogueState extends CatalogueFilters {
   listLoading: boolean;
   refreshingPublications: boolean;
   loadingMore: boolean;
-  loadMoreError: string | null;
+  loadMoreError: UserFacingError | null;
+  listError: UserFacingError | null;
   loadedQuery: string;
   queryKey: string;
   projects: ProjectSummary[];
@@ -54,15 +65,13 @@ function buildProjectRequest(filters: CatalogueFilters, period: ProjectPeriod, c
   };
 }
 
-function listError(
-  setError: (message: string, detail: string | null) => void,
-  cause?: { code: string | null; message?: string; details?: unknown },
+function reportListError(
+  setError: ReportError,
+  setListError: Dispatch<SetStateAction<UserFacingError | null>>,
+  formatted: UserFacingError,
 ) {
-  const quota = cause?.code === "quota_exceeded";
-  setError(
-    (quota && cause.message) || "项目加载失败，请重新加载。",
-    quota && typeof cause.details === "string" ? cause.details : null,
-  );
+  setListError(formatted);
+  setError(formatted);
 }
 
 function appendUniqueProjects(previous: ProjectSummary[], incoming: ProjectSummary[]): ProjectSummary[] {
@@ -82,7 +91,7 @@ export function useCatalogue({
   refresh,
 }: {
   enabled: boolean;
-  setError: (message: string | null, detail?: string | null) => void;
+  setError: ReportError;
   home: HomeLoadState;
   refresh: PublicRefresh;
 }): CatalogueState {
@@ -122,6 +131,7 @@ export function useCatalogue({
     refreshingPublications,
     loadingMore,
     loadMoreError,
+    listError,
     loadedQuery,
     loadMore,
     toolbarRef,
@@ -164,6 +174,7 @@ export function useCatalogue({
     refreshingPublications,
     loadingMore,
     loadMoreError,
+    listError,
     loadedQuery,
     queryKey,
     projects,
@@ -189,7 +200,7 @@ function useCatalogueProjects({
   effectivePeriod,
 }: {
   enabled: boolean;
-  setError: (message: string | null, detail?: string | null) => void;
+  setError: ReportError;
   initialHome: HomeLoadState | null;
   listRetry: number;
   refresh: PublicRefresh;
@@ -205,7 +216,8 @@ function useCatalogueProjects({
   const listLoading = settled?.queryKey !== queryKey || settled.retry !== listRetry;
   const refreshingPublications = settled?.refresh !== refresh;
   const [loadingMore, setLoadingMore] = useState(false);
-  const [loadMoreError, setLoadMoreError] = useState<string | null>(null);
+  const [loadMoreError, setLoadMoreError] = useState<UserFacingError | null>(null);
+  const [listError, setListError] = useState<UserFacingError | null>(null);
   const loadedQuery = settled?.firstPage ? settled.queryKey : "";
   const generationRef = useRef(0);
   const getSettled = useEffectEvent(() => settled);
@@ -224,6 +236,7 @@ function useCatalogueProjects({
       setNextCursor(result.nextCursor);
       setTotal(result.total);
       setLoadMoreError(null);
+      setListError(null);
       setSettled({
         ...request,
         firstPage: { publicationKey: cataloguePublicationKey(result.items), checkedAt, freshUntil },
@@ -265,6 +278,7 @@ function useCatalogueProjects({
     if (sameQuery && previous.refresh === refresh) return cancel;
     const request = { queryKey, retry: listRetry, refresh };
     setLoadMoreError(null);
+    setListError(null);
     setError(null);
     if (initialHome && initialHomeAvailable.current) {
       if (initialHome.status === "loading") return cancel;
@@ -275,9 +289,9 @@ function useCatalogueProjects({
           accept(request, snapshot.data, Date.now(), 0);
           return cancel;
         }
-        listError(setError, snapshot.error);
+        reportListError(setError, setListError, formatEmbeddedApiError(snapshot.error));
       } else {
-        listError(setError, initialHome.error instanceof ApiError ? initialHome.error : undefined);
+        reportListError(setError, setListError, formatUserErrorDetail(initialHome.error));
       }
       setSettled({ ...request, firstPage: null });
       return cancel;
@@ -302,7 +316,7 @@ function useCatalogueProjects({
         .catch((err: unknown) => {
           if (generation !== generationRef.current) return;
           reportFreshUntil?.(Date.now());
-          listError(setError, err instanceof ApiError ? err : undefined);
+          reportListError(setError, setListError, formatUserErrorDetail(err));
           setSettled({ ...request, firstPage: sameQuery ? { ...sameQuery } : null });
         });
     }, 50);
@@ -336,8 +350,7 @@ function useCatalogueProjects({
       })
       .catch((err: unknown) => {
         if (generation !== generationRef.current) return;
-        const isQuota = err instanceof ApiError && err.code === "quota_exceeded";
-        setLoadMoreError(isQuota ? err.message : "加载更多失败，请重试。");
+        setLoadMoreError(withErrorPrefix("加载更多失败：", err));
         loadingMoreRef.current = false;
         setLoadingMore(false);
       });
@@ -352,6 +365,7 @@ function useCatalogueProjects({
     refreshingPublications,
     loadingMore,
     loadMoreError,
+    listError,
     loadedQuery,
     loadMore,
     toolbarRef,

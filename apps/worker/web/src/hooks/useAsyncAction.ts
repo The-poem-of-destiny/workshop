@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { formatUserError, getSessionGeneration } from "../api";
+import { formatUserErrorDetail, getSessionGeneration, type ReportRequiredError, withErrorPrefix } from "../api";
 
 /** Serializes an async mutation with busy state, session staleness guard, and normalized error handling. */
-export function useAsyncAction(onError?: (message: string) => void) {
+export function useAsyncAction(onError?: ReportRequiredError) {
   const [busy, setBusy] = useState(false);
   const lockRef = useRef(false);
   const mountedRef = useRef(true);
@@ -27,8 +27,7 @@ export function useAsyncAction(onError?: (message: string) => void) {
         return await task(isCurrent);
       } catch (reason) {
         if (isCurrent()) {
-          const msg = formatUserError(reason);
-          onErrorRef.current?.(errorPrefix ? `${errorPrefix}${msg}` : msg);
+          onErrorRef.current?.(errorPrefix ? withErrorPrefix(errorPrefix, reason) : formatUserErrorDetail(reason));
         }
         return undefined;
       } finally {

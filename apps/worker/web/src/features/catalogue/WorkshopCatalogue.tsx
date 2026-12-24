@@ -1,9 +1,10 @@
 import { clsx } from "clsx";
 import { ArrowUp, ChevronDown, FoldVertical, LayoutGrid, List, SlidersHorizontal, X } from "lucide-react";
 import { type FocusEvent, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { formatUserError, type MeResponse, type ProjectSummary } from "../../api";
+import { formatUserErrorDetail, type MeResponse, type ProjectSummary, type ReportError } from "../../api";
 import { Button } from "../../components/ui/button";
 import { ConfirmDialog } from "../../components/ui/confirm-dialog";
+import { LoadErrorPanel } from "../../components/ui/error-state";
 import type { ToastInput } from "../../components/ui/toast";
 import type { InstallState } from "../installed/projectInstallState";
 import type { DiscordPromptTarget } from "../policy/DiscordLinkPrompt";
@@ -255,7 +256,7 @@ export function WorkshopCatalogue({
   onUninstall: (project: ProjectSummary) => void;
   onLogin: () => void;
   onEditProject: (project: ProjectSummary) => void;
-  setError: (message: string | null, detail?: string | null) => void;
+  setError: ReportError;
   pushToast: (input: ToastInput) => void;
   detailOpener: RefObject<HTMLElement | null>;
   setSelected: (project: ProjectSummary | null) => void;
@@ -290,6 +291,7 @@ export function WorkshopCatalogue({
     refreshingPublications,
     loadingMore,
     loadMoreError,
+    listError,
     loadedQuery,
     queryKey,
     projects,
@@ -393,7 +395,7 @@ export function WorkshopCatalogue({
       }
       if (subscriptionRead !== "ready") {
         if (subscriptionRead === "failed")
-          void reloadSubscriptions().catch((reason) => setError(formatUserError(reason)));
+          void reloadSubscriptions().catch((reason) => setError(formatUserErrorDetail(reason)));
         return;
       }
       const next = !subscribedIds.has(project.id);
@@ -411,7 +413,7 @@ export function WorkshopCatalogue({
             returnFocus: trigger,
           });
         })
-        .catch((reason) => setError(formatUserError(reason)));
+        .catch((reason) => setError(formatUserErrorDetail(reason)));
     },
     [me, onLogin, subscriptionRead, reloadSubscriptions, subscribedIds, subscriptionMutations, pushToast, setError],
   );
@@ -421,7 +423,7 @@ export function WorkshopCatalogue({
       <CollectionAuthorBanner
         author={author}
         collection={collection}
-        total={total}
+        total={loadedQuery === queryKey ? total : null}
         onSelectAuthor={setAuthor}
         onSelectCollection={setCollection}
         onClearScope={() => {
@@ -599,19 +601,13 @@ export function WorkshopCatalogue({
       </div>
 
       {!listLoading && loadedQuery !== queryKey ? (
-        <div
-          className="mx-auto my-9 flex w-[min(420px,100%)] flex-col items-center gap-3 rounded-[10px] border border-border-strong bg-surface px-5 py-6 text-center"
-          role="alert"
-        >
-          <p className="m-0 text-sm text-muted">作品目录加载失败，请稍后重试。</p>
-          <button
-            type="button"
-            className="min-h-9 cursor-pointer rounded-lg border border-accent/45 bg-accent/14 px-4 py-1.75 text-sm text-accent-strong hover:border-accent-strong hover:bg-accent/22"
-            onClick={() => setListRetry((value) => value + 1)}
-          >
-            重新加载
-          </button>
-        </div>
+        <LoadErrorPanel
+          className="mx-auto my-9 w-[min(480px,100%)]"
+          title="作品目录加载失败"
+          description="这只是暂时读取失败，重新加载后即可恢复浏览。"
+          error={listError}
+          onRetry={() => setListRetry((value) => value + 1)}
+        />
       ) : null}
 
       <div

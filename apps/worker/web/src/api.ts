@@ -65,11 +65,14 @@ import {
   ApiError,
   DiagnosticError,
   formatApiErrorMessage,
+  formatEmbeddedApiError,
   formatUserError,
   formatUserErrorDetail,
   getSessionGeneration,
   hasSessionToken,
   jsonRequest,
+  type ReportError,
+  type ReportRequiredError,
   requestBlob,
   requestJson,
   requestJsonWithHeaders,
@@ -77,6 +80,7 @@ import {
   setSessionToken,
   subscribeSessionChange,
   type UserFacingError,
+  withErrorPrefix,
 } from "./lib/api-client";
 import { newId } from "./lib/newId";
 import { acquireTurnstileToken } from "./lib/turnstile";
@@ -118,6 +122,8 @@ export type {
   ProjectSummary,
   PublishedBaseline,
   Recommendation,
+  ReportError,
+  ReportRequiredError,
   RotateSubmissionTokenResponse,
   SiteSettings,
   SubmissionDiff,
@@ -131,11 +137,13 @@ export {
   ApiError,
   DiagnosticError,
   formatApiErrorMessage,
+  formatEmbeddedApiError,
   formatUserError,
   formatUserErrorDetail,
   getSessionGeneration,
   setSessionToken,
   subscribeSessionChange,
+  withErrorPrefix,
 };
 
 export type AcquisitionPayload = AcquisitionResponse;

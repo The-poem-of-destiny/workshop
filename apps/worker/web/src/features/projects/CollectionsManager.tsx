@@ -1,11 +1,21 @@
 import { COLLECTION_LIMITS } from "@workshop/domain";
 import { FolderPlus, Pencil, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { ApiError, type AuthorCollection, type AuthorProject, api, formatUserError } from "../../api";
+import {
+  ApiError,
+  type AuthorCollection,
+  type AuthorProject,
+  api,
+  formatUserErrorDetail,
+  type ReportRequiredError,
+  type UserFacingError,
+} from "../../api";
 import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { ConfirmDialog } from "../../components/ui/confirm-dialog";
+import { DiagnosticDetails } from "../../components/ui/diagnostic-details";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
+import { InlineErrorBanner, LoadErrorPanel, RequestIdBadge } from "../../components/ui/error-state";
 import { Input } from "../../components/ui/input";
 import { Textarea } from "../../components/ui/textarea";
 import { collectionMembership } from "./collectionMembership";
@@ -29,7 +39,7 @@ function focusConflict(element: HTMLDivElement | null) {
 }
 
 export function CollectionsManager({ projects, ...options }: CollectionManagerOptions & { projects: AuthorProject[] }) {
-  const { canAuthor = true, collections, loading, stale, onReload } = options;
+  const { canAuthor = true, collections, collectionsError = null, loading, stale, onReload } = options;
   const {
     draft,
     dispatch,
@@ -73,20 +83,42 @@ export function CollectionsManager({ projects, ...options }: CollectionManagerOp
       </div>
 
       {stale && !loading ? (
-        <Alert role="alert" tone="warning">
-          合集修改已生效，但列表刷新失败。请重新读取，无需重复操作。
-          <button type="button" className={WS_BTN} disabled={busy} onClick={() => void onReload("collectionWrite")}>
-            重新读取合集
-          </button>
+        <Alert role="alert" tone="warning" className="mb-3 flex flex-col gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span>合集修改已生效，但列表刷新失败。请重新读取，无需重复操作。</span>
+            <button type="button" className={WS_BTN} disabled={busy} onClick={() => void onReload("collectionWrite")}>
+              重新读取合集
+            </button>
+          </div>
+          <RequestIdBadge requestId={collectionsError?.requestId} tone="warning" className="mt-0 self-start" />
+          <DiagnosticDetails detail={collectionsError?.detail} tone="warning" className="mt-0.5" />
         </Alert>
       ) : null}
-      {canAuthor && collectionsFull ? (
+      {!stale && !loading && collectionsError && collections.length > 0 ? (
+        <InlineErrorBanner
+          title="刷新合集列表失败"
+          error={collectionsError}
+          onRetry={() => void onReload()}
+          retrying={loading}
+          className="mb-3"
+        />
+      ) : null}
+      {canAuthor && !collectionsError && collectionsFull ? (
         <p className={WS_MUTED}>
           最多可创建 {COLLECTION_LIMITS.maxCollectionsPerAuthor} 个合集。如需新建，请先删除一个合集。
         </p>
       ) : null}
       {loading && collections.length === 0 ? <p className={WS_STATE}>正在加载合集…</p> : null}
-      {!loading && !stale && collections.length === 0 ? (
+      {!loading && !stale && collectionsError && collections.length === 0 ? (
+        <LoadErrorPanel
+          title="无法加载作品合集"
+          description="这只是暂时读取失败，您已创建的合集与作品不会因此丢失。"
+          error={collectionsError}
+          retrying={loading}
+          onRetry={() => void onReload()}
+        />
+      ) : null}
+      {!loading && !stale && !collectionsError && collections.length === 0 ? (
         <p className={WS_MUTED}>
           {canAuthor
             ? "还没有合集，点击右上角「新建合集」即可串联多个作品。"
@@ -272,6 +304,8 @@ export function ProjectCollectionsField({
   projectId,
   initialCollectionIds,
   collections,
+  collectionsError = null,
+  collectionsLoading = false,
   busy,
   setBusy,
   onSaved,
@@ -284,13 +318,15 @@ export function ProjectCollectionsField({
   projectId: string;
   initialCollectionIds: string[];
   collections: AuthorCollection[];
+  collectionsError?: UserFacingError | null;
+  collectionsLoading?: boolean;
   busy: boolean;
   setBusy: (busy: boolean) => void;
   onSaved: (collectionIds: string[]) => Promise<void>;
   onReloadMemberships: () => Promise<void>;
   onDirtyChange: (dirty: boolean) => void;
   onNotice: (message: string) => void;
-  onError: (message: string) => void;
+  onError: ReportRequiredError;
 }) {
   const [edits, setEdits] = useState(() => new Map<string, boolean>());
   const [selectionRemoved, setSelectionRemoved] = useState(false);
@@ -332,6 +368,18 @@ export function ProjectCollectionsField({
     }
   }
 
+  async function retryCollectionsLoad(): Promise<void> {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await onReloadMemberships();
+    } catch {
+      // collectionsError is updated by onReloadMemberships.
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function saveMembership(): Promise<void> {
     if (!canSave) return;
     setBusy(true);
@@ -345,7 +393,7 @@ export function ProjectCollectionsField({
       if (reason instanceof ApiError && reason.status === 412) {
         setRecovery("stale");
       } else {
-        onError(formatUserError(reason));
+        onError(formatUserErrorDetail(reason));
       }
     } finally {
       setBusy(false);
@@ -373,7 +421,27 @@ export function ProjectCollectionsField({
           有勾选的合集已不可用，已从本次选择中移除。
         </p>
       ) : null}
-      {collections.length === 0 ? (
+      {!collectionsLoading && collectionsError && collections.length > 0 ? (
+        <InlineErrorBanner
+          title="合集列表刷新失败"
+          error={collectionsError}
+          onRetry={() => void retryCollectionsLoad()}
+          retrying={busy}
+        />
+      ) : null}
+      {collectionsLoading && collections.length === 0 ? (
+        <p className={WS_STATE} role="status">
+          正在加载合集…
+        </p>
+      ) : collectionsError && collections.length === 0 ? (
+        <LoadErrorPanel
+          title="无法加载作品合集"
+          description="暂时无法读取您的合集列表，当前作品的合集归属不会丢失。"
+          error={collectionsError}
+          retrying={busy}
+          onRetry={() => void retryCollectionsLoad()}
+        />
+      ) : collections.length === 0 ? (
         <p className={WS_MUTED}>暂无合集，可在「我的项目」页面新建系列合集。</p>
       ) : (
         <>

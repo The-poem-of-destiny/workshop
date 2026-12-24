@@ -117,6 +117,14 @@ function translateDiscordThreadMessage(message: string): string | null {
   return null;
 }
 
+function normalizeRequestId(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 128) return null;
+  if (/[\u0000-\u0020\u007f]/.test(trimmed)) return null;
+  return trimmed;
+}
+
 function fallbackByStatusOrCode(status: number, code: string | null): string {
   if (code === "maintenance") return "工坊正在维护中，请稍后刷新页面再试。";
   if (code === "quota_exceeded") return "今日云端服务额度已用完，请稍后再试。";
@@ -132,7 +140,8 @@ function fallbackByStatusOrCode(status: number, code: string | null): string {
   if (code === "not_found" || status === 404) return "请求的内容不存在或已下架。";
   if (code === "conflict" || status === 409) return "当前内容状态已变化，请刷新页面后重试。";
   if (code === "bad_request" || status === 400) return "提交的内容格式有误，请检查后重试。";
-  if (status >= 500) return "服务暂时繁忙，请稍后刷新页面再试。";
+  if (status === 502 || status === 503 || status === 504) return "服务暂时繁忙或正在恢复，请稍后重试。";
+  if (status >= 500) return "服务器处理请求时出错，请稍后重试。";
   return "请求未完成，请稍后重试。";
 }
 
@@ -185,8 +194,8 @@ export function formatApiErrorMessage(
 ): string {
   const trimmed = rawMessage.trim();
   if (code === "quota_exceeded" && trimmed && /[\u4e00-\u9fff]/.test(trimmed)) return trimmed;
-  if (status >= 500 && code !== "maintenance") {
-    return trimmed && /[\u4e00-\u9fff]/.test(trimmed) ? trimmed : "服务暂时繁忙，请稍后刷新页面再试。";
+  if (status >= 500 && code !== "maintenance" && code !== "quota_exceeded") {
+    return trimmed && /[\u4e00-\u9fff]/.test(trimmed) ? trimmed : fallbackByStatusOrCode(status, code);
   }
   if (trimmed === "Client build cannot be verified for the current channel") {
     const publishedAt =
@@ -208,6 +217,22 @@ export function formatApiErrorMessage(
 export type UserFacingError = {
   message: string;
   detail: string | null;
+  requestId?: string | null;
+};
+
+type ErrorReport = UserFacingError | string | null;
+export type ReportError = (error: ErrorReport, detail?: string | null, requestId?: string | null) => void;
+export type ReportRequiredError = (
+  error: UserFacingError | string,
+  detail?: string | null,
+  requestId?: string | null,
+) => void;
+
+type EmbeddedApiError = {
+  code: string;
+  message: string;
+  details?: unknown;
+  requestId?: string | null;
 };
 
 export class DiagnosticError extends Error {
@@ -409,13 +434,16 @@ export function formatUserErrorDetail(reason: unknown): UserFacingError {
     return { message, detail: detail && detail !== message ? detail : null };
   }
   if (reason instanceof ApiError) {
+    const requestId = reason.requestId;
     const detailsText = serializeApiDetails(reason.details, reason.message);
     if (!detailsText && reason.status < 500) {
-      return { message: reason.message, detail: null };
+      return requestId
+        ? { message: reason.message, detail: null, requestId }
+        : { message: reason.message, detail: null };
     }
-    const header = `HTTP ${reason.status}${reason.code ? ` (${reason.code})` : ""}`;
+    const header = `HTTP ${reason.status}${reason.code ? ` (${reason.code})` : ""}${requestId ? ` · ${requestId}` : ""}`;
     const detail = truncateDiagnostic(detailsText ? `${header}\n${detailsText}` : header);
-    return { message: reason.message, detail };
+    return requestId ? { message: reason.message, detail, requestId } : { message: reason.message, detail };
   }
   const message = formatUserError(reason);
   const raw = rawDiagnosticFromUnknown(reason);
@@ -429,16 +457,47 @@ export function formatUserErrorDetail(reason: unknown): UserFacingError {
   return { message, detail: appendStackAndCause(raw, reason, isRuntimeException(reason)) };
 }
 
+export function formatEmbeddedApiError(error: EmbeddedApiError, fallbackStatus = 500): UserFacingError {
+  const status =
+    error.code === "quota_exceeded" || error.code === "maintenance" || error.code === "service_unavailable"
+      ? 503
+      : fallbackStatus;
+  const requestId = normalizeRequestId(error.requestId);
+  const message = formatApiErrorMessage(status, error.code, error.message, error.details);
+  const detailsText = serializeApiDetails(error.details, message);
+  const header = `HTTP ${status}${error.code ? ` (${error.code})` : ""}${requestId ? ` · ${requestId}` : ""}`;
+  const detail =
+    detailsText || status >= 500 ? truncateDiagnostic(detailsText ? `${header}\n${detailsText}` : header) : null;
+  return requestId ? { message, detail, requestId } : { message, detail };
+}
+
+export function withErrorPrefix(prefix: string, reason: unknown): UserFacingError {
+  const formatted = formatUserErrorDetail(reason);
+  return {
+    ...formatted,
+    message: `${prefix}${formatted.message}`,
+  };
+}
+
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string | null;
   readonly details: unknown;
+  readonly requestId: string | null;
 
-  constructor(status: number, _statusText: string, code: string | null, message: string, details: unknown) {
+  constructor(
+    status: number,
+    _statusText: string,
+    code: string | null,
+    message: string,
+    details: unknown,
+    requestId: string | null = null,
+  ) {
     super(formatApiErrorMessage(status, code, message, details));
     this.name = "ApiError";
     this.status = status;
     this.code = code;
     this.details = details;
+    this.requestId = normalizeRequestId(requestId);
   }
 }

@@ -1,8 +1,8 @@
 import { AUDIT_ACTIONS, type AuditAction } from "@workshop/domain";
 import type { JsonValue } from "../../api";
-import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { Card, CardHeading } from "../../components/ui/card";
+import { InlineErrorBanner } from "../../components/ui/error-state";
 import { FieldHint, FieldLabel } from "../../components/ui/field";
 import { ADMIN_CARD_CLASS, ADMIN_SECTION_TITLE_CLASS, ADMIN_SELECT_CLASS } from "./adminStyles";
 import type { useAdminAudit } from "./useAdminAudit";
@@ -100,13 +100,13 @@ export function AdminAudit({
         </select>
       </FieldLabel>
       {auditError ? (
-        <Alert tone="danger" role="alert">
-          {auditError}
-        </Alert>
+        <InlineErrorBanner error={auditError} retrying={auditBusy} onRetry={() => void loadAudit(auditAction)} />
       ) : null}
       <div className="grid grid-cols-1 gap-2">
         {audit.length === 0 ? (
-          <FieldHint>{auditBusy ? "加载中…" : auditError ? "日志未能加载，请重试。" : "暂无审计事件。"}</FieldHint>
+          auditError && !auditBusy ? null : (
+            <FieldHint>{auditBusy ? "加载中…" : "暂无审计事件。"}</FieldHint>
+          )
         ) : (
           audit.map((event) => {
             const reason = auditReason(event.detail);

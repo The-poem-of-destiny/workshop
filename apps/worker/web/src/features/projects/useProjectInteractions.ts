@@ -1,6 +1,6 @@
 import type { InteractionStateItem } from "@workshop/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, getSessionGeneration, type ProjectSummary } from "../../api";
+import { api, formatUserErrorDetail, getSessionGeneration, type ProjectSummary, type UserFacingError } from "../../api";
 
 export function withInteractionCounts(project: ProjectSummary, counts: InteractionStateItem["counts"]): ProjectSummary {
   if (!counts || (project.counts.likes === counts.likes && project.counts.subscriptions === counts.subscriptions))
@@ -17,6 +17,7 @@ type InteractionState = {
   detail: Detail;
   item: InteractionStateItem | null;
   status: "loading" | "ready" | "error" | "unavailable";
+  error?: UserFacingError | null;
 };
 
 export function useProjectInteractions(
@@ -51,13 +52,13 @@ export function useProjectInteractions(
             : item.recommendation?.projectVersionId === previous.detail.version
               ? item.recommendation
               : null;
-          return { ...previous, status: "ready", item: { ...item, recommendation } };
+          return { ...previous, status: "ready", item: { ...item, recommendation }, error: null };
         });
-      } catch {
+      } catch (reason) {
         if (current())
           setState((previous) =>
             previous?.detail.projectId === id && previous.status === "loading"
-              ? { ...previous, status: "error" }
+              ? { ...previous, status: "error", error: formatUserErrorDetail(reason) }
               : previous,
           );
       } finally {
@@ -81,6 +82,7 @@ export function useProjectInteractions(
   return {
     interaction: state?.detail === detail ? state.item : null,
     status: state?.detail === detail ? state.status : "loading",
+    error: state?.detail === detail ? (state.error ?? null) : null,
     setInteraction,
     reload,
     refresh,

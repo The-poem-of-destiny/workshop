@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
-import { api, formatUserError, type MyRecommendationsResponse } from "../../api";
+import {
+  api,
+  type MyRecommendationsResponse,
+  type ReportRequiredError,
+  type UserFacingError,
+  withErrorPrefix,
+} from "../../api";
+import { InlineErrorBanner } from "../../components/ui/error-state";
 import { ReviewDecisionDialog } from "./ReviewDecisionDialog";
 import { ReviewEvidence } from "./ReviewEvidence";
 import { ReviewQueue } from "./ReviewQueue";
@@ -89,17 +96,32 @@ export function ReviewWorkbench({
   onOpenProject,
   onDirtyChange,
 }: {
-  onError: (message: string) => void;
+  onError: ReportRequiredError;
   onNotice: (message: string) => void;
   onOpenProject?: (projectId: string) => void;
   onDirtyChange: (dirty: boolean) => void;
 }) {
   const [myRecs, setMyRecs] = useState<MyRecommendationsResponse | null>(null);
+  const [loadingMyRecs, setLoadingMyRecs] = useState(true);
+  const [myRecsError, setMyRecsError] = useState<UserFacingError | null>(null);
   const [withdrawingId, setWithdrawingId] = useState<string | null>(null);
   const loadMyRecs = useEffectEvent(() => {
+    setLoadingMyRecs(true);
+    setMyRecsError(null);
     void api
       .myRecommendations()
-      .then(setMyRecs, (reason) => onError(`加载我的编辑推荐失败：${formatUserError(reason)}`));
+      .then(
+        (data) => {
+          setMyRecs(data);
+          setMyRecsError(null);
+        },
+        (reason) => {
+          const formatted = withErrorPrefix("加载我的编辑推荐失败：", reason);
+          setMyRecsError(formatted);
+          onError(formatted);
+        },
+      )
+      .finally(() => setLoadingMyRecs(false));
   });
   useEffect(() => {
     loadMyRecs();
@@ -114,7 +136,7 @@ export function ReviewWorkbench({
           setMyRecs((prev) => (prev ? { ...prev, items: prev.items.filter((x) => x.id !== item.id) } : prev));
           onNotice("编辑推荐已撤回。");
         },
-        (reason) => onError(`撤回失败：${formatUserError(reason)}`),
+        (reason) => onError(withErrorPrefix("撤回失败：", reason)),
       )
       .finally(() => setWithdrawingId(null));
   };
@@ -124,6 +146,7 @@ export function ReviewWorkbench({
   const {
     refresh,
     loadingQueue,
+    queueError,
     counts,
     visibleItems,
     selectedId,
@@ -186,6 +209,15 @@ export function ReviewWorkbench({
         </button>
       </header>
 
+      {myRecsError ? (
+        <InlineErrorBanner
+          error={myRecsError}
+          retrying={loadingMyRecs}
+          onRetry={() => loadMyRecs()}
+          className="my-2.5"
+        />
+      ) : null}
+
       {myRecs ? (
         <MyRecommendationsSection
           myRecs={myRecs}
@@ -212,8 +244,12 @@ export function ReviewWorkbench({
               <b className="mr-1.5 text-base tabular-nums text-ink">{value}</b> {label}
             </span>
           ))
-        ) : (
+        ) : loadingQueue ? (
           <span className="text-compact text-muted">状态计数加载中...</span>
+        ) : queueError ? (
+          <span className="text-compact text-danger">状态计数加载失败</span>
+        ) : (
+          <span className="text-compact text-muted">暂无状态计数</span>
         )}
       </section>
 

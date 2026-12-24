@@ -1,6 +1,6 @@
 import { clsx } from "clsx";
-import type { AuthorSubmission } from "../../../api";
-import { FieldError } from "../../../components/ui/field";
+import type { AuthorSubmission, UserFacingError } from "../../../api";
+import { InlineErrorBanner, LoadErrorPanel } from "../../../components/ui/error-state";
 import { CHECK_STATUS_LABELS, formatDateTime, GATE_TEXT, SUBMISSION_STATUS_LABELS } from "./status";
 
 const STATUS_BORDER: Record<string, string> = {
@@ -13,13 +13,17 @@ const STATUS_BORDER: Record<string, string> = {
 /** Frozen submission timeline, including explicit author withdrawals. */
 export function SubmissionHistory({
   items,
+  loading = false,
   error,
   busy,
+  onRetry,
   onWithdraw,
 }: {
   items: readonly AuthorSubmission[];
-  error: string | null;
+  loading?: boolean;
+  error: UserFacingError | null;
   busy: boolean;
+  onRetry?: () => void;
   onWithdraw: (submission: AuthorSubmission) => void;
 }) {
   return (
@@ -27,8 +31,24 @@ export function SubmissionHistory({
       <div>
         <h3 className="m-0 text-base text-ink">提交与审核记录</h3>
       </div>
-      {error ? <FieldError role="alert">无法加载提交历史：{error}</FieldError> : null}
-      {!error && items.length === 0 ? <p className="m-0 text-compact text-dim">还没有提交记录。</p> : null}
+      {error && items.length > 0 ? (
+        <InlineErrorBanner title="无法刷新提交历史" error={error} onRetry={onRetry} retrying={loading} />
+      ) : null}
+      {loading && items.length === 0 ? (
+        <p className="m-0 text-compact text-muted" role="status">
+          正在加载提交记录…
+        </p>
+      ) : null}
+      {!loading && error && items.length === 0 ? (
+        <LoadErrorPanel
+          title="无法加载提交历史"
+          description="暂时无法读取该项目的提交与审核记录，您已提交的记录不会丢失。"
+          error={error}
+          retrying={loading}
+          onRetry={onRetry}
+        />
+      ) : null}
+      {!loading && !error && items.length === 0 ? <p className="m-0 text-compact text-dim">还没有提交记录。</p> : null}
       <ol className="m-0 grid list-none gap-2 p-0">
         {items.map((item) => (
           <li

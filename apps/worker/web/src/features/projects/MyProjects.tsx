@@ -1,8 +1,16 @@
 import { clsx } from "clsx";
 import { Bot, Plus, RefreshCcw } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { type AuthorProject, api, formatUserError, type ProjectSummary } from "../../api";
+import {
+  type AuthorProject,
+  api,
+  formatUserErrorDetail,
+  type ProjectSummary,
+  type ReportRequiredError,
+  withErrorPrefix,
+} from "../../api";
 import { useConfirm } from "../../components/ui/confirm-dialog";
+import { InlineErrorBanner, LoadErrorPanel } from "../../components/ui/error-state";
 import { AuthorProjectRow, PROGRESS_LABELS, ProjectBadges, usePrivateCoverUrls } from "./AuthorProjectRow";
 import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
 import type { EditorTabId } from "./authoring/editorState";
@@ -48,7 +56,7 @@ export function MyProjects({
   onCreate: () => void;
   onOpenAgentSkill?: () => void;
   onPreview?: (project: ProjectSummary, opener: HTMLElement) => void;
-  onError: (message: string) => void;
+  onError: ReportRequiredError;
   onNotice: (message: string) => void;
   initialSelectedId?: string | null;
   initialSelectedTab?: EditorTabId;
@@ -73,8 +81,11 @@ export function MyProjects({
     returnToList,
     refresh,
     loading,
+    hasLoaded,
+    loadError,
     collections,
     collectionsStale,
+    collectionsError,
     removeDraft,
     heading,
     reloadedEditor,
@@ -155,7 +166,7 @@ export function MyProjects({
       onNotice("已创建新版本，现在可以修改资料与上传文件。");
       await refresh();
     } catch (reason) {
-      onError(formatUserError(reason));
+      onError(formatUserErrorDetail(reason));
     } finally {
       setBusy(false);
     }
@@ -196,7 +207,7 @@ export function MyProjects({
           );
           onNotice("已撤回审核并创建新版本，可直接继续修改。");
         } catch (versionError) {
-          onError(`审核已撤回，请点击「新建版本」继续修改：${formatUserError(versionError)}`);
+          onError(withErrorPrefix("审核已撤回，请点击「新建版本」继续修改：", versionError));
         }
       } else if (action === "reuse") {
         onNotice("已撤回上次提交，可继续编辑现有草稿。");
@@ -246,6 +257,8 @@ export function MyProjects({
             initialTabNonce={initialTabNonce}
             badges={<ProjectBadges entry={selected} />}
             collections={collections}
+            collectionsError={collectionsError}
+            collectionsLoading={loading}
             onBack={() => void closeEditor()}
             onPreview={onPreview ? (opener) => onPreview(selected.project, opener) : undefined}
             onWithdrawAndEdit={
@@ -308,19 +321,40 @@ export function MyProjects({
 
             {!canAuthor ? <AuthorGuildNotice communityInviteUrl={communityInviteUrl} /> : null}
 
-            <ProjectsFilterBar
-              totalCount={items.length}
-              statusCounts={statusCounts}
-              statusFilter={statusFilter}
-              visibilityFilter={visibilityFilter}
-              search={search}
-              onStatusFilterChange={setStatusFilter}
-              onVisibilityFilterChange={setVisibilityFilter}
-              onSearchChange={setSearch}
-            />
+            {items.length > 0 || (hasLoaded && !loadError) ? (
+              <ProjectsFilterBar
+                totalCount={items.length}
+                statusCounts={statusCounts}
+                statusFilter={statusFilter}
+                visibilityFilter={visibilityFilter}
+                search={search}
+                onStatusFilterChange={setStatusFilter}
+                onVisibilityFilterChange={setVisibilityFilter}
+                onSearchChange={setSearch}
+              />
+            ) : null}
+
+            {loadError && items.length > 0 ? (
+              <InlineErrorBanner
+                title="刷新项目列表失败"
+                error={loadError}
+                onRetry={() => void refresh()}
+                retrying={loading}
+                className="mb-3"
+              />
+            ) : null}
 
             {loading && items.length === 0 ? <p className={WS_STATE}>正在加载项目…</p> : null}
-            {!loading && items.length === 0 ? (
+            {!loading && loadError && items.length === 0 ? (
+              <LoadErrorPanel
+                title="无法加载我的项目"
+                description="这只是暂时读取失败，您已创建的作品与草稿不会因此丢失。"
+                error={loadError}
+                retrying={loading}
+                onRetry={() => void refresh()}
+              />
+            ) : null}
+            {!loading && !loadError && hasLoaded && items.length === 0 ? (
               <div className={WS_EMPTY}>
                 <strong className="text-base text-ink">还没有发布或草稿项目</strong>
                 <span>
@@ -389,6 +423,7 @@ export function MyProjects({
             canAuthor={canAuthor}
             projects={items}
             collections={collections}
+            collectionsError={collectionsError}
             loading={loading}
             stale={collectionsStale}
             onReload={refresh}

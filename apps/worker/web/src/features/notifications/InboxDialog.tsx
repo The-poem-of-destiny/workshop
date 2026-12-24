@@ -13,9 +13,10 @@ import {
   Sparkles,
 } from "lucide-react";
 import { useMemo, useState } from "react";
-import type { NotificationItem, UnreadNotificationsByKind } from "../../api";
+import type { NotificationItem, UnreadNotificationsByKind, UserFacingError } from "../../api";
 import { Button } from "../../components/ui/button";
 import { DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
+import { InlineErrorBanner, LoadErrorPanel } from "../../components/ui/error-state";
 import {
   countUnreadForCategory,
   DISCOVERY_POOL_LABELS,
@@ -688,7 +689,7 @@ export function InboxDialogContent({
   loading: boolean;
   loadingMore: boolean;
   markingAll: boolean;
-  error: string | null;
+  error: UserFacingError | null;
   hasMore: boolean;
   isReviewer: boolean;
   onReload: () => void;
@@ -878,19 +879,22 @@ export function InboxDialogContent({
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3 max-sheet:px-4">
-        {error ? (
-          <div className="mb-3 flex items-center justify-between gap-2 rounded-lg border border-danger/35 bg-danger/10 px-3 py-2.5 text-sm text-danger">
-            <span className="min-w-0 [overflow-wrap:anywhere]">{error}</span>
-            <Button type="button" size="sm" variant="ghost" onClick={onReload}>
-              重试
-            </Button>
-          </div>
+        {error && items.length > 0 ? (
+          <InlineErrorBanner error={error} onRetry={onReload} retrying={loading} className="mb-3" />
         ) : null}
 
         {loading && items.length === 0 ? (
           <p className="py-10 text-center text-sm text-muted" role="status">
             正在加载消息…
           </p>
+        ) : error && items.length === 0 ? (
+          <LoadErrorPanel
+            title="无法加载站内消息"
+            description="这只是暂时读取失败，您的消息不会丢失。"
+            error={error}
+            retrying={loading}
+            onRetry={onReload}
+          />
         ) : items.length === 0 ? (
           <EmptyInboxState filter={filter} category={category} />
         ) : showReadDivider ? (

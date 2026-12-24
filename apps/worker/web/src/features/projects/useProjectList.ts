@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
-import { type AuthorCollection, type AuthorProject, api, formatUserError, getSessionGeneration } from "../../api";
+import {
+  type AuthorCollection,
+  type AuthorProject,
+  api,
+  formatUserErrorDetail,
+  getSessionGeneration,
+  type ReportRequiredError,
+  type UserFacingError,
+} from "../../api";
 import { useConfirm } from "../../components/ui/confirm-dialog";
 import { type EditorRefresh, needsDraftRead, noteWrite, readDraft } from "./authoring/draftWrite";
 import type { EditorTabId } from "./authoring/editorState";
@@ -14,7 +22,7 @@ function useProjectCoverRows(
   initialSelectedId: string | null,
   initialSelectedTab: EditorTabId,
   initialSelectedNonce: number | undefined,
-  onError: (message: string) => void,
+  onError: ReportRequiredError,
   onRead: (draft: AuthorProject) => void,
 ) {
   const confirm = useConfirm();
@@ -255,7 +263,7 @@ type RefreshScope = "visibility" | "collection" | "collectionWrite" | EditorRefr
 function confirmWrite(
   items: AuthorProject[],
   receipt: Extract<EditorRefresh, { written: string }>,
-  report: (message: string) => void,
+  report: ReportRequiredError,
 ) {
   const status = verifyProjectWrite(items, receipt);
   if (status === "confirmed") return true;
@@ -268,7 +276,7 @@ function confirmWrite(
   return false;
 }
 
-function handleRefreshFailure(scope: RefreshScope | undefined, reason: unknown, report: (message: string) => void) {
+function handleRefreshFailure(scope: RefreshScope | undefined, reason: unknown, report: ReportRequiredError) {
   // Collection writes already invalidated the list. Its retry action only performs reads.
   if (scope === "collectionWrite" || (typeof scope === "object" && "membership" in scope)) return;
   if (scope === "collection" || scope === "visibility") throw reason;
@@ -277,7 +285,7 @@ function handleRefreshFailure(scope: RefreshScope | undefined, reason: unknown, 
     report(("deleted" in scope ? "项目已删除。" : scope.written) + "列表刷新失败，请稍后点击「刷新」，不用重复操作。");
     return;
   }
-  report(formatUserError(reason));
+  report(formatUserErrorDetail(reason));
 }
 
 export function useProjectList({
@@ -292,7 +300,7 @@ export function useProjectList({
   onInitialSelectionConsumed,
 }: {
   coverWrites: ReturnType<typeof useCoverWrites>;
-  onError: (message: string) => void;
+  onError: ReportRequiredError;
   onNotice: (message: string) => void;
   initialSelectedId?: string | null;
   initialSelectedTab?: EditorTabId;
@@ -303,8 +311,10 @@ export function useProjectList({
 }) {
   const [listedItems, setItems] = useState<AuthorProject[]>([]);
   const [hasLoaded, setHasLoaded] = useState(false);
+  const [loadError, setLoadError] = useState<UserFacingError | null>(null);
   const [collectionsStale, setCollectionsStale] = useState(false);
   const [collections, setCollections] = useState<AuthorCollection[]>([]);
+  const [collectionsError, setCollectionsError] = useState<UserFacingError | null>(null);
   const { survivingItems, removeDraft, heading } = useRemovedDrafts(listedItems, setCollections, onNotice);
   const {
     items,
@@ -369,25 +379,34 @@ export function useProjectList({
         setCollectionsStale(true);
       } else if (scope === "collectionWrite") setCollectionsStale(true);
       setLoading(true);
+      setLoadError(null);
+      setCollectionsError(null);
       try {
-        const [projectResult, collectionResult] = await Promise.all([
-          api.myProjects(),
-          scope === "collection" ? api.myCollections() : api.myCollections().catch(() => null),
-        ]);
+        const [projectsSettled, collectionsSettled] = await Promise.allSettled([api.myProjects(), api.myCollections()]);
         if (!isCurrent()) return;
-        if (receipt && !confirmWrite(projectResult.items, receipt, reportError.current)) return;
-        const nextItems = refreshedProjects(projectResult.items, deleted?.deleted);
-        setItems(nextItems);
-        setHasLoaded(true);
-        setStaleVisibility(new Set());
-        if (collectionResult) {
-          setCollections(collectionResult.items);
+        if (collectionsSettled.status === "fulfilled") {
+          setCollections(collectionsSettled.value.items);
           setCollectionsStale(false);
+          setCollectionsError(null);
+        } else {
+          setCollectionsError(formatUserErrorDetail(collectionsSettled.reason));
         }
-        clearSelection((id) => nextItems.some((item) => item.project.id === id));
-      } catch (reason) {
-        if (!isCurrent()) return;
-        handleRefreshFailure(scope, reason, reportError.current);
+        if (projectsSettled.status === "fulfilled") {
+          const projectResult = projectsSettled.value;
+          if (receipt && !confirmWrite(projectResult.items, receipt, reportError.current)) return;
+          const nextItems = refreshedProjects(projectResult.items, deleted?.deleted);
+          setItems(nextItems);
+          setHasLoaded(true);
+          setLoadError(null);
+          setStaleVisibility(new Set());
+          clearSelection((id) => nextItems.some((item) => item.project.id === id));
+          if (collectionsSettled.status === "rejected" && scope === "collection") {
+            throw collectionsSettled.reason;
+          }
+        } else {
+          setLoadError(formatUserErrorDetail(projectsSettled.reason));
+          handleRefreshFailure(scope, projectsSettled.reason, reportError.current);
+        }
       } finally {
         if (isCurrent()) {
           setLoading(false);
@@ -416,15 +435,24 @@ export function useProjectList({
   async function reloadProjectCollections(projectId: string): Promise<void> {
     const generation = refreshGeneration.current;
     const sessionGeneration = getSessionGeneration();
-    const { items: updatedCollections } = await api.myCollections();
-    if (generation !== refreshGeneration.current || sessionGeneration !== getSessionGeneration()) {
-      throw new Error("合集中途刷新，请重新读取。");
+    try {
+      const { items: updatedCollections } = await api.myCollections();
+      if (generation !== refreshGeneration.current || sessionGeneration !== getSessionGeneration()) {
+        throw new Error("合集中途刷新，请重新读取。");
+      }
+      const collectionIds = updatedCollections
+        .filter((item) => item.projectIds.includes(projectId))
+        .map((item) => item.id);
+      setCollections(updatedCollections);
+      setCollectionsStale(false);
+      setCollectionsError(null);
+      setItems((current) => current.map((item) => (item.project.id === projectId ? { ...item, collectionIds } : item)));
+    } catch (reason) {
+      if (generation === refreshGeneration.current && sessionGeneration === getSessionGeneration()) {
+        setCollectionsError(formatUserErrorDetail(reason));
+      }
+      throw reason;
     }
-    const collectionIds = updatedCollections
-      .filter((item) => item.projectIds.includes(projectId))
-      .map((item) => item.id);
-    setCollections(updatedCollections);
-    setItems((current) => current.map((item) => (item.project.id === projectId ? { ...item, collectionIds } : item)));
   }
 
   const consumeInitialSelection = useEffectEvent(() => onInitialSelectionConsumed?.());
@@ -492,8 +520,11 @@ export function useProjectList({
     returnToList,
     refresh,
     loading,
+    hasLoaded,
+    loadError,
     collections,
     collectionsStale,
+    collectionsError,
     removeDraft,
     heading,
     reloadedEditor,

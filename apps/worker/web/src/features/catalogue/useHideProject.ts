@@ -1,10 +1,10 @@
 import { useLayoutEffect, useRef, useState } from "react";
-import { api, formatUserError, type MeResponse, type ProjectSummary } from "../../api";
+import { api, formatUserErrorDetail, type MeResponse, type ProjectSummary, type ReportError } from "../../api";
 import { canHideProject, resolveProjectRowVersion } from "./hideProject";
 
 export function useHideProject(
   me: MeResponse["user"] | null,
-  setError: (message: string | null) => void,
+  setError: ReportError,
   onHidden: (project: ProjectSummary) => void,
 ) {
   const [target, setTarget] = useState<ProjectSummary | null>(null);
@@ -35,7 +35,7 @@ export function useHideProject(
       setTarget(null);
       onHidden(target);
     } catch (reason) {
-      if (active.current === operation) setError(formatUserError(reason));
+      if (active.current === operation) setError(formatUserErrorDetail(reason));
     } finally {
       if (active.current === operation) {
         active.current = null;

@@ -210,7 +210,7 @@ it("maps only JSON-like SyntaxError to JSON format guidance and separates diagno
     endpoint: "https://user:pw@site.test/api/v1/items?token=secret",
   });
   const api500Detail = formatUserErrorDetail(api500);
-  expect(api500Detail.message).toBe("服务暂时繁忙，请稍后刷新页面再试。");
+  expect(api500Detail.message).toBe("服务器处理请求时出错，请稍后重试。");
   expect(api500Detail.detail).toContain("HTTP 500 (internal_error)");
   expect(api500Detail.detail).toContain("req-42");
   expect(api500Detail.detail).not.toContain("user:pw");

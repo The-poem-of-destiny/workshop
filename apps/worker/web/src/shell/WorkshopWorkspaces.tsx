@@ -1,6 +1,6 @@
 import type { ErrorInfo, ReactNode, RefObject } from "react";
 import { Component, lazy, Suspense } from "react";
-import { api, formatUserError, type ProjectSummary } from "../api";
+import { api, formatUserErrorDetail, type ProjectSummary, type ReportError } from "../api";
 import { Button } from "../components/ui/button";
 import { DiagnosticDetails } from "../components/ui/diagnostic-details";
 import type { InstalledItem } from "../features/installed/Installed";
@@ -157,7 +157,7 @@ export function WorkshopWorkspaces({
   onOpenAgentSkill: () => void;
   onOpenSubmissionToken: () => void;
   setView: ReturnType<typeof useWorkshopNavigation>["setView"];
-  setError: (message: string | null) => void;
+  setError: ReportError;
   setNotice: (message: string | null) => void;
   subscriptions: ReturnType<typeof useSubscribedProjects>;
   detailOpener: RefObject<HTMLElement | null>;
@@ -197,7 +197,7 @@ export function WorkshopWorkspaces({
         detailOpener.current = null;
         setSelected(detail);
       })
-      .catch((reason) => setError(formatUserError(reason)));
+      .catch((reason) => setError(formatUserErrorDetail(reason)));
   };
   const hostContextError = formatHostContextError(context?.error);
   const canManageSubmissionToken = Boolean(me && !me.banned);
@@ -263,9 +263,7 @@ export function WorkshopWorkspaces({
           detailOpener.current = opener;
           setSelected(project);
         }}
-        onError={(message) => {
-          setError(message);
-        }}
+        onError={setError}
         onNotice={(message) => {
           setNotice(message);
           setError(null);
@@ -297,9 +295,7 @@ export function WorkshopWorkspaces({
           detailOpener.current = opener;
           setSelected(project);
         }}
-        onError={(message) => {
-          setError(message);
-        }}
+        onError={setError}
       />
     </DeferredView>
   ) : view === "admin" && reviewer ? (
@@ -307,9 +303,7 @@ export function WorkshopWorkspaces({
       <ReviewWorkbench
         onOpenProject={openProjectById}
         onDirtyChange={onDirtyChange}
-        onError={(message) => {
-          setError(message);
-        }}
+        onError={setError}
         onNotice={(message) => {
           setNotice(message);
           setError(null);
@@ -323,9 +317,7 @@ export function WorkshopWorkspaces({
         currentUserId={me.id}
         currentUserRole={me.role}
         onOpenProject={openProjectById}
-        onError={(message) => {
-          setError(message);
-        }}
+        onError={setError}
         onNotice={(message) => {
           setNotice(message);
           setError(null);

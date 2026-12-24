@@ -2,9 +2,11 @@ import type { ExperienceNote, ExperienceNotesResponse, ExperienceNoteVersion } f
 import { clsx } from "clsx";
 import { RefreshCcw, Star } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { ApiError, api, formatUserError } from "../../api";
+import { ApiError, api, formatUserErrorDetail, type UserFacingError, withErrorPrefix } from "../../api";
 import { Alert } from "../../components/ui/alert";
 import { useConfirm } from "../../components/ui/confirm-dialog";
+import { DiagnosticDetails } from "../../components/ui/diagnostic-details";
+import { RequestIdBadge } from "../../components/ui/error-state";
 import {
   DETAIL_ACTION_BTN_CLASS,
   DETAIL_HINT_CLASS,
@@ -26,7 +28,7 @@ type NoteEdit = {
   version: ExperienceNoteVersion;
   expectedNote: ExperienceNote | null;
   input: NoteInput;
-  error?: string;
+  error?: UserFacingError;
   // Undefined means no conflict; otherwise whether the latest note has been read.
   conflict?: boolean;
 };
@@ -59,7 +61,9 @@ export function ProjectExperienceNotes({
   onLogin: () => void;
   reportDetailExitState: ReportDetailExitState;
 }) {
-  const [{ seq, review, data }, setRead] = useState<NoteRead & { seq: number; data?: ExperienceNotesResponse | null }>({
+  const [{ seq, review, data, readError }, setRead] = useState<
+    NoteRead & { seq: number; data?: ExperienceNotesResponse | null; readError?: UserFacingError | null }
+  >({
     seq: 0,
   });
   const reload = (review?: string) => setRead({ seq: seq + 1, review });
@@ -88,7 +92,7 @@ export function ProjectExperienceNotes({
     api.experienceNotes(projectId).then(
       (result) => {
         if (!active) return;
-        setRead({ seq, review, data: result });
+        setRead({ seq, review, data: result, readError: null });
         setEdits((current) => {
           if (!current.size) return current;
           const next = new Map(current);
@@ -104,8 +108,8 @@ export function ProjectExperienceNotes({
           return next;
         });
       },
-      () => {
-        if (active) setRead({ seq, review, data: null });
+      (reason) => {
+        if (active) setRead({ seq, review, data: null, readError: formatUserErrorDetail(reason) });
       },
     );
     return () => {
@@ -144,7 +148,13 @@ export function ProjectExperienceNotes({
         </button>
       ) : data === null && !reviewing ? (
         <div className={DETAIL_STATE_ERROR_CLASS} role="alert">
-          <p>评分加载失败。</p>
+          <div className="min-w-0 flex-1">
+            <p className="m-0 [overflow-wrap:anywhere]">
+              {readError ? `评分加载失败：${readError.message}` : "评分加载失败。"}
+            </p>
+            <RequestIdBadge requestId={readError?.requestId} tone="danger" />
+            <DiagnosticDetails detail={readError?.detail} tone="danger" />
+          </div>
           <button type="button" className={DETAIL_SUBTLE_BTN_CLASS} onClick={() => reload(review)}>
             <RefreshCcw aria-hidden="true" />
             重试
@@ -181,6 +191,7 @@ export function ProjectExperienceNotes({
               edit={edits.get(selected.projectVersionId)}
               onEdit={(edit) => updateEdit(selected.projectVersionId, edit)}
               latestRead={data ? undefined : data === null ? "failed" : "loading"}
+              latestReadError={data === null ? (readError ?? null) : null}
               saving={saving}
               write={write}
               onSaved={() => {
@@ -213,6 +224,7 @@ function VersionNoteEditor({
   version,
   edit,
   latestRead,
+  latestReadError,
   onEdit,
   saving,
   write,
@@ -223,6 +235,7 @@ function VersionNoteEditor({
   version: NoteVersion;
   edit: NoteEdit | undefined;
   latestRead?: "loading" | "failed";
+  latestReadError?: UserFacingError | null;
   onEdit: (edit?: NoteEdit) => void;
   saving: boolean;
   write: WriteNote;
@@ -258,7 +271,7 @@ function VersionNoteEditor({
         if (reason instanceof ApiError && (reason.status === 412 || reason.status === 404)) {
           onEdit({ ...local, error: undefined, conflict: false });
         } else {
-          onEdit({ ...local, error: (remove ? "删除" : "保存") + "失败：" + formatUserError(reason) });
+          onEdit({ ...local, error: withErrorPrefix(remove ? "删除失败：" : "保存失败：", reason) });
         }
       },
     );
@@ -316,21 +329,38 @@ function VersionNoteEditor({
         />
       </label>
       {blocked || edit?.error ? (
-        <Alert tone="danger" role="alert" className="flex items-center justify-between gap-2">
-          <span className="text-balance wrap-anywhere">
-            {latestRead === "failed" ? "读取最新评分失败。" : blocked ? "评分已更新，本次未写入。" : edit?.error}
-            {blocked && dirty ? " 草稿仍可复制。" : null}
-          </span>
-          {!blocked ? (
-            <button
-              type="button"
-              className="grid size-8 shrink-0 place-items-center rounded border-0 bg-transparent text-danger hover:bg-danger-soft"
-              aria-label="关闭评分提示"
-              onClick={() => onEdit({ ...local, error: undefined })}
-            >
-              ×
-            </button>
-          ) : null}
+        <Alert tone="danger" role="alert" className="flex flex-col gap-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-balance wrap-anywhere">
+              {latestRead === "failed"
+                ? latestReadError
+                  ? `读取最新评分失败：${latestReadError.message}`
+                  : "读取最新评分失败。"
+                : blocked
+                  ? "评分已更新，本次未写入。"
+                  : edit?.error?.message}
+              {blocked && dirty ? " 草稿仍可复制。" : null}
+            </span>
+            {!blocked ? (
+              <button
+                type="button"
+                className="grid size-8 shrink-0 place-items-center rounded border-0 bg-transparent text-danger hover:bg-danger-soft"
+                aria-label="关闭评分提示"
+                onClick={() => onEdit({ ...local, error: undefined })}
+              >
+                ×
+              </button>
+            ) : null}
+          </div>
+          <RequestIdBadge
+            requestId={latestRead === "failed" ? latestReadError?.requestId : edit?.error?.requestId}
+            tone="danger"
+            className="mt-0 self-start"
+          />
+          <DiagnosticDetails
+            detail={latestRead === "failed" ? latestReadError?.detail : edit?.error?.detail}
+            tone="danger"
+          />
         </Alert>
       ) : null}
       {blocked ? (

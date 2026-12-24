@@ -1,6 +1,6 @@
 import { type AuditAction, isAuditAction } from "@workshop/domain";
 import { useEffect, useEffectEvent, useState } from "react";
-import { type AdminAuditEvent, api, formatUserError } from "../../api";
+import { type AdminAuditEvent, api, type UserFacingError, withErrorPrefix } from "../../api";
 import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
 
 export function useAdminAudit() {
@@ -9,7 +9,7 @@ export function useAdminAudit() {
   const [auditCursor, setAuditCursor] = useState<string | null>(null);
   const [auditBusy, setAuditBusy] = useState(false);
   const [auditLoadingMore, setAuditLoadingMore] = useState(false);
-  const [auditError, setAuditError] = useState<string | null>(null);
+  const [auditError, setAuditError] = useState<UserFacingError | null>(null);
   const guard = useSessionRequestGuard();
 
   async function loadAudit(action: AuditAction | "", cursor?: string): Promise<void> {
@@ -30,8 +30,7 @@ export function useAdminAudit() {
       setAuditCursor(result.nextCursor);
     } catch (value) {
       if (!req.isCurrent()) return;
-      const msg = `审计日志加载失败：${formatUserError(value)}`;
-      setAuditError(msg);
+      setAuditError(withErrorPrefix("审计日志加载失败：", value));
     } finally {
       if (req.isCurrent()) {
         setAuditBusy(false);
