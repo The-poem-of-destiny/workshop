@@ -638,7 +638,11 @@ export function Installed({
           action="更新"
           title="一键更新全部"
           runningDescription="正在依次下载最新版本并装入 SillyTavern，请勿关闭酒馆或切换角色卡。"
-          prepareDescription={`本次共发现 ${updateItems.length} 个可更新模组。仅会批量更新下方已选中的模组；有本地修改或需要指定位置时会自动跳过，请单独预览更新。开局设定的变更会影响整张角色卡。`}
+          prepareDescription={`本次共发现 ${updateItems.length} 个可更新模组。仅会批量更新下方已选中的模组；有本地修改或需要指定位置时会自动跳过，请单独预览更新。开局设定的变更会影响整张角色卡。${
+            updateItems.some((item) => item.instance.entryCount > 0 || (item.project?.entries.worldbook ?? 0) > 0)
+              ? "世界书条目更新后，启用/关闭开关会重置为作者默认设置；如有自调开关，请在更新后自行重新调整。"
+              : ""
+          }`}
           canStart={selectedUpdateItems.length > 0}
           total={selectedUpdateItems.length}
           onStart={startBatchUpdate}
