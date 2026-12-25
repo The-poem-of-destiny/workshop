@@ -2,6 +2,7 @@ import type { EntryAuthorTokenEstimateContract } from "@workshop/contracts";
 import type { EntryTokenEstimate, ProjectType } from "@workshop/domain";
 import { clsx } from "clsx";
 import { BookOpen, Code2, Compass } from "lucide-react";
+import { useHorizontalSwipe } from "../../components/ui/use-horizontal-swipe";
 import { BehaviorConfiguration } from "./BehaviorConfiguration";
 import { contentKindBadgeClass } from "./detailStyles";
 import { EjsHighlightedContent } from "./EjsHighlightedContent";
@@ -156,6 +157,8 @@ export function PreviewReadingPane({
   behaviorOpen,
   onToggleBehavior,
   mobileHidden,
+  mobileReading = false,
+  onMobileBack,
 }: {
   previewKind: PreviewKind;
   entry: PreviewEntry | null;
@@ -167,9 +170,22 @@ export function PreviewReadingPane({
   behaviorOpen: boolean;
   onToggleBehavior: () => void;
   mobileHidden: boolean;
+  mobileReading?: boolean;
+  onMobileBack?: () => void;
 }) {
+  const swipeBack = useHorizontalSwipe({
+    enabled: Boolean(mobileReading && onMobileBack),
+    onPrev: () => onMobileBack?.(),
+    onNext: () => {},
+    maxOffset: 160,
+    respectHorizontalScroll: true,
+  });
+  const dragX = swipeBack.dragging && swipeBack.dragOffset > 0 ? swipeBack.dragOffset : 0;
+
   const containerClass = clsx(
     "flex h-full min-h-0 min-w-0 flex-col overflow-hidden bg-bg",
+    mobileReading && "touch-pan-y",
+    !swipeBack.dragging && "transition-transform duration-180 ease-out",
     mobileHidden && "max-preview:hidden",
   );
   if (!entry) {
@@ -192,7 +208,12 @@ export function PreviewReadingPane({
     previewKind === "worldbook" ? formatPreviewEntryName(entry, previewKind, formatContext) : entry.name || entry.key;
 
   return (
-    <article className={containerClass} key={entry.key}>
+    <article
+      className={containerClass}
+      style={dragX > 0 ? { transform: `translate3d(${dragX}px, 0, 0)` } : undefined}
+      key={entry.key}
+      {...(mobileReading ? swipeBack.handlers : {})}
+    >
       <div className="flex flex-none items-start justify-between gap-2 border-b border-border bg-surface px-5 pb-3 pt-3.5 max-preview:px-3.5 max-preview:py-3">
         <div>
           <h4 className="mb-0.5 mt-0 text-base text-ink [overflow-wrap:anywhere]">{heading}</h4>

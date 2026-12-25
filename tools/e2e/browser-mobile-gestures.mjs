@@ -1,8 +1,21 @@
-import { assert, closePage } from "./harness.mjs";
+import { assert, closePage, tokens } from "./harness.mjs";
+
+async function pullDownSheet(page, dialog, distance = 190) {
+  const handle = dialog.getByRole("button", { name: "下滑退出", exact: true });
+  await handle.waitFor({ state: "visible" });
+  const box = await handle.boundingBox();
+  assert(box, "dismissible sheet handle has measurable bounds");
+  const hx = box.x + box.width / 2;
+  const hy = box.y + box.height / 2;
+  await page.mouse.move(hx, hy);
+  await page.mouse.down();
+  await page.mouse.move(hx, hy + distance, { steps: 10 });
+  await page.mouse.up();
+}
 
 export async function checkMobileDiscoveryAndDetailSheet(ctx, fixture) {
   const { base, browser, observePage, check } = ctx;
-  await check("mobile discovery swipe navigation and dismissible detail sheet", async () => {
+  await check("mobile discovery swipe navigation, sidebar drawer and dismissible sheets", async () => {
     const context = await browser.newContext({
       viewport: { width: 390, height: 844 },
       isMobile: true,
@@ -12,6 +25,7 @@ export async function checkMobileDiscoveryAndDetailSheet(ctx, fixture) {
     const page = await context.newPage();
     try {
       await observePage(page);
+      await page.addInitScript((token) => localStorage.setItem("cw_session_token", token), tokens.author);
       const secondTitle = "次项发现作品";
       await page.route("**/api/v1/home", async (route) => {
         const response = await route.fetch();
@@ -23,6 +37,35 @@ export async function checkMobileDiscoveryAndDetailSheet(ctx, fixture) {
         await route.fulfill({ response, json: home });
       });
       await page.goto(base, { waitUntil: "networkidle" });
+
+      // 1. Mobile sidebar: left-swipe close + sticky bottom confirm action.
+      await page.getByRole("button", { name: "打开导航与筛选", exact: true }).click();
+      const sidebar = page.getByRole("dialog", { name: "工坊导航与筛选", exact: true });
+      await sidebar.waitFor({ state: "visible" });
+      const sidebarBox = await sidebar.boundingBox();
+      assert(sidebarBox, "mobile sidebar has measurable bounds");
+      const sy = sidebarBox.y + sidebarBox.height * 0.5;
+      await page.mouse.move(sidebarBox.x + sidebarBox.width * 0.8, sy);
+      await page.mouse.down();
+      await page.mouse.move(sidebarBox.x + sidebarBox.width * 0.1, sy, { steps: 8 });
+      await page.mouse.up();
+      await sidebar.waitFor({ state: "hidden" });
+
+      await page.getByRole("button", { name: "打开导航与筛选", exact: true }).click();
+      await sidebar.waitFor({ state: "visible" });
+      await sidebar.getByRole("button", { name: /查看全部作品|完成/ }).click();
+      await sidebar.waitFor({ state: "hidden" });
+
+      // 2. Mobile Inbox: dismissible bottom sheet without mobile back button.
+      await page.getByRole("button", { name: /^账号菜单/ }).click();
+      await page.getByRole("button", { name: /^收件箱/ }).click();
+      const inbox = page.getByRole("dialog", { name: /收件箱/ });
+      await inbox.waitFor({ state: "visible" });
+      assert((await inbox.getByRole("button", { name: "返回", exact: true }).count()) === 0, "inbox hides back button");
+      await pullDownSheet(page, inbox, 190);
+      await inbox.waitFor({ state: "hidden" });
+
+      // 3. Mobile Discovery: swipe left/right + tap summary to open detail.
       const discovery = page.getByRole("region", { name: "发现" });
       await discovery.waitFor({ state: "visible" });
       assert((await discovery.locator(".discovery-directory-item").count()) === 0, "mobile hides thumbnail strip");
@@ -36,7 +79,6 @@ export async function checkMobileDiscoveryAndDetailSheet(ctx, fixture) {
       const box = await surface.boundingBox();
       assert(box, "mobile discovery swipe surface has measurable bounds");
       const midY = box.y + box.height * 0.45;
-      // Swipe left to advance to the next item.
       await page.mouse.move(box.x + box.width * 0.8, midY);
       await page.mouse.down();
       await page.mouse.move(box.x + box.width * 0.2, midY, { steps: 8 });
@@ -44,14 +86,12 @@ export async function checkMobileDiscoveryAndDetailSheet(ctx, fixture) {
       await discovery.getByText("2 / 2", { exact: true }).waitFor();
       const secondHeading = await surface.locator("h3").textContent();
       assert(secondHeading && secondHeading !== firstHeading, "left swipe advances to the second discovery item");
-      // Swipe right to return to the first item.
       await page.mouse.move(box.x + box.width * 0.2, midY);
       await page.mouse.down();
       await page.mouse.move(box.x + box.width * 0.8, midY, { steps: 8 });
       await page.mouse.up();
       await discovery.getByText("1 / 2", { exact: true }).waitFor();
 
-      // Ensure we open the real fixture so detail API resolves.
       if ((await surface.locator("h3").textContent())?.trim() !== fixture.title) {
         await page.mouse.move(box.x + box.width * 0.8, midY);
         await page.mouse.down();
@@ -59,28 +99,37 @@ export async function checkMobileDiscoveryAndDetailSheet(ctx, fixture) {
         await page.mouse.up();
         await surface.getByRole("heading", { name: fixture.title, exact: true }).waitFor();
       }
-      // Tap the non-button summary copy to open detail.
       await surface.getByText("第一项摘要，轻点可进入详情。").click();
       const detail = page.getByRole("dialog", { name: fixture.title, exact: true });
       await detail.waitFor({ state: "visible" });
-      const handle = detail.getByRole("button", { name: "下滑退出", exact: true });
-      await handle.waitFor({ state: "visible" });
       assert((await detail.getByRole("button", { name: "返回", exact: true }).count()) === 0, "no back button");
-      const handleBox = await handle.boundingBox();
-      assert(handleBox, "detail sheet handle has measurable bounds");
-      const hx = handleBox.x + handleBox.width / 2;
-      const hy = handleBox.y + handleBox.height / 2;
-      // Short downward pull below threshold must snap back and stay open.
-      await page.mouse.move(hx, hy);
+
+      // 4. Mobile Source Preview: right-swipe back from reading pane + pull-down dismiss.
+      await detail.getByRole("button", { name: "打开内容预览窗口" }).click();
+      const preview = page.getByRole("dialog", { name: /条目预览/ });
+      await preview.waitFor({ state: "visible" });
+      const firstEntry = preview.getByRole("listbox", { name: "条目列表" }).getByRole("option").first();
+      await firstEntry.waitFor({ state: "visible" });
+      await firstEntry.click();
+      const backToList = preview.getByRole("button", { name: "返回条目列表", exact: true });
+      await backToList.waitFor({ state: "visible" });
+      const readingArticle = preview.locator("article");
+      const readBox = await readingArticle.boundingBox();
+      assert(readBox, "preview reading pane has measurable bounds");
+      const ry = readBox.y + readBox.height * 0.5;
+      await page.mouse.move(readBox.x + readBox.width * 0.15, ry);
       await page.mouse.down();
-      await page.mouse.move(hx, hy + 28, { steps: 6 });
+      await page.mouse.move(readBox.x + readBox.width * 0.85, ry, { steps: 8 });
       await page.mouse.up();
+      await backToList.waitFor({ state: "hidden" });
+      await pullDownSheet(page, preview, 190);
+      await preview.waitFor({ state: "hidden" });
+      assert(await detail.isVisible(), "closing mobile preview keeps project detail open");
+
+      // 5. Mobile Detail Sheet: short pull snaps back, full pull dismisses.
+      await pullDownSheet(page, detail, 28);
       assert(await detail.isVisible(), "short pull below threshold keeps mobile detail open");
-      // Full downward pull dismisses the sheet.
-      await page.mouse.move(hx, hy);
-      await page.mouse.down();
-      await page.mouse.move(hx, hy + 190, { steps: 10 });
-      await page.mouse.up();
+      await pullDownSheet(page, detail, 190);
       await detail.waitFor({ state: "hidden" });
     } finally {
       await closePage(page);

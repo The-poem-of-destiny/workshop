@@ -2,10 +2,17 @@ import type { AuthorTokenEstimateContract } from "@workshop/contracts";
 import { type ProjectType, summarizeVariableUsage, type VariableUsageSummary } from "@workshop/domain";
 import { clsx } from "clsx";
 import { ArrowLeft, Layers, Link2, Maximize2, RefreshCcw, Variable } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import type { ProjectDetail } from "../../api";
 import { Badge } from "../../components/ui/badge";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  useSheetScrollBodyRef,
+} from "../../components/ui/dialog";
 import {
   DETAIL_SECTION_BADGE_CLASS,
   DETAIL_SECTION_CLASS,
@@ -50,6 +57,15 @@ type PreviewProps = {
   versionLabel: string | null;
   authorTokenEstimate?: AuthorTokenEstimateContract | null;
 };
+
+function PreviewSheetBody({ children }: { children: ReactNode }) {
+  const registerScrollBody = useSheetScrollBodyRef();
+  return (
+    <div ref={registerScrollBody} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+      {children}
+    </div>
+  );
+}
 
 export function ProjectSourcePreview({ loggedIn, ...props }: PreviewProps & { loggedIn: boolean }) {
   if (!loggedIn) return <p className="m-0 text-compact text-muted">登录后可查看条目内容预览。</p>;
@@ -185,10 +201,11 @@ function MemberPreview({ project, projectType, projectTitle, versionLabel, autho
       <Dialog open={modalOpen} onOpenChange={handleOpenChange}>
         <DialogContent
           maxWidth="max-w-[1120px]"
-          mobileSheet
+          mobileSheet="dismissible"
+          onSheetDismiss={() => handleOpenChange(false)}
           layout="stack"
           heightLimit="preview"
-          className="preview-modal h-[min(86dvh,840px)] bg-bg p-0 max-preview:inset-0 max-preview:left-0 max-preview:top-0 max-preview:h-dvh max-preview:max-h-dvh max-preview:w-full max-preview:max-w-none max-preview:translate-x-0 max-preview:translate-y-0 max-preview:rounded-none max-preview:border-0 [&>button.close]:z-[4]"
+          className="preview-modal h-[min(86dvh,840px)] bg-bg p-0 min-[769px]:max-preview:inset-0 min-[769px]:max-preview:left-0 min-[769px]:max-preview:top-0 min-[769px]:max-preview:h-dvh min-[769px]:max-preview:max-h-dvh min-[769px]:max-preview:w-full min-[769px]:max-preview:max-w-none min-[769px]:max-preview:translate-x-0 min-[769px]:max-preview:translate-y-0 min-[769px]:max-preview:rounded-none min-[769px]:max-preview:border-0 [&>button.close]:z-[4]"
           aria-modal="true"
           onCloseAutoFocus={(event) => {
             event.preventDefault();
@@ -197,11 +214,11 @@ function MemberPreview({ project, projectType, projectTitle, versionLabel, autho
         >
           <DialogHeader
             className={clsx(
-              "relative z-[3] flex flex-none flex-col gap-2.5 border-b border-border-strong bg-surface pb-0 pl-5 pr-13 pt-3.5 max-preview:px-3.5 max-preview:pt-3",
-              mobileReading && "max-preview:pb-3",
+              "relative z-[3] flex flex-none flex-col gap-2.5 border-b border-border-strong bg-surface pb-0 pl-5 pr-13 pt-3.5 max-preview:px-3.5 max-preview:pt-3 max-sheet:pt-1.5",
+              mobileReading && "max-preview:pb-3 max-sheet:pb-2.5",
             )}
           >
-            <div className="flex min-h-7.5 min-w-0 items-center gap-2.5 max-preview:pr-11">
+            <div className="flex min-h-7.5 min-w-0 items-center gap-2.5 min-[769px]:max-preview:pr-11">
               <button
                 type="button"
                 className={clsx(
@@ -234,7 +251,7 @@ function MemberPreview({ project, projectType, projectTitle, versionLabel, autho
             />
           </DialogHeader>
 
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          <PreviewSheetBody>
             {variables && <ProjectVariableUsage value={variables.variableUsage} />}
             {previewLoading ? (
               <div className="grid flex-1 place-items-center p-6">
@@ -350,10 +367,12 @@ function MemberPreview({ project, projectType, projectTitle, versionLabel, autho
                   behaviorOpen={behaviorOpen}
                   onToggleBehavior={() => setBehaviorOpen((prev) => !prev)}
                   mobileHidden={!mobileReading}
+                  mobileReading={mobileReading}
+                  onMobileBack={() => setMobileReading(false)}
                 />
               </div>
             ) : null}
-          </div>
+          </PreviewSheetBody>
         </DialogContent>
       </Dialog>
     </section>

@@ -13,17 +13,31 @@ type Session = {
 
 const VELOCITY_STALE_MS = 90;
 
+function hasHorizontallyScrollableAncestor(target: Element, stopAt: Element): boolean {
+  let node: Element | null = target;
+  while (node && node !== stopAt) {
+    if (node.scrollWidth > node.clientWidth + 2) {
+      const overflowX = getComputedStyle(node).overflowX;
+      if (overflowX === "auto" || overflowX === "scroll") return true;
+    }
+    node = node.parentElement;
+  }
+  return false;
+}
+
 /** Horizontal pointer swipe for touch and mouse drag; captures only after horizontal intent. */
 export function useHorizontalSwipe({
   enabled,
   onPrev,
   onNext,
   maxOffset = SWIPE_MAX_OFFSET_PX,
+  respectHorizontalScroll = false,
 }: {
   enabled: boolean;
   onPrev: () => void;
   onNext: () => void;
   maxOffset?: number;
+  respectHorizontalScroll?: boolean;
 }) {
   const session = useRef<Session | null>(null);
   const suppressUntil = useRef(0);
@@ -70,7 +84,10 @@ export function useHorizontalSwipe({
       onPointerDown(event: PointerEvent<HTMLElement>) {
         if (!enabled || !event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
         suppressUntil.current = 0;
-        if (event.target instanceof Element && event.target.closest("[data-swipe-ignore]")) return;
+        if (event.target instanceof Element) {
+          if (event.target.closest("[data-swipe-ignore]")) return;
+          if (respectHorizontalScroll && hasHorizontallyScrollableAncestor(event.target, event.currentTarget)) return;
+        }
         session.current = {
           id: event.pointerId,
           startX: event.clientX,

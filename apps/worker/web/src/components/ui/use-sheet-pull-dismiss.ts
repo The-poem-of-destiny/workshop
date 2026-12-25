@@ -16,6 +16,7 @@ type DragSession = {
   lastTime: number;
   velocity: number;
   axis: SheetPullAxis;
+  target?: Element | null;
 };
 
 const VELOCITY_STALE_MS = 90;
@@ -137,6 +138,7 @@ export function useSheetPullDismiss({ enabled, onDismiss }: { enabled: boolean; 
         lastTime: event.timeStamp,
         velocity: 0,
         axis: "none",
+        target,
       };
     };
 
@@ -155,7 +157,7 @@ export function useSheetPullDismiss({ enabled, onDismiss }: { enabled: boolean; 
         active.lastTime = event.timeStamp;
       }
       if (active.axis === "none") {
-        if (scrollBody.scrollTop > 1) {
+        if (scrollBody.scrollTop > 1 || (active.target && hasScrolledAncestor(active.target, scrollBody))) {
           active.axis = "native";
           return;
         }

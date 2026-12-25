@@ -499,7 +499,8 @@ export function WorkshopGlobalDialogs({
         <Dialog open onOpenChange={setInboxOpen}>
           <DialogContent
             ref={inboxContentRef}
-            mobileSheet
+            mobileSheet="dismissible"
+            onSheetDismiss={() => setInboxOpen(false)}
             layout="stack"
             heightLimit="workflow"
             maxWidth="max-w-[600px]"
@@ -508,12 +509,7 @@ export function WorkshopGlobalDialogs({
               focusAccountButton();
             }}
           >
-            <DeferredDialogBody
-              title="收件箱"
-              contentRef={inboxContentRef}
-              mobileBack={{ onBack: () => setInboxOpen(false) }}
-              onClose={() => setInboxOpen(false)}
-            >
+            <DeferredDialogBody title="收件箱" contentRef={inboxContentRef} onClose={() => setInboxOpen(false)}>
               <InboxDialogContent
                 items={inbox.items}
                 unreadCount={inbox.unreadCount}
