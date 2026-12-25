@@ -2,6 +2,7 @@ import { request } from "node:http";
 import { checkCatalogueRefresh } from "./browser-catalogue-refresh.mjs";
 import { checkCatalogueSubscriptions } from "./browser-catalogue-subscriptions.mjs";
 import { checkCatalogueCompactMode } from "./browser-compact-mode.mjs";
+import { checkPublishedCover } from "./browser-cover-framing.mjs";
 import {
   checkDiscoveryEndorsementReturn,
   checkDiscoveryFirstDrawOnBrowseReturn,
@@ -148,31 +149,6 @@ async function checkDiscoveryActions({ browser, observePage, base, check }, fixt
     await checkDetailDates(detail, "2026-12-15", "2026-12-14");
     await closePage(page);
   });
-}
-
-// A square image must be cropped inside the 16:9 frame. Checking object-position
-// alone misses a grid track that grows to the image's intrinsic height.
-async function checkPublishedCover(frame, surface) {
-  await frame.scrollIntoViewIfNeeded();
-  const cover = await frame.locator("img").evaluate(async (img) => {
-    await img.decode();
-    const box = img.parentElement;
-    const style = getComputedStyle(img);
-    return {
-      frame: [box.clientWidth, box.clientHeight],
-      image: [img.offsetWidth, img.offsetHeight],
-      fit: style.objectFit,
-      position: style.objectPosition,
-      zoom: new DOMMatrixReadOnly(style.transform).a,
-    };
-  });
-  assert(
-    cover.image.every((size, i) => size > 0 && Math.abs(size - cover.frame[i]) <= 1) &&
-      cover.fit === "cover" &&
-      cover.position === "0% 100%" &&
-      cover.zoom === 1.25,
-    `${surface} must show the published cover crop: ${JSON.stringify(cover)}`,
-  );
 }
 
 async function checkAnonymousSearchAndDetail(ctx, state) {

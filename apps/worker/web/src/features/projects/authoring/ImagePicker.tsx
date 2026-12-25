@@ -2,6 +2,7 @@ import { clsx } from "clsx";
 import { ImageIcon, Move, RotateCcw } from "lucide-react";
 import { type PointerEvent, useRef } from "react";
 import { FieldError, FieldHint } from "../../../components/ui/field";
+import { computeCoverDragPosition, projectCoverStyle } from "../projectCoverStyle";
 import { IMAGE_ACCEPT } from "./imageCompression";
 import { formatBytes } from "./preview";
 import type { PendingImage } from "./usePendingImage";
@@ -13,7 +14,7 @@ export interface CoverCropState {
   onChange: (next: { posX: number; posY: number; zoom: number }) => void;
 }
 
-/** Cover & gallery picker: supports live 16:9 drag-to-crop + zoom preview when `crop` is provided. */
+/** Cover & gallery picker: supports live 4:3 (with 16:9 discovery guide) drag-to-crop + zoom preview when `crop` is provided. */
 export function ImagePicker({
   id,
   label,
@@ -50,6 +51,7 @@ export function ImagePicker({
   onUpload?: () => void;
 }) {
   const dragRef = useRef<{ startX: number; startY: number; originX: number; originY: number } | null>(null);
+  const imgRef = useRef<HTMLImageElement | null>(null);
   const displayUrl = pending?.url ?? currentUrl;
   const maxFrameClass = fullWidth ? "max-w-full" : "max-w-[440px]";
 
@@ -68,15 +70,18 @@ export function ImagePicker({
     const drag = dragRef.current;
     if (!drag || !crop || disabled) return;
     const rect = event.currentTarget.getBoundingClientRect();
-    if (rect.width <= 0 || rect.height <= 0) return;
-    const sensitivity = 100 / Math.max(1, crop.zoom * 0.85);
-    const nextX = Math.round(
-      Math.max(0, Math.min(100, drag.originX - ((event.clientX - drag.startX) / rect.width) * sensitivity)),
-    );
-    const nextY = Math.round(
-      Math.max(0, Math.min(100, drag.originY - ((event.clientY - drag.startY) / rect.height) * sensitivity)),
-    );
-    crop.onChange({ posX: nextX, posY: nextY, zoom: crop.zoom });
+    const { posX, posY } = computeCoverDragPosition({
+      originX: drag.originX,
+      originY: drag.originY,
+      deltaX: event.clientX - drag.startX,
+      deltaY: event.clientY - drag.startY,
+      zoom: crop.zoom,
+      frameWidth: rect.width,
+      frameHeight: rect.height,
+      naturalWidth: pending?.width ?? imgRef.current?.naturalWidth ?? 0,
+      naturalHeight: pending?.height ?? imgRef.current?.naturalHeight ?? 0,
+    });
+    crop.onChange({ posX, posY, zoom: crop.zoom });
   }
 
   function endDrag(): void {
@@ -90,7 +95,8 @@ export function ImagePicker({
           <figure className="m-0 grid gap-1.5">
             <div
               className={clsx(
-                "relative aspect-video w-full overflow-hidden rounded-lg border border-border-strong bg-[#101218]",
+                "relative w-full overflow-hidden rounded-lg border border-border-strong bg-[#101218]",
+                crop ? "aspect-[4/3]" : "aspect-video",
                 maxFrameClass,
                 crop && !disabled && "cursor-grab touch-none active:cursor-grabbing",
               )}
@@ -100,27 +106,42 @@ export function ImagePicker({
               onPointerCancel={endDrag}
             >
               <img
+                ref={imgRef}
                 src={displayUrl}
                 alt={pending ? "待上传预览" : currentAlt}
                 draggable={false}
                 className={clsx("block size-full select-none", crop ? "object-cover" : "object-contain")}
                 style={
                   crop
-                    ? {
-                        objectPosition: `${crop.posX}% ${crop.posY}%`,
-                        transform: `scale(${crop.zoom})`,
-                      }
+                    ? projectCoverStyle({
+                        coverPositionX: crop.posX,
+                        coverPositionY: crop.posY,
+                        coverZoom: crop.zoom,
+                      })
                     : undefined
                 }
               />
-              {crop && !disabled ? (
-                <span
-                  className="pointer-events-none absolute bottom-2 right-2 inline-flex items-center gap-1 rounded-md bg-bg/85 px-2 py-0.5 text-xs text-ink"
-                  aria-hidden="true"
-                >
-                  <Move className="size-3" />
-                  拖拽调整焦点
-                </span>
+              {crop ? (
+                <div className="pointer-events-none absolute inset-0" aria-hidden="true">
+                  <div className="absolute inset-x-0 top-0 flex h-[12.5%] items-center bg-black/30 px-2">
+                    <span className="rounded bg-bg/78 px-1.5 py-0.5 text-[10px] leading-none text-muted">
+                      4:3 卡片 / 列表
+                    </span>
+                  </div>
+                  <div className="absolute inset-x-0 top-[12.5%] bottom-[12.5%] border-y border-dashed border-accent-strong/85">
+                    <span className="absolute top-1.5 left-2 rounded bg-bg/75 px-1.5 py-0.5 text-[10px] font-medium leading-none text-accent-strong">
+                      16:9 发现展示区
+                    </span>
+                  </div>
+                  <div className="absolute inset-x-0 bottom-0 flex h-[12.5%] items-center justify-end bg-black/30 px-2">
+                    {!disabled ? (
+                      <span className="inline-flex items-center gap-1 rounded bg-bg/85 px-1.5 py-0.5 text-[10px] leading-none text-ink">
+                        <Move className="size-3" />
+                        拖拽调整焦点
+                      </span>
+                    ) : null}
+                  </div>
+                </div>
               ) : null}
             </div>
             <figcaption className="text-compact text-muted">
@@ -134,10 +155,17 @@ export function ImagePicker({
         ) : (
           <div
             className={clsx(
-              "flex aspect-video w-full flex-col items-center justify-center gap-1.5 rounded-lg border border-dashed border-border-strong bg-surface-muted text-compact text-dim",
+              "relative flex w-full flex-col items-center justify-center gap-1.5 overflow-hidden rounded-lg border border-dashed border-border-strong bg-surface-muted text-compact text-dim",
+              crop ? "aspect-[4/3]" : "aspect-video",
               maxFrameClass,
             )}
           >
+            {crop ? (
+              <div
+                className="pointer-events-none absolute inset-x-0 top-[12.5%] bottom-[12.5%] border-y border-dashed border-accent-strong/30"
+                aria-hidden="true"
+              />
+            ) : null}
             <ImageIcon className="size-6 opacity-55" aria-hidden="true" />
             <span>{emptyLabel}</span>
           </div>

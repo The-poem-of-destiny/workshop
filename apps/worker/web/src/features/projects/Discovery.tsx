@@ -97,23 +97,38 @@ function DiscoveryBackdrop({ coverUrl }: { coverUrl: string | null }) {
 
 function Cover({ project, thumb }: { project: ProjectSummary; thumb?: boolean }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const hasImage = Boolean(project.coverUrl && project.coverUrl !== failedUrl);
   return (
     <span
       className={clsx(
-        "discovery-cover relative grid aspect-video grid-cols-1 grid-rows-1 place-items-center overflow-hidden bg-surface-muted text-muted",
-        thumb ? "w-14 flex-none rounded @max-[560px]/discovery:w-10.5" : "w-full",
+        "discovery-cover relative grid grid-cols-1 grid-rows-1 place-items-center overflow-hidden bg-surface-muted text-muted",
+        thumb ? "aspect-[4/3] w-12 flex-none rounded @max-[560px]/discovery:w-10" : "aspect-video w-full",
       )}
     >
-      {project.coverUrl && project.coverUrl !== failedUrl ? (
-        <img
-          src={project.coverUrl}
-          alt=""
-          loading="lazy"
-          decoding="async"
-          className="block size-full object-cover"
-          onError={() => setFailedUrl(project.coverUrl)}
-          style={projectCoverStyle(project)}
-        />
+      {hasImage ? (
+        thumb ? (
+          <img
+            src={project.coverUrl!}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            className="block size-full object-cover"
+            onError={() => setFailedUrl(project.coverUrl)}
+            style={projectCoverStyle(project)}
+          />
+        ) : (
+          <span className="absolute left-0 top-1/2 block aspect-[4/3] w-full -translate-y-1/2 overflow-hidden">
+            <img
+              src={project.coverUrl!}
+              alt=""
+              loading="lazy"
+              decoding="async"
+              className="block size-full object-cover"
+              onError={() => setFailedUrl(project.coverUrl)}
+              style={projectCoverStyle(project)}
+            />
+          </span>
+        )
       ) : (
         <BookOpen className={thumb ? "size-4 opacity-55" : "size-6 opacity-55"} aria-hidden="true" />
       )}

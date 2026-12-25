@@ -104,7 +104,7 @@ export function ProjectMedia({
               ref={triggerRef}
               type="button"
               className={clsx(
-                "relative block size-full min-h-0 min-w-0 overflow-hidden border-0 bg-transparent p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-strong disabled:cursor-default",
+                "relative flex size-full min-h-0 min-w-0 items-center justify-center overflow-hidden border-0 bg-transparent p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-strong disabled:cursor-default",
                 swipe.dragging ? "cursor-grabbing" : imageStatus === "loaded" ? "cursor-zoom-in" : "cursor-default",
               )}
               style={swipe.dragOffset !== 0 ? { transform: `translateX(${swipe.dragOffset}px)` } : undefined}
@@ -116,20 +116,38 @@ export function ProjectMedia({
                 if (imageStatus === "loaded") setLightboxOpen(true);
               }}
             >
-              <img
-                ref={stageImgRef}
-                key={stageImageKey}
-                src={activeMedia.url}
-                alt={`${project.title}${activeMedia.cover ? " 封面" : " 项目图片"}`}
-                draggable={false}
-                className={clsx(
-                  "block size-full select-none object-contain transition-opacity duration-150",
-                  imageStatus === "loaded" ? "opacity-100" : "opacity-0",
-                )}
-                style={activeMedia.cover ? projectCoverStyle(project) : undefined}
-                onLoad={() => setLoadState({ key: stageImageKey, status: "loaded" })}
-                onError={() => setLoadState({ key: stageImageKey, status: "failed" })}
-              />
+              {activeMedia.cover ? (
+                <span className="relative block h-full w-3/4 overflow-hidden">
+                  <img
+                    ref={stageImgRef}
+                    key={stageImageKey}
+                    src={activeMedia.url}
+                    alt={`${project.title} 封面`}
+                    draggable={false}
+                    className={clsx(
+                      "block size-full select-none object-cover transition-opacity duration-150",
+                      imageStatus === "loaded" ? "opacity-100" : "opacity-0",
+                    )}
+                    style={projectCoverStyle(project)}
+                    onLoad={() => setLoadState({ key: stageImageKey, status: "loaded" })}
+                    onError={() => setLoadState({ key: stageImageKey, status: "failed" })}
+                  />
+                </span>
+              ) : (
+                <img
+                  ref={stageImgRef}
+                  key={stageImageKey}
+                  src={activeMedia.url}
+                  alt={`${project.title} 项目图片`}
+                  draggable={false}
+                  className={clsx(
+                    "block size-full select-none object-contain transition-opacity duration-150",
+                    imageStatus === "loaded" ? "opacity-100" : "opacity-0",
+                  )}
+                  onLoad={() => setLoadState({ key: stageImageKey, status: "loaded" })}
+                  onError={() => setLoadState({ key: stageImageKey, status: "failed" })}
+                />
+              )}
             </button>
             {imageStatus === "loading" ? (
               <p className="pointer-events-none absolute inset-0 m-0 grid place-items-center p-5 text-center text-sm leading-relaxed text-muted">
