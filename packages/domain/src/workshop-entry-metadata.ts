@@ -110,13 +110,17 @@ function stripYamlWorkshopEntryBlock(block: string, raw: string): { remove: bool
 }
 
 function processBlock(block: string, raw: string): { remove: boolean; replacement: string } {
+  let currentBlock = block;
+  let currentRaw = raw;
   if (raw.includes("poem-workshop-meta:")) {
     const legacyResult = stripLegacyBlock(block, raw);
-    if (legacyResult.remove || legacyResult.replacement !== block) {
-      return legacyResult;
+    if (legacyResult.remove) return legacyResult;
+    if (legacyResult.replacement !== block) {
+      currentBlock = legacyResult.replacement;
+      currentRaw = legacyResult.replacement.slice(3, -2);
     }
   }
-  return stripYamlWorkshopEntryBlock(block, raw);
+  return stripYamlWorkshopEntryBlock(currentBlock, currentRaw);
 }
 
 /**
