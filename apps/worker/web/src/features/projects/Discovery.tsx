@@ -97,7 +97,18 @@ function DiscoveryBackdrop({ coverUrl }: { coverUrl: string | null }) {
 
 function Cover({ project, thumb }: { project: ProjectSummary; thumb?: boolean }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  const hasImage = Boolean(project.coverUrl && project.coverUrl !== failedUrl);
+  const coverImage =
+    project.coverUrl && project.coverUrl !== failedUrl ? (
+      <img
+        src={project.coverUrl}
+        alt=""
+        loading="lazy"
+        decoding="async"
+        className="block size-full object-cover"
+        onError={() => setFailedUrl(project.coverUrl)}
+        style={projectCoverStyle(project)}
+      />
+    ) : null;
   return (
     <span
       className={clsx(
@@ -107,28 +118,12 @@ function Cover({ project, thumb }: { project: ProjectSummary; thumb?: boolean })
           : "aspect-video w-full @max-[560px]/discovery:aspect-[4/3]",
       )}
     >
-      {hasImage ? (
+      {coverImage ? (
         thumb ? (
-          <img
-            src={project.coverUrl!}
-            alt=""
-            loading="lazy"
-            decoding="async"
-            className="block size-full object-cover"
-            onError={() => setFailedUrl(project.coverUrl)}
-            style={projectCoverStyle(project)}
-          />
+          coverImage
         ) : (
           <span className="absolute left-0 top-1/2 block aspect-[4/3] w-full -translate-y-1/2 overflow-hidden">
-            <img
-              src={project.coverUrl!}
-              alt=""
-              loading="lazy"
-              decoding="async"
-              className="block size-full object-cover"
-              onError={() => setFailedUrl(project.coverUrl)}
-              style={projectCoverStyle(project)}
-            />
+            {coverImage}
           </span>
         )
       ) : (

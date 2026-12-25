@@ -116,38 +116,30 @@ export function ProjectMedia({
                 if (imageStatus === "loaded") setLightboxOpen(true);
               }}
             >
-              {activeMedia.cover ? (
-                <span className="relative block h-full w-3/4 overflow-hidden">
+              {(() => {
+                const img = (
                   <img
                     ref={stageImgRef}
                     key={stageImageKey}
                     src={activeMedia.url}
-                    alt={`${project.title} 封面`}
+                    alt={`${project.title}${activeMedia.cover ? " 封面" : " 项目图片"}`}
                     draggable={false}
                     className={clsx(
-                      "block size-full select-none object-cover transition-opacity duration-150",
+                      "block size-full select-none transition-opacity duration-150",
+                      activeMedia.cover ? "object-cover" : "object-contain",
                       imageStatus === "loaded" ? "opacity-100" : "opacity-0",
                     )}
-                    style={projectCoverStyle(project)}
+                    style={activeMedia.cover ? projectCoverStyle(project) : undefined}
                     onLoad={() => setLoadState({ key: stageImageKey, status: "loaded" })}
                     onError={() => setLoadState({ key: stageImageKey, status: "failed" })}
                   />
-                </span>
-              ) : (
-                <img
-                  ref={stageImgRef}
-                  key={stageImageKey}
-                  src={activeMedia.url}
-                  alt={`${project.title} 项目图片`}
-                  draggable={false}
-                  className={clsx(
-                    "block size-full select-none object-contain transition-opacity duration-150",
-                    imageStatus === "loaded" ? "opacity-100" : "opacity-0",
-                  )}
-                  onLoad={() => setLoadState({ key: stageImageKey, status: "loaded" })}
-                  onError={() => setLoadState({ key: stageImageKey, status: "failed" })}
-                />
-              )}
+                );
+                return activeMedia.cover ? (
+                  <span className="relative block h-full w-3/4 overflow-hidden">{img}</span>
+                ) : (
+                  img
+                );
+              })()}
             </button>
             {imageStatus === "loading" ? (
               <p className="pointer-events-none absolute inset-0 m-0 grid place-items-center p-5 text-center text-sm leading-relaxed text-muted">
