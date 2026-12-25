@@ -134,8 +134,12 @@ async function checkDetailLayout(detail, login, isMobile) {
   const { left, top, right, bottom, width, height } = layout;
   assert.ok(left >= -1 && top >= -1 && right <= width + 1 && bottom <= height + 1, "detail stays inside the iframe");
   if (isMobile) {
-    assert.ok(left <= 1 && top <= 1 && right >= width - 1 && bottom >= height - 1, "mobile detail fills its viewport");
-    await detail.getByRole("button", { name: "返回", exact: true }).waitFor();
+    assert.ok(
+      left <= 1 && top >= 8 && top <= 24 && right >= width - 1 && bottom >= height - 1,
+      `mobile detail renders as a bottom sheet anchored to the bottom (${top.toFixed(1)}px top inset)`,
+    );
+    await detail.getByRole("button", { name: "下滑退出", exact: true }).waitFor();
+    assert.equal(await detail.getByRole("button", { name: "返回", exact: true }).count(), 0);
   } else {
     // A reserved scrollbar gutter can offset the dialog's visual midpoint.
     assert.ok(
