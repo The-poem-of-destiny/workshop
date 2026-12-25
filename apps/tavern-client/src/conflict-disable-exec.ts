@@ -6,19 +6,24 @@ import type {
   InstallConflictSelection,
 } from "@workshop/contracts/install";
 import {
-  buildRegexFingerprints,
-  buildRowFingerprints,
   type ConflictPlanState,
   type ConflictRegexSnapshotEntry,
   type ConflictWorldbookSnapshotEntry,
-  collectProtectedRegexIds,
   conflictRegexTargetKey,
   conflictTargetKey,
   conflictWorldbookTargetKey,
+} from "./conflict-disable.js";
+import {
+  buildRegexFingerprints,
+  buildRowFingerprints,
+  collectProtectedRegexIds,
+  disableRowPreservingFields,
   isProtectedWorkshopRegex,
   isProtectedWorkshopRow,
-} from "./conflict-disable.js";
-import { copy, type InstallHost, type Row } from "./install-model.js";
+  parseExactUid,
+  setRegexRowEnabledPreservingFields,
+} from "./host-entry-primitives.js";
+import type { InstallHost, Row } from "./install-model.js";
 
 type TargetExecutionOutcome =
   | { status: "disabled"; entryKind: InstallConflictEntryKind; location: string; entryName: string }
@@ -30,16 +35,6 @@ type TargetExecutionOutcome =
       entryName: string;
       reason: string;
     };
-
-function disableRowPreservingFields(row: Row): Row {
-  const next: Row = { ...copy(row), enabled: false };
-  if ("disable" in next) next.disable = true;
-  return next;
-}
-
-function disableRegexPreservingFields(row: Row): Row {
-  return { ...copy(row), enabled: false };
-}
 
 function normalizeSelections(options: InstallConfirmOptions | undefined): InstallConflictSelection[] {
   // Fail-closed: older sites or callers omitting conflictOptions must never silently disable original entries.
@@ -153,7 +148,7 @@ function validateWorldbookTargetRow(
   snapshotEntry: ConflictWorldbookSnapshotEntry,
   stageLabel: "预览后" | "写入前",
 ): { action: "disable" } | { action: "skip"; outcome: TargetExecutionOutcome } {
-  const matches = rows.filter((row) => row.uid === snapshotEntry.uid);
+  const matches = rows.filter((row) => parseExactUid(row.uid) === snapshotEntry.uid);
   if (matches.length !== 1) {
     return {
       action: "skip",
@@ -307,9 +302,10 @@ async function disableTargetsInWorldbook(
         }
       }
       if (actionable.size === 0) return rows;
-      return rows.map((row) =>
-        typeof row.uid === "number" && actionable.has(row.uid) ? disableRowPreservingFields(row) : row,
-      );
+      return rows.map((row) => {
+        const uid = parseExactUid(row.uid);
+        return uid !== null && actionable.has(uid) ? disableRowPreservingFields(row) : row;
+      });
     });
     for (const [key, outcome] of skippedInUpdater) {
       outcomesByTarget.set(key, outcome);
@@ -341,7 +337,7 @@ async function disableTargetsInWorldbook(
         });
         continue;
       }
-      const saved = actualRows.filter((row) => row.uid === uid);
+      const saved = actualRows.filter((row) => parseExactUid(row.uid) === uid);
       if (
         !verifyFailed &&
         saved.length === 1 &&
@@ -430,7 +426,7 @@ async function disableTargetsInRegex(
     if (pendingIds.size === 0) return false;
 
     const desiredRows = currentRows.map((row) =>
-      typeof row.id === "string" && pendingIds.has(row.id) ? disableRegexPreservingFields(row) : row,
+      typeof row.id === "string" && pendingIds.has(row.id) ? setRegexRowEnabledPreservingFields(row, false) : row,
     );
     try {
       await host.preflightRegex?.(currentRows, desiredRows);
@@ -473,7 +469,7 @@ async function disableTargetsInRegex(
         }
         if (actionable.size === 0) throw noRegexChanges;
         return rows.map((row) =>
-          typeof row.id === "string" && actionable.has(row.id) ? disableRegexPreservingFields(row) : row,
+          typeof row.id === "string" && actionable.has(row.id) ? setRegexRowEnabledPreservingFields(row, false) : row,
         );
       });
     } catch (error) {
@@ -598,7 +594,7 @@ function reportItemsForPlanRule(
   if (item.status === "will_disable") {
     const match = item.matches?.[0];
     const existingOutcome = match ? outcomesByTarget.get(conflictTargetKey(match)) : undefined;
-    if (existingOutcome && (existingOutcome.status === "disabled" || existingOutcome.status === "already_disabled")) {
+    if (existingOutcome) {
       return [
         {
           label: item.label,
@@ -607,6 +603,7 @@ function reportItemsForPlanRule(
           status: existingOutcome.status,
           location: existingOutcome.location,
           entryName: existingOutcome.entryName,
+          ...(existingOutcome.status === "not_disabled" ? { reason: existingOutcome.reason } : {}),
         },
       ];
     }

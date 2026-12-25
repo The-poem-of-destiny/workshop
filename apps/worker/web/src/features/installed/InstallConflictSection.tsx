@@ -204,7 +204,7 @@ export function InstallConflictPreviewSection({
     Object.values(selection).some((entry) => conflictTargetId(entry) === id),
   ).length;
   const selectedTotalCount = countDistinctSelectedTargets(selection);
-  const exceedsAutoSelectLimit = autoItems.length > CONFLICT_AUTO_SELECT_LIMIT;
+  const exceedsAutoSelectLimit = distinctAutoTargetCount > CONFLICT_AUTO_SELECT_LIMIT;
 
   return (
     <section

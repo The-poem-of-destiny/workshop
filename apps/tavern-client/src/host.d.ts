@@ -72,6 +72,7 @@ declare function getVariables(
 ): Record<string, unknown>;
 declare function getCharWorldbookNames(scope: "current"): { primary: string | null; additional: string[] };
 declare const getChatWorldbookName: ((scope: "current") => string | null | undefined) | undefined;
+declare const getGlobalWorldbookNames: (() => string[]) | undefined;
 declare function getWorldbookNames(): string[];
 declare function getWorldbook(name: string): Promise<WorkshopHostRow[]>;
 declare function createWorldbook(name: string, entries: WorkshopHostRow[]): Promise<undefined | boolean>;
@@ -80,6 +81,7 @@ declare function updateWorldbookWith(
   updater: (entries: WorkshopHostRow[]) => WorkshopHostRow[],
 ): Promise<WorkshopHostRow[]>;
 declare const getTavernHelperVersion: (() => string) | undefined;
+declare const isCharacterTavernRegexesEnabled: (() => boolean) | undefined;
 declare function getTavernRegexes(options: { type: "character" | "global"; enable_state: "all" }): WorkshopHostRow[];
 declare function updateTavernRegexesWith(
   updater: (regexes: WorkshopHostRow[]) => WorkshopHostRow[],

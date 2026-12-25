@@ -50,6 +50,7 @@ Archived notes are frozen historical evidence and are never edited. Repair inbou
 ### `in-progress/` (accepted, implementation deferred)
 
 - [`dual-frontend-migration.md`](in-progress/dual-frontend-migration.md) — long-term shared-backend dual-UI target; classic UI migration and switcher remain intentionally deferred while the new UI ships.
+- [`worldbook-manager-and-destined-meta.md`](in-progress/worldbook-manager-and-destined-meta.md) — multi-worldbook tree viewer, character regex toggle, install-time conflict disabling, and unified `<%# YAML %>` `destined_meta` v1 specification (WIP Draft PR across `workshop` and `Destined-Poem-Card`).
 
 ### `proposed/` (pending asset & implementation)
 

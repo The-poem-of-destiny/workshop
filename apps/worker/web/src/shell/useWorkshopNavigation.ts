@@ -24,6 +24,7 @@ export function useWorkshopNavigation() {
   const confirm = useConfirm();
   const [view, updateView] = useState<WorkshopView>(() => {
     const requested = import.meta.env.DEV ? new URLSearchParams(location.search).get("debug-view") : null;
+    if (requested === "worldbook") return "installed";
     return requested === "collections" ||
       requested === "projects" ||
       requested === "create" ||

@@ -9,11 +9,13 @@ import {
   parseHostOrigin,
 } from "../../lib/install-bridge";
 import { reportWebDiagnostic } from "../../lib/web-diagnostics";
+import { createWorldbookBridge, type WorldbookBridge } from "../../lib/worldbook-bridge";
 import {
   createHostContextTracker,
   type HostContext,
   hostConnectionStatus,
   installBlockReason,
+  isWorldbookManagerSupported,
   mergeInstallationScan,
 } from "./hostConnectionStatus";
 import { createInstallationStateLookup } from "./projectInstallState";
@@ -86,6 +88,30 @@ function extractClientAuth(current: HostContext | null) {
   };
 }
 
+function useHostBridges(hostOrigin: string | null, getInstallBlock: () => string | null) {
+  const [bridge, setBridge] = useState<InstallBridge | null>(null);
+  const [worldbookBridge, setWorldbookBridge] = useState<WorldbookBridge | null>(null);
+  useEffect(() => {
+    if (!hostOrigin || window.parent === window) return;
+    const connection = createInstallBridge({ origin: hostOrigin, source: window.parent, getInstallBlock });
+    setBridge(connection);
+    return () => {
+      connection.dispose();
+      setBridge(null);
+    };
+  }, [getInstallBlock, hostOrigin]);
+  useEffect(() => {
+    if (!hostOrigin || window.parent === window) return;
+    const wbConnection = createWorldbookBridge({ origin: hostOrigin, source: window.parent });
+    setWorldbookBridge(wbConnection);
+    return () => {
+      wbConnection.dispose();
+      setWorldbookBridge(null);
+    };
+  }, [hostOrigin]);
+  return { bridge, worldbookBridge };
+}
+
 type HostConnectionOptions = Feedback & {
   hasUnsavedChanges: () => boolean;
   embedded: boolean;
@@ -117,21 +143,30 @@ export function useHostConnection({
   const [conversionReceipt, setConversionReceipt] = useState<LegacyConversionReceipt | null>(null);
   const [repairing, setRepairing] = useState(false);
   const [repairReceipt, setRepairReceipt] = useState<AmbiguousRepairReceipt | null>(null);
-  const [bridge, setBridge] = useState<InstallBridge | null>(null);
-  function postToHost(payload: Record<string, unknown>): void {
-    if (window.parent === window || !hostOrigin) return;
-    try {
-      window.parent.postMessage(payload, hostOrigin);
-    } catch (reason) {
-      console.error("[命定创意工坊] 发送宿主消息失败", reason);
-      reportWebDiagnostic("error", reason);
-    }
-  }
-  function requestHostContext(type: "cw:ready" | "cw:request-context" = "cw:request-context"): void {
-    if (window.parent === window || !hostOrigin) return;
-    const requestId = tracker.issueProbe();
-    postToHost({ type, requestId });
-  }
+  const { bridge, worldbookBridge } = useHostBridges(hostOrigin, getInstallBlock);
+  const postToHost = useCallback(
+    (payload: Record<string, unknown>): void => {
+      if (window.parent === window || !hostOrigin) return;
+      try {
+        window.parent.postMessage(payload, hostOrigin);
+      } catch (reason) {
+        console.error("[命定创意工坊] 发送宿主消息失败", reason);
+        reportWebDiagnostic("error", reason);
+      }
+    },
+    [hostOrigin],
+  );
+  const requestHostContext = useCallback(
+    (type: "cw:ready" | "cw:request-context" = "cw:request-context"): void => {
+      if (window.parent === window || !hostOrigin) return;
+      const requestId = tracker.issueProbe();
+      postToHost({ type, requestId });
+    },
+    [hostOrigin, postToHost, tracker],
+  );
+  const markHostMutated = useCallback((): void => {
+    requestHostContext("cw:request-context");
+  }, [requestHostContext]);
   function prepareInstallInspection(): void {
     setConversionReceipt(null);
     setRepairReceipt(null);
@@ -262,15 +297,6 @@ export function useHostConnection({
     }, 10_000);
     return () => window.clearTimeout(timer);
   }, [embedded, hostOrigin, context]);
-  useEffect(() => {
-    if (!hostOrigin || window.parent === window) return;
-    const connection = createInstallBridge({ origin: hostOrigin, source: window.parent, getInstallBlock });
-    setBridge(connection);
-    return () => {
-      connection.dispose();
-      setBridge(null);
-    };
-  }, [getInstallBlock, hostOrigin]);
   useHostMessages({
     hasUnsavedChanges,
     postToHost,
@@ -351,6 +377,7 @@ export function useHostConnection({
     displayContext,
     embedded,
   );
+  const worldbookManagerSupported = isWorldbookManagerSupported(displayContext);
   return {
     installationState,
     hostOrigin,
@@ -362,6 +389,9 @@ export function useHostConnection({
     postToHost,
     prepareInstallInspection,
     bridge,
+    worldbookBridge,
+    worldbookManagerSupported,
+    markHostMutated,
     scanning,
     converting,
     conversionReceipt,

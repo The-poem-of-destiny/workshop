@@ -97,6 +97,7 @@ export type InstalledRowProps = {
   mutating: boolean;
   onRetry: () => void;
   onOpen: (item: InstalledItem) => void;
+  onOpenWorldbookEntries?: (item: InstalledItem) => void;
   onUpdate: (item: InstalledItem) => void;
   onUninstall: (item: InstalledItem) => void;
   onMigrate: (item: InstalledItem) => void;
@@ -108,6 +109,7 @@ export function InstalledRow({
   mutating,
   onRetry,
   onOpen,
+  onOpenWorldbookEntries,
   onUpdate,
   onUninstall,
   onMigrate,
@@ -205,6 +207,11 @@ export function InstalledRow({
         <Button type="button" size="sm" variant="secondary" disabled={!item.project} onClick={() => onOpen(item)}>
           项目详情
         </Button>
+        {onOpenWorldbookEntries && instance.entryCount > 0 ? (
+          <Button type="button" size="sm" variant="secondary" onClick={() => onOpenWorldbookEntries(item)}>
+            查看条目
+          </Button>
+        ) : null}
         {update || applyCurrent ? (
           <Button type="button" size="sm" disabled={mutating || !item.project} onClick={() => onUpdate(item)}>
             {applyCurrent ? "预览应用当前版" : "更新"}

@@ -6,9 +6,12 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./conflict-detection": "./src/conflict-detection.ts",
+    "./destined-meta": "./src/destined-meta.ts",
     "./regex-format": "./src/regex-format.ts",
     "./start-pack": "./src/start-pack-entries.ts",
-    "./worldbook-format": "./src/worldbook-format.ts"
+    "./worldbook-format": "./src/worldbook-format.ts",
+    "./worldbook-tree": "./src/worldbook-tree.ts"
   },
   "types": "./src/index.ts",
   "scripts": {

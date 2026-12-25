@@ -48,6 +48,17 @@ const DLC_INTERNAL_WORKSHOP_PREFIX = /^\[DLC\]\s*(?:(?:\[工坊\]|\[WS\])\s*)+/;
 const DLC_CATEGORY_AND_GROUP = /^\[DLC\]\[([^!><[\]]+)\]\[([^!><[\]][^\]]*)\](.*)$/;
 const DLC_GROUP_ONLY = /^\[DLC\]\[([^!><[\]]+)\](.*)$/;
 const FORMATTED_DLC_ENTRY = /^\[工坊\]\[DLC\]\[([^!><[\]]+)\]\[([^!><[\]][^\]]*)\](.*)$/;
+const WORKSHOP_DLC_WRAPPER = /^(?:\[工坊\]|\[WS\])\[DLC\]\[[^\]]+\]\[[^\]]+\]/;
+
+/**
+ * Strip the canonical `[工坊][DLC][category][group]` wrapper added by Workshop so legacy
+ * `[!]`/`[>]`/`[<]` title relation parsing never misreads a project title starting with `!`/`>`/`<`.
+ */
+export function stripWorkshopEntryWrapper(rawName: string): string {
+  const trimmed = rawName.trim();
+  const match = WORKSHOP_DLC_WRAPPER.exec(trimmed);
+  return match ? trimmed.slice(match[0].length) : trimmed;
+}
 
 /** Map project primary classification to a worldbook DLC category. */
 export function resolveWorldbookDlcCategory(projectType?: string | null): WorldbookDlcCategory {

@@ -8,7 +8,13 @@ import type {
 import { cloneValue, isRegExp } from "@workshop/domain";
 import { extractStartPackEntries, type PackKind, type StartContentPack } from "@workshop/domain/start-pack";
 import type { ConflictPlanState } from "./conflict-disable.js";
-import { entryIdentity, LEGACY_META_BLOCK, LEGACY_META_END, LEGACY_META_START } from "./workshop-yaml.js";
+import {
+  entryIdentity,
+  LEGACY_META_BLOCK,
+  LEGACY_META_END,
+  LEGACY_META_START,
+  stripEntryIdentity,
+} from "./workshop-yaml.js";
 export type Row = {
   [key: string]: unknown;
   uid?: number;
@@ -254,10 +260,12 @@ export function identity(row: Row): Identity | null {
         throw new Error("正文与原生身份冲突");
     }
     // A prose example of the prefix is not a competing legacy identity.
-    if (/<%#\s*poem-workshop-meta:v1-start|poem-workshop-meta:v1-end\s*%>/.test(content)) {
+    if (/<%#\s*poem-workshop-meta:v1-start|poem-workshop-meta:v1-end\s*-?%>/.test(content)) {
+      const withoutNative = stripEntryIdentity(content, { keepLegacy: true });
+      if (withoutNative === content) throw new Error("新旧正文身份冲突");
       const legacy = identity({
         ...row,
-        content: content.replace(/<%#[\s\S]*?%>/g, (block) => (block.includes("workshop_entry") ? "" : block)),
+        content: withoutNative,
       });
       if (!legacy || legacy.projectId !== yaml.projectId || legacy.key !== yaml.key || legacy.version !== yaml.version)
         throw new Error("新旧正文身份冲突");
