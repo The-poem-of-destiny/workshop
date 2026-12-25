@@ -2,7 +2,7 @@ import { type Document, isMap, isNode, isScalar, parseDocument, visit } from "ya
 import { hasTopLevelDestinedMetaKey, splitDestinedMetaFrontmatter } from "./destined-meta.ts";
 import { extractProjectEntries } from "./project-content.ts";
 
-const EJS_COMMENT_BLOCK = /<%#([\s\S]*?)-?%>/g;
+const EJS_COMMENT_BLOCK = /<%#([\s\S]*?)%>/g;
 const LEGACY_FIELDS = new Set([
   "cw_project_id",
   "cw_project_version",
@@ -14,8 +14,11 @@ const LEGACY_FIELDS = new Set([
 const LEGACY_START = /^(\s*)poem-workshop-meta:v1-start(?=\s|$)/;
 const LEGACY_END = /(^|\s)poem-workshop-meta:v1-end(\s*)$/;
 
-function commentClose(block: string): "-%>" | "%>" {
-  return block.endsWith("-%>") ? "-%>" : "%>";
+function splitCommentInner(inner: string): { raw: string; close: "-%>" | "%>" } {
+  // Match destined-meta.ts: do not treat a trailing `---` horizontal rule /
+  // frontmatter delimiter directly before `%>` as an EJS `-%>` closing tag.
+  const hasDashClose = inner.endsWith("-") && !/(?:^|\r\n|\r|\n)---$/.test(inner);
+  return hasDashClose ? { raw: inner.slice(0, -1), close: "-%>" } : { raw: inner, close: "%>" };
 }
 
 function hasAnyComment(doc: Document): boolean {
@@ -55,7 +58,7 @@ function hasCommentClosingTag(doc: Document): boolean {
   return found;
 }
 
-function stripLegacyBlock(block: string, raw: string): { remove: boolean; replacement: string } {
+function stripLegacyBlock(block: string, raw: string, close: "-%>" | "%>"): { remove: boolean; replacement: string } {
   const rest = raw.replace(LEGACY_START, "$1").replace(LEGACY_END, "$1$2");
   if (rest === raw) return { remove: false, replacement: block };
   if (!rest.trim()) return { remove: true, replacement: "" };
@@ -72,18 +75,22 @@ function stripLegacyBlock(block: string, raw: string): { remove: boolean; replac
   } catch {
     // Keep damaged payloads and unrelated notes inside their original comment.
   }
-  return { remove: false, replacement: `<%#${rest}${commentClose(block)}` };
+  return { remove: false, replacement: `<%#${rest}${close}` };
 }
 
-function stripYamlWorkshopEntryBlock(block: string, raw: string): { remove: boolean; replacement: string } {
+function stripYamlWorkshopEntryBlock(
+  block: string,
+  raw: string,
+  close: "-%>" | "%>",
+): { remove: boolean; replacement: string } {
   if (!raw.includes("workshop_entry")) return { remove: false, replacement: block };
   const { yamlPart, markdownBody } = splitDestinedMetaFrontmatter(raw);
-  const isDestinedFrontmatter = markdownBody !== undefined && hasTopLevelDestinedMetaKey(yamlPart);
-  if (isDestinedFrontmatter && !yamlPart.includes("workshop_entry")) {
+  const isDestinedBlock = hasTopLevelDestinedMetaKey(yamlPart);
+  if (isDestinedBlock && !yamlPart.includes("workshop_entry")) {
     return { remove: false, replacement: block };
   }
 
-  const doc = parseDocument(isDestinedFrontmatter ? yamlPart : raw, { uniqueKeys: true });
+  const doc = parseDocument(isDestinedBlock ? yamlPart : raw, { uniqueKeys: true });
   if (doc.errors.length > 0 || !isMap(doc.contents)) {
     return { remove: false, replacement: block };
   }
@@ -91,7 +98,7 @@ function stripYamlWorkshopEntryBlock(block: string, raw: string): { remove: bool
   if (!pair || !isMap(pair.value)) {
     return { remove: false, replacement: block };
   }
-  if (!isDestinedFrontmatter && doc.contents.items.length === 1 && !hasAnyComment(doc)) {
+  if (!isDestinedBlock && doc.contents.items.length === 1 && !hasAnyComment(doc)) {
     return { remove: true, replacement: "" };
   }
 
@@ -111,10 +118,11 @@ function stripYamlWorkshopEntryBlock(block: string, raw: string): { remove: bool
     }
   });
   const yamlText = doc.toString().replace(/%>/g, "%\\u003e");
-  const body = isDestinedFrontmatter
-    ? `${yamlText}${yamlText.endsWith("\n") ? "" : "\n"}---\n${markdownBody}\n`
-    : yamlText;
-  const encoded = `<%#\n${body}${commentClose(block)}`;
+  const body =
+    isDestinedBlock && markdownBody !== undefined
+      ? `${yamlText}${yamlText.endsWith("\n") ? "" : "\n"}---\n${markdownBody}\n`
+      : yamlText;
+  const encoded = `<%#\n${body}${close}`;
   if (encoded.indexOf("%>") !== encoded.length - 2) {
     return { remove: false, replacement: block };
   }
@@ -125,19 +133,19 @@ function stripYamlWorkshopEntryBlock(block: string, raw: string): { remove: bool
   return { remove: false, replacement: encoded };
 }
 
-function processBlock(block: string, raw: string): { remove: boolean; replacement: string } {
+function processBlock(block: string, inner: string): { remove: boolean; replacement: string } {
+  const { raw, close } = splitCommentInner(inner);
   let currentBlock = block;
   let currentRaw = raw;
   if (raw.includes("poem-workshop-meta:")) {
-    const legacyResult = stripLegacyBlock(block, raw);
+    const legacyResult = stripLegacyBlock(block, raw, close);
     if (legacyResult.remove) return legacyResult;
     if (legacyResult.replacement !== block) {
       currentBlock = legacyResult.replacement;
-      const closeLen = commentClose(currentBlock).length;
-      currentRaw = currentBlock.slice(3, -closeLen);
+      currentRaw = currentBlock.slice(3, -close.length);
     }
   }
-  return stripYamlWorkshopEntryBlock(currentBlock, currentRaw);
+  return stripYamlWorkshopEntryBlock(currentBlock, currentRaw, close);
 }
 
 /**
@@ -156,10 +164,10 @@ export function stripWorkshopEntryMetadata(content: string): string {
   for (const match of content.matchAll(EJS_COMMENT_BLOCK)) {
     const matchIndex = match.index!;
     const block = match[0];
-    const raw = match[1]!;
+    const inner = match[1]!;
     if (matchIndex < lastIndex) continue;
 
-    const result = processBlock(block, raw);
+    const result = processBlock(block, inner);
     if (!result.remove) {
       out += content.slice(lastIndex, matchIndex) + result.replacement;
       lastIndex = matchIndex + block.length;

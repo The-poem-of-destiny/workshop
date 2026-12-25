@@ -526,6 +526,26 @@ describe("stripWorkshopEntryMetadata and worldbook upload normalization", () => 
     const standaloneDashClose =
       "正文\n<%#\nworkshop_entry:\n  version: 1\n  project_id: p\n  entry_key: k\n  version_id: v\n-%>";
     expect(stripWorkshopEntryMetadata(standaloneDashClose)).toBe("正文");
+
+    // Trailing `---%>` must not be misread as `-%>` or corrupt Markdown `<hr>`
+    const hrBeforeClose = "<%#\ndestined_meta:\n  version: 1\nworkshop_entry:\n  version: 1\n---\n正文\n---%>";
+    const cleanedHr = stripWorkshopEntryMetadata(hrBeforeClose);
+    expect(cleanedHr).not.toContain("workshop_entry");
+    expect(cleanedHr).toContain("\n---\n正文\n---\n%>");
+    expect(cleanedHr.endsWith("-%>")).toBe(false);
+
+    // Empty-body frontmatter (`--- ... ---` / `---%>`) still strips co-located workshop_entry
+    const emptyBodyFrontmatter =
+      '<%#\n---\ndestined_meta:\n  version: 1\n  description: "仅 YAML 描述"\nworkshop_entry:\n  version: 1\n---\n%>';
+    const cleanedEmptyBody = stripWorkshopEntryMetadata(emptyBodyFrontmatter);
+    expect(cleanedEmptyBody).not.toContain("workshop_entry");
+    expect(cleanedEmptyBody).toContain('description: "仅 YAML 描述"');
+
+    const emptyBodyDirectClose = "<%#\ndestined_meta:\n  version: 1\nworkshop_entry:\n  version: 1\n---%>";
+    const cleanedDirectClose = stripWorkshopEntryMetadata(emptyBodyDirectClose);
+    expect(cleanedDirectClose).not.toContain("workshop_entry");
+    expect(cleanedDirectClose).toContain("destined_meta:");
+    expect(cleanedDirectClose.endsWith("-%>")).toBe(false);
   });
 
   it("strips workshop_entry from worldbook entries via stripWorldbookEntryMetadata", () => {
