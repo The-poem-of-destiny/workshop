@@ -26,7 +26,11 @@ import {
 } from "./e2e/browser-authoring.mjs";
 import { runDeviceLoginCheck } from "./e2e/browser-device-login.mjs";
 import { runDraftShortcutCheck } from "./e2e/browser-draft-shortcut.mjs";
-import { runInstalledDialogScrollCheck, runInstalledSessionCheck } from "./e2e/browser-installed-session.mjs";
+import {
+  runInstalledCopyCheck,
+  runInstalledDialogScrollCheck,
+  runInstalledSessionCheck,
+} from "./e2e/browser-installed-session.mjs";
 import { runBrowserPublicChecks } from "./e2e/browser-public.mjs";
 import { runStartPackCheck } from "./e2e/browser-start-pack.mjs";
 import { runTavernClientCheck } from "./e2e/browser-tavern-client.mjs";
@@ -127,6 +131,7 @@ export const BROWSER_SUITES = [
     run: async (ctx, state) => {
       await runInstalledSessionCheck(ctx, state.project.project.id);
       await runInstalledDialogScrollCheck(ctx, state.project.project.id);
+      await runInstalledCopyCheck(ctx, state.mixedProject);
     },
   },
 ];

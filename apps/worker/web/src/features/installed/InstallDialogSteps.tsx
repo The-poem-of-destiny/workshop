@@ -1,11 +1,11 @@
-import type { InstallDiff, InstallIntent, InstallPreview } from "@workshop/contracts";
+import type { InstallDiff, InstallInstance, InstallIntent, InstallPreview } from "@workshop/contracts";
 import { clsx } from "clsx";
 import { Alert } from "../../components/ui/alert";
 import { Badge } from "../../components/ui/badge";
 import { Input } from "../../components/ui/input";
-import { formatLocationLabel, type localChangeRisk } from "./installReview";
+import { changedTargets, installedCopyLabel, type localChangeRisk } from "./installReview";
 import type { HostWorldbooks } from "./scanScope";
-import { normalizeVersionLabel } from "./version-match";
+import { isInstalledVersionUnknown, normalizeVersionLabel } from "./version-match";
 
 export type InstallDialogWorldbooks = HostWorldbooks;
 
@@ -57,6 +57,7 @@ export function formatInstalledVersionStatus(
   project: InstallIntent["project"],
 ): string {
   if (!installedVersion) return "请以预览为准";
+  if (isInstalledVersionUnknown({ version: installedVersion })) return "本地版本未知";
   if (project && installedVersion === project.version) return formatTargetVersionLabel(project);
   const installedLabel = normalizeVersionLabel(installedVersion);
   const currentLabel = normalizeVersionLabel(project?.versionLabel);
@@ -168,7 +169,9 @@ export function InstallTargetStep({
   activeCharacter,
   isTargetAlreadyBound,
   intent,
+  instance,
 }: {
+  instance?: InstallInstance;
   busy: boolean;
   installBlock: string | null;
   create: boolean;
@@ -184,6 +187,14 @@ export function InstallTargetStep({
   return (
     <fieldset className={INSTALL_TARGETS_CLASS} disabled={busy || Boolean(installBlock)}>
       <legend className={INSTALL_LEGEND_CLASS}>目标世界书</legend>
+      {instance ? (
+        <p className={INSTALLED_META_CLASS}>
+          已装内容：{installedCopyLabel(instance)} · {formatInstalledVersionStatus(instance.version, intent.project)}
+        </p>
+      ) : null}
+      {intent.action === "update" ? (
+        <p className="m-0 text-sm text-ink">应用整个新版还需要新增世界书条目，请选择要写入的书，或取消。</p>
+      ) : null}
       <label className={INSTALL_OPTION_CLASS}>
         <input type="checkbox" checked={create} onChange={(event) => onCreateChange(event.target.checked)} />
         新建世界书（名称不能与现有世界书重复）
@@ -236,7 +247,9 @@ export function InstallTargetStep({
       <p className="m-0 text-sm leading-[1.55] text-muted">
         {intent.action === "migrate"
           ? "迁移将从原世界书移除本项目条目并写入新世界书；角色卡正则与开局设定保留在当前角色卡，不会跨角色卡迁移。"
-          : "世界书条目将写入所选世界书；如果项目包含正则或开局设定，会自动装入当前角色卡。"}
+          : "世界书条目将写入所选世界书。"}
+        {intent.action !== "migrate" && intent.files?.regex ? "正则使用当前角色作用域。" : null}
+        {intent.action !== "migrate" && intent.files?.start ? "开局设定随当前角色生效，无需另选位置。" : null}
       </p>
     </fieldset>
   );
@@ -379,16 +392,14 @@ export function InstallPreviewStep({
         </div>
       ) : null}
       {isUninstall ? (
-        <p className={INSTALLED_META_CLASS}>
-          移除位置：{formatLocationLabel(preview.instance?.location ?? preview.target)}
-        </p>
+        <p className={INSTALLED_META_CLASS}>移除位置：{changedTargets(preview, visibleChanges)}</p>
       ) : intent.action === "migrate" ? (
         <p className={INSTALLED_META_CLASS}>
-          原位置：{formatLocationLabel(preview.instance?.location)} → 新位置：{formatLocationLabel(preview.target)}
+          世界书：{preview.instance?.location.worldbook} → {preview.target.worldbook}
         </p>
       ) : intent.action === "update" ? (
         <p className={INSTALLED_META_CLASS}>
-          更新位置：{formatLocationLabel(preview.target)}
+          更新位置：{changedTargets(preview, visibleChanges)}
           {preview.instance
             ? ` · 当前版本：${formatInstalledVersionStatus(preview.instance.version, intent.project)}`
             : ""}
@@ -396,7 +407,7 @@ export function InstallPreviewStep({
         </p>
       ) : (
         <p className={INSTALLED_META_CLASS}>
-          安装位置：{formatLocationLabel(preview.target)}
+          安装位置：{changedTargets(preview, visibleChanges)}
           {intent.project ? ` · 版本：${formatTargetVersionLabel(intent.project)}` : ""}
         </p>
       )}

@@ -148,6 +148,7 @@ export function useHostConnection({
     );
   }
   const mutations = useHostMutations({
+    instances: context?.installationScan?.instances,
     getInstallBlock,
     getClientAuth,
     bridge,
