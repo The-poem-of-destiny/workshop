@@ -1,5 +1,5 @@
 import type { ProjectPreviewKind } from "@workshop/contracts";
-import { acquisitionResponseSchema, regexKeysSchema } from "@workshop/contracts";
+import { acquisitionResponseSchema, regexKeysSchema, storedRequirementsSchema } from "@workshop/contracts";
 import { deleteAdminRecommendation, updateAdminRecommendation } from "../storage/admin-recommendations.js";
 import {
   parseAuthorTokenEstimate,
@@ -147,7 +147,7 @@ export async function projectAcquisition(
   const project = await env.DB.prepare(`
     SELECT p.id, r.title, r.project_type, r.included_types,
            COALESCE(p.published_updated_at, p.published_at, r.created_at) AS updated_at, r.tags,
-           r.author_token_estimate, r.regex_count, r.regex_keys
+           r.author_token_estimate, r.requirements, r.regex_count, r.regex_keys
     FROM projects p JOIN project_versions r ON r.project_id = p.id
     WHERE p.id = ? AND r.id = ?
   `)
@@ -160,6 +160,7 @@ export async function projectAcquisition(
       updated_at: string;
       tags: string;
       author_token_estimate: string | null;
+      requirements: string | null;
       regex_count: number;
       regex_keys: string | null;
     }>();
@@ -179,6 +180,21 @@ export async function projectAcquisition(
   }
   const recorded = await recordAcquisition(env.DB, session, projectId, release.versionId, acquisitionId);
   if (recorded !== "ok") return { ok: false as const, error: recorded };
+  const parsedRequirements =
+    project.requirements === null
+      ? null
+      : parseStoredJson(
+          project.requirements,
+          storedRequirementsSchema,
+          {
+            table: "project_versions",
+            column: "requirements",
+            rowId: release.versionId,
+            versionId: release.versionId,
+          },
+          { fallback: null },
+        );
+  const conflicts = parsedRequirements?.conflicts.length ? parsedRequirements.conflicts : undefined;
   return {
     ok: true as const,
     data: acquisitionResponseSchema.parse({
@@ -204,6 +220,7 @@ export async function projectAcquisition(
             versionId: release.versionId,
           }),
         ),
+        ...(conflicts ? { conflicts } : {}),
       },
       release: {
         versionId: release.versionId,

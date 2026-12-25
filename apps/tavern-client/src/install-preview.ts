@@ -4,6 +4,7 @@ import { normalizeStartContentPack, type StartContentPack } from "@workshop/doma
 import { formatWorldbookEntryName } from "@workshop/domain/worldbook-format";
 import { planOpening, planRuleRemoval } from "./card-ownership.js";
 import { checkCharacterFilename } from "./character-target.js";
+import { prepareConflictPlan } from "./conflict-disable.js";
 import { projectRegex, projectWorldbook } from "./host-projection.js";
 import {
   bookInstanceId,
@@ -603,7 +604,14 @@ export function scopeWorldbooksForIntent(
 ): string[] {
   const books = new Set<string>(extraWorldbooks.filter((name) => typeof name === "string" && name.length > 0));
   if (intent.targetWorldbook) books.add(intent.targetWorldbook);
-  if (intent.files?.regex) {
+  const hasRegexConflict =
+    (intent.action === "install" || intent.action === "update") &&
+    Boolean(
+      intent.project?.conflicts?.some(
+        (item) => item.target.kind === "original-entry" && item.target.entryKind === "regex",
+      ),
+    );
+  if (intent.files?.regex || hasRegexConflict) {
     const bindings = host.bindings();
     if (bindings.primary) books.add(bindings.primary);
     for (const additional of bindings.additional ?? []) {
@@ -989,6 +997,10 @@ export async function preparePlan(
     regexChanges,
     startChanges,
   );
+  const conflictPlanState = await prepareConflictPlan(host, snapshot, intent, target.worldbook, {
+    found,
+    incomingRegex: regex,
+  });
   const result: InstallPreview = {
     previewId: host.uuid(),
     instanceId,
@@ -999,6 +1011,8 @@ export async function preparePlan(
     playerChanges,
     changes: [...differences("worldbook", old?.book ?? [], book), ...registryChanges, ...regexChanges, ...startChanges],
     ...(warnings.length > 0 ? { warnings } : {}),
+    ...(conflictPlanState ? { conflictPlan: conflictPlanState.plan } : {}),
+    ...(conflictPlanState?.candidates ? { conflictCandidates: conflictPlanState.candidates } : {}),
   };
   return {
     keepStart: opening.keepStart,
@@ -1014,5 +1028,6 @@ export async function preparePlan(
     start,
     intent: copy(intent),
     result,
+    ...(conflictPlanState ? { conflictPlanState } : {}),
   };
 }

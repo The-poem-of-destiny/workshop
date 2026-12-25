@@ -115,13 +115,13 @@ function TargetEditor({
             </Select>
           </label>
           <label htmlFor={`${controlId}-key`} className="flex flex-col gap-1.5 text-xs font-medium text-muted">
-            <span>原卡条目名称 / 关键词</span>
+            <span>原卡条目标题</span>
             <Input
               id={`${controlId}-key`}
               aria-invalid={Boolean(missing)}
               aria-describedby={errorId}
               disabled={disabled}
-              placeholder="例如：世界书里的「角色设定」或正则名称"
+              placeholder="填写与世界书或正则完全一致的条目标题，例如：角色设定"
               value={value.key || value.name || ""}
               maxLength={1000}
               onChange={(event) => onChange({ ...value, key: event.target.value, name: undefined })}
@@ -171,7 +171,9 @@ export function RequirementsEditor({
   return (
     <fieldset className="m-0 grid gap-3 border-0 p-0" disabled={disabled}>
       <legend className="sr-only">前置依赖与冲突说明</legend>
-      <FieldHint>仅在作品详情页展示安装提示，不会阻止玩家安装。</FieldHint>
+      <FieldHint>
+        声明原卡世界书或正则的冲突/覆盖条目时，填写与原卡完全一致的条目标题，玩家安装时将自动提示并帮忙关闭；其余说明展示在作品详情页，不阻止安装。
+      </FieldHint>
       <label htmlFor={notesId} className="flex flex-col gap-1.5 text-xs font-medium text-muted">
         <span>安装注意事项（选填）</span>
         <Textarea

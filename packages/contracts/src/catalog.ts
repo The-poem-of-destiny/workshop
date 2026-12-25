@@ -60,10 +60,15 @@ const storedRecommendedTargetSchema = z.object({
   note: z.string().optional(),
 });
 
+export const storedRequirementConflictSchema = z.object({
+  target: storedRequirementTargetSchema,
+  mode: z.enum(["conflict", "override"]),
+});
+
 export const storedRequirementsSchema = z.object({
   schemaVersion: z.literal(1),
   dependencies: z.array(storedRequirementTargetSchema),
-  conflicts: z.array(z.object({ target: storedRequirementTargetSchema, mode: z.enum(["conflict", "override"]) })),
+  conflicts: z.array(storedRequirementConflictSchema),
   // Optional for existing records; recommendations never block installation.
   recommended: z.array(storedRecommendedTargetSchema).optional(),
   notes: z.string(),
@@ -697,6 +702,7 @@ export const acquisitionProjectSchema = z.object({
   updatedAt: z.string(),
   tags: storedProjectTagsSchema,
   authorTokenEstimate: storedAuthorTokenEstimateSchema.nullable().optional(),
+  conflicts: z.array(storedRequirementConflictSchema).optional(),
 });
 
 export const acquisitionResponseSchema = z.object({
