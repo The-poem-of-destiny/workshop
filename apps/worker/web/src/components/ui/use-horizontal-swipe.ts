@@ -1,17 +1,20 @@
 import { type PointerEvent, useEffect, useRef, useState } from "react";
-import { dampSwipeOffset, resolveSwipeAxis, resolveSwipeOutcome, SWIPE_MAX_OFFSET_PX } from "./swipeGesture";
+import {
+  dampSwipeOffset,
+  readReleaseVelocity,
+  resolveSwipeAxis,
+  resolveSwipeOutcome,
+  SWIPE_MAX_OFFSET_PX,
+  updateDragVelocity,
+  type VelocitySample,
+} from "./swipeGesture";
 
-type Session = {
+type Session = VelocitySample & {
   id: number;
   startX: number;
   startY: number;
-  lastX: number;
-  lastTime: number;
-  velocity: number;
   axis: "none" | "horizontal" | "vertical";
 };
-
-const VELOCITY_STALE_MS = 90;
 
 function hasHorizontallyScrollableAncestor(target: Element, stopAt: Element): boolean {
   let node: Element | null = target;
@@ -34,8 +37,8 @@ export function useHorizontalSwipe({
   respectHorizontalScroll = false,
 }: {
   enabled: boolean;
-  onPrev: () => void;
-  onNext: () => void;
+  onPrev?: () => void;
+  onNext?: () => void;
   maxOffset?: number;
   respectHorizontalScroll?: boolean;
 }) {
@@ -65,11 +68,9 @@ export function useHorizontalSwipe({
     suppressUntil.current = Date.now() + 120;
     if (cancel) return;
     const dx = event.clientX - active.startX;
-    const stale = event.timeStamp - active.lastTime > VELOCITY_STALE_MS;
-    const velocity = stale ? 0 : active.velocity;
-    const outcome = resolveSwipeOutcome(dx, velocity);
-    if (outcome === 1) onNext();
-    else if (outcome === -1) onPrev();
+    const outcome = resolveSwipeOutcome(dx, readReleaseVelocity(active, event.timeStamp));
+    if (outcome === 1) onNext?.();
+    else if (outcome === -1) onPrev?.();
   };
 
   return {
@@ -83,6 +84,7 @@ export function useHorizontalSwipe({
     handlers: {
       onPointerDown(event: PointerEvent<HTMLElement>) {
         if (!enabled || !event.isPrimary || (event.pointerType === "mouse" && event.button !== 0)) return;
+        if (!onPrev && !onNext) return;
         suppressUntil.current = 0;
         if (event.target instanceof Element) {
           if (event.target.closest("[data-swipe-ignore]")) return;
@@ -92,7 +94,7 @@ export function useHorizontalSwipe({
           id: event.pointerId,
           startX: event.clientX,
           startY: event.clientY,
-          lastX: event.clientX,
+          lastPos: event.clientX,
           lastTime: event.timeStamp,
           velocity: 0,
           axis: "none",
@@ -107,16 +109,14 @@ export function useHorizontalSwipe({
         }
         const dx = event.clientX - active.startX;
         const dy = event.clientY - active.startY;
-        const dt = event.timeStamp - active.lastTime;
-        if (dt > 0) {
-          const instant = (event.clientX - active.lastX) / dt;
-          active.velocity = active.velocity * 0.35 + instant * 0.65;
-          active.lastX = event.clientX;
-          active.lastTime = event.timeStamp;
-        }
+        updateDragVelocity(active, event.clientX, event.timeStamp);
         if (active.axis === "none") {
           const resolved = resolveSwipeAxis(dx, dy);
           if (resolved === "none") return;
+          if (resolved === "horizontal" && ((dx > 0 && !onPrev) || (dx < 0 && !onNext))) {
+            active.axis = "vertical";
+            return;
+          }
           active.axis = resolved;
           if (resolved === "vertical") return;
           setDragging(true);
@@ -127,7 +127,8 @@ export function useHorizontalSwipe({
           }
         }
         if (active.axis === "horizontal") {
-          setDragOffset(dampSwipeOffset(dx, maxOffset));
+          const clampedDx = (dx > 0 && !onPrev) || (dx < 0 && !onNext) ? 0 : dx;
+          setDragOffset(dampSwipeOffset(clampedDx, maxOffset));
         }
       },
       onPointerUp: (event: PointerEvent<HTMLElement>) => finish(event, false),

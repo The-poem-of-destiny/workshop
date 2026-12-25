@@ -168,9 +168,12 @@ export async function runTavernClientCheck(
           assert.equal(await note.inputValue(), "未提交的测试游玩笔记");
           assert.equal(await star.getAttribute("aria-pressed"), "true");
           if (isMobile) {
-            await page.waitForTimeout(220);
-            const restoredBox = await detail.boundingBox();
-            assert.ok(restoredBox && restoredBox.y <= 90, "vetoed pull-down snaps the mobile sheet back into place");
+            const detailHandle = await detail.elementHandle();
+            const detailFrame = await detailHandle?.ownerFrame();
+            assert.ok(detailHandle && detailFrame, "mobile detail remains mounted after vetoed exit");
+            await detailFrame.waitForFunction((el) => el.getBoundingClientRect().y <= 24, detailHandle, {
+              timeout: 2_000,
+            });
           }
 
           await closeHost.click();

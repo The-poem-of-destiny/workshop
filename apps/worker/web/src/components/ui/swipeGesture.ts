@@ -6,9 +6,29 @@ export const SWIPE_FLICK_VELOCITY_PX_MS = 0.35;
 export const SWIPE_CANCEL_VELOCITY_PX_MS = 0.25;
 export const SWIPE_MAX_OFFSET_PX = 120;
 const SWIPE_LINEAR_OFFSET_PX = 76;
+export const VELOCITY_STALE_MS = 90;
 
 export type SwipeAxis = "none" | "horizontal" | "vertical";
 export type SwipeDirection = -1 | 0 | 1;
+
+export type VelocitySample = {
+  lastPos: number;
+  lastTime: number;
+  velocity: number;
+};
+
+export function updateDragVelocity(sample: VelocitySample, pos: number, timeStamp: number): void {
+  const dt = timeStamp - sample.lastTime;
+  if (dt <= 0) return;
+  const instant = (pos - sample.lastPos) / dt;
+  sample.velocity = sample.velocity * 0.35 + instant * 0.65;
+  sample.lastPos = pos;
+  sample.lastTime = timeStamp;
+}
+
+export function readReleaseVelocity(sample: VelocitySample, timeStamp: number): number {
+  return timeStamp - sample.lastTime > VELOCITY_STALE_MS ? 0 : sample.velocity;
+}
 
 export function resolveSwipeAxis(dx: number, dy: number): SwipeAxis {
   const absX = Math.abs(dx);

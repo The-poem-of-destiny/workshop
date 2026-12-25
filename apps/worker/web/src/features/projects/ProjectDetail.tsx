@@ -27,11 +27,11 @@ import type {
 import { projectTypeBadgeClass } from "../../components/ui/badge";
 import {
   Dialog,
+  DialogBody,
   DialogContent,
   DialogDescription,
   DialogHeader,
   DialogTitle,
-  useSheetScrollBodyRef,
 } from "../../components/ui/dialog";
 import { LoadErrorPanel } from "../../components/ui/error-state";
 import { Markdown } from "../../lib/markdown";
@@ -378,15 +378,6 @@ export function DetailInstallCard({
   );
 }
 
-function DetailScrollBody({ className, children }: { className: string; children: ReactNode }) {
-  const registerScrollBody = useSheetScrollBodyRef();
-  return (
-    <div ref={registerScrollBody} className={className}>
-      {children}
-    </div>
-  );
-}
-
 export function ProjectDetail({
   published,
   onClose,
@@ -440,7 +431,7 @@ export function ProjectDetail({
 
   return (
     <DetailDialog opener={opener} onClose={onClose}>
-      <DialogHeader className="flex-none border-b border-border bg-surface/95 py-3 pl-6 pr-13 max-sheet:px-4 max-sheet:pb-2.5 max-sheet:pt-1.5 max-sm:px-3.5">
+      <DialogHeader className="flex-none border-b border-border bg-surface/95 py-3 pl-6 pr-13 max-sheet:px-3.5 max-sheet:pb-2.5 max-sheet:pt-1.5">
         <div className="flex min-w-0 items-center gap-2.5">
           <DialogTitle className="m-0 min-w-0 pr-0 font-serif text-md font-semibold leading-tight tracking-[0.02em] text-ink [overflow-wrap:anywhere]">
             {project?.title ?? "作品详情"}
@@ -462,7 +453,7 @@ export function ProjectDetail({
         <DialogDescription className="sr-only">项目详情</DialogDescription>
       </DialogHeader>
       {detail && project ? (
-        <DetailScrollBody className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto overscroll-y-contain px-6 pb-7 pt-5 max-[900px]:p-3 max-sm:overflow-x-hidden max-sm:px-3.5 max-sm:pb-6 max-sm:pt-3">
+        <DialogBody className="flex flex-col gap-3.5 px-6 pb-7 pt-5 max-[900px]:p-3 max-sm:overflow-x-hidden max-sm:px-3.5 max-sm:pb-6 max-sm:pt-3">
           <div className="m-0 flex flex-col gap-1.5">
             <ArchivedProjectBanner archivedAt={project.archivedAt} />
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
@@ -682,9 +673,9 @@ export function ProjectDetail({
               />
             </section>
           </div>
-        </DetailScrollBody>
+        </DialogBody>
       ) : (
-        <DetailScrollBody className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto overscroll-y-contain px-6 pb-7 pt-5 max-[900px]:p-3">
+        <DialogBody className="flex flex-col gap-3.5 px-6 pb-7 pt-5 max-[900px]:p-3">
           {error ? (
             <LoadErrorPanel title="无法加载作品详情" error={error} onRetry={retry} />
           ) : (
@@ -692,7 +683,7 @@ export function ProjectDetail({
               正在加载详情…
             </p>
           )}
-        </DetailScrollBody>
+        </DialogBody>
       )}
     </DetailDialog>
   );

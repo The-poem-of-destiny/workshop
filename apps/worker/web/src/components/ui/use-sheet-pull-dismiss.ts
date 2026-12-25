@@ -7,22 +7,20 @@ import {
   type SheetPullAxis,
   shouldDismissSheet,
 } from "./sheetPullGesture";
+import { readReleaseVelocity, updateDragVelocity, type VelocitySample } from "./swipeGesture";
 
-type DragSession = {
+type DragSession = VelocitySample & {
   id: number;
   startX: number;
   startY: number;
-  lastY: number;
-  lastTime: number;
-  velocity: number;
   axis: SheetPullAxis;
   target?: Element | null;
 };
 
-const VELOCITY_STALE_MS = 90;
 const VETO_SNAPBACK_DELAY_MS = 140;
 const INTERACTIVE_HEADER_SELECTOR =
   "button:not([data-sheet-drag-handle]), a, input, textarea, select, [data-sheet-drag-ignore]";
+const SCROLL_BODY_IGNORE_SELECTOR = 'input, textarea, select, [contenteditable="true"], [data-sheet-drag-ignore]';
 
 function hasScrolledAncestor(target: Element, stopAt: Element): boolean {
   let node: Element | null = target;
@@ -37,9 +35,9 @@ function readViewportHeight(): number {
   return typeof window !== "undefined" ? window.innerHeight : 844;
 }
 
-export function useMobileSheetMedia(active: boolean): boolean {
+export function useMediaQuery(query: string, active = true): boolean {
   const [matches, setMatches] = useState(() =>
-    active && typeof window !== "undefined" ? window.matchMedia("(max-width: 768px)").matches : false,
+    active && typeof window !== "undefined" ? window.matchMedia(query).matches : false,
   );
 
   useEffect(() => {
@@ -47,12 +45,12 @@ export function useMobileSheetMedia(active: boolean): boolean {
       setMatches(false);
       return;
     }
-    const query = window.matchMedia("(max-width: 768px)");
-    setMatches(query.matches);
+    const media = window.matchMedia(query);
+    setMatches(media.matches);
     const onChange = (event: MediaQueryListEvent) => setMatches(event.matches);
-    query.addEventListener("change", onChange);
-    return () => query.removeEventListener("change", onChange);
-  }, [active]);
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
+  }, [active, query]);
 
   return matches;
 }
@@ -90,10 +88,13 @@ export function useSheetPullDismiss({ enabled, onDismiss }: { enabled: boolean; 
     return clearSnapbackTimer;
   }, [clearSnapbackTimer, enabled, reset]);
 
-  const completeDrag = useCallback(
-    (dy: number, velocity: number, cancel: boolean) => {
+  const finishDrag = useCallback(
+    (session: DragSession, clientY: number, timeStamp: number, cancel: boolean) => {
+      if (session.axis !== "pull") return;
+      suppressClickUntil.current = Date.now() + 120;
       const threshold = computeSheetDismissThreshold(readViewportHeight());
-      const finalOffset = computeSheetPullOffset(dy);
+      const finalOffset = computeSheetPullOffset(clientY - session.startY);
+      const velocity = readReleaseVelocity(session, timeStamp);
       setDragging(false);
       if (!cancel && shouldDismissSheet(finalOffset, velocity, threshold)) {
         // Hold the dragged position briefly while onDismiss runs so a clean unmount
@@ -111,20 +112,24 @@ export function useSheetPullDismiss({ enabled, onDismiss }: { enabled: boolean; 
     [clearSnapbackTimer],
   );
 
-  // Scrollable body touch coordination: allows normal scrolling and horizontal swipes,
-  // and intercepts only when pulling downward from scrollTop === 0.
+  // Scrollable body touch coordination: yields to native scrolling, form controls,
+  // and horizontal swipes; intercepts only downward pulls starting at scrollTop === 0.
   useEffect(() => {
     if (!enabled || !scrollBody) return;
 
     const onTouchStart = (event: TouchEvent) => {
       if (event.touches.length !== 1) {
+        if (touchSession.current?.axis === "pull") {
+          setDragging(false);
+          setOffsetY(0);
+        }
         touchSession.current = null;
         return;
       }
       if (scrollBody.scrollTop > 1) return;
       const target = event.target instanceof Element ? event.target : null;
       if (target) {
-        if (target.closest("[data-sheet-drag-ignore]")) return;
+        if (target.closest(SCROLL_BODY_IGNORE_SELECTOR)) return;
         if (hasScrolledAncestor(target, scrollBody)) return;
       }
       const touch = event.touches[0]!;
@@ -134,7 +139,7 @@ export function useSheetPullDismiss({ enabled, onDismiss }: { enabled: boolean; 
         id: touch.identifier,
         startX: touch.clientX,
         startY: touch.clientY,
-        lastY: touch.clientY,
+        lastPos: touch.clientY,
         lastTime: event.timeStamp,
         velocity: 0,
         axis: "none",
@@ -149,13 +154,7 @@ export function useSheetPullDismiss({ enabled, onDismiss }: { enabled: boolean; 
       if (!touch) return;
       const dx = touch.clientX - active.startX;
       const dy = touch.clientY - active.startY;
-      const dt = event.timeStamp - active.lastTime;
-      if (dt > 0) {
-        const instant = (touch.clientY - active.lastY) / dt;
-        active.velocity = active.velocity * 0.35 + instant * 0.65;
-        active.lastY = touch.clientY;
-        active.lastTime = event.timeStamp;
-      }
+      updateDragVelocity(active, touch.clientY, event.timeStamp);
       if (active.axis === "none") {
         if (scrollBody.scrollTop > 1 || (active.target && hasScrolledAncestor(active.target, scrollBody))) {
           active.axis = "native";
@@ -179,11 +178,7 @@ export function useSheetPullDismiss({ enabled, onDismiss }: { enabled: boolean; 
       const touch = Array.from(event.changedTouches).find((item) => item.identifier === active.id);
       if (!touch) return;
       touchSession.current = null;
-      if (active.axis !== "pull") return;
-      suppressClickUntil.current = Date.now() + 120;
-      const dy = touch.clientY - active.startY;
-      const stale = event.timeStamp - active.lastTime > VELOCITY_STALE_MS;
-      completeDrag(dy, stale ? 0 : active.velocity, cancel);
+      finishDrag(active, touch.clientY, event.timeStamp, cancel);
     };
 
     const onTouchEnd = (event: TouchEvent) => endTouch(event, false);
@@ -199,7 +194,7 @@ export function useSheetPullDismiss({ enabled, onDismiss }: { enabled: boolean; 
       scrollBody.removeEventListener("touchend", onTouchEnd);
       scrollBody.removeEventListener("touchcancel", onTouchCancel);
     };
-  }, [clearSnapbackTimer, completeDrag, enabled, scrollBody]);
+  }, [clearSnapbackTimer, enabled, finishDrag, scrollBody]);
 
   // Handle / header pointer coordination: works regardless of body scrollTop and supports touch + mouse.
   const finishPointer = useCallback(
@@ -210,13 +205,9 @@ export function useSheetPullDismiss({ enabled, onDismiss }: { enabled: boolean; 
       if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
         event.currentTarget.releasePointerCapture(event.pointerId);
       }
-      if (active.axis !== "pull") return;
-      suppressClickUntil.current = Date.now() + 120;
-      const dy = event.clientY - active.startY;
-      const stale = event.timeStamp - active.lastTime > VELOCITY_STALE_MS;
-      completeDrag(dy, stale ? 0 : active.velocity, cancel);
+      finishDrag(active, event.clientY, event.timeStamp, cancel);
     },
-    [completeDrag],
+    [finishDrag],
   );
 
   const dragHandleHandlers = useMemo(
@@ -230,7 +221,7 @@ export function useSheetPullDismiss({ enabled, onDismiss }: { enabled: boolean; 
           id: event.pointerId,
           startX: event.clientX,
           startY: event.clientY,
-          lastY: event.clientY,
+          lastPos: event.clientY,
           lastTime: event.timeStamp,
           velocity: 0,
           axis: "none",
@@ -245,13 +236,7 @@ export function useSheetPullDismiss({ enabled, onDismiss }: { enabled: boolean; 
         }
         const dx = event.clientX - active.startX;
         const dy = event.clientY - active.startY;
-        const dt = event.timeStamp - active.lastTime;
-        if (dt > 0) {
-          const instant = (event.clientY - active.lastY) / dt;
-          active.velocity = active.velocity * 0.35 + instant * 0.65;
-          active.lastY = event.clientY;
-          active.lastTime = event.timeStamp;
-        }
+        updateDragVelocity(active, event.clientY, event.timeStamp);
         if (active.axis === "none") {
           const resolved = resolveSheetPullAxis(dx, dy);
           if (resolved === "none") return;

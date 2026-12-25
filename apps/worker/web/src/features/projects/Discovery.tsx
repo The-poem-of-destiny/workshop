@@ -82,7 +82,10 @@ function useCompactDiscovery(shellRef: RefObject<HTMLElement | null>): boolean {
         return prev === next ? prev : next;
       });
     };
-    update(node.getBoundingClientRect().width);
+    const style = getComputedStyle(node);
+    const contentWidth =
+      node.clientWidth - (Number.parseFloat(style.paddingLeft) || 0) - (Number.parseFloat(style.paddingRight) || 0);
+    update(contentWidth);
     if (typeof ResizeObserver === "undefined") return;
     const observer = new ResizeObserver((entries) => {
       const entry = entries[0];
@@ -496,8 +499,9 @@ function DiscoveryBrowser({
   const [enterMotion, setEnterMotion] = useState<{ direction: -1 | 1; active: boolean } | null>(null);
   const shellRef = useRef<HTMLElement | null>(null);
   const directoryRef = useRef<HTMLDivElement | null>(null);
+  const coverButtonRef = useRef<HTMLButtonElement | null>(null);
   const buttons = useRef(new Map<string, HTMLButtonElement>());
-  const enterRafRef = useRef<number | null>(null);
+  const enterRafRef = useRef<[number, number] | null>(null);
   const panelId = useId();
   const isCompact = useCompactDiscovery(shellRef);
 
@@ -511,9 +515,19 @@ function DiscoveryBrowser({
   const showPool = project.pool !== "recommended" || hasEditorialPlacement(project, now);
   const visibleTags = project.tags.filter((tag) => tag !== project.projectType).slice(0, 6);
 
+  function cancelEnterRaf(): void {
+    if (!enterRafRef.current) return;
+    cancelAnimationFrame(enterRafRef.current[0]);
+    if (enterRafRef.current[1]) cancelAnimationFrame(enterRafRef.current[1]);
+    enterRafRef.current = null;
+  }
+
   useEffect(() => {
     return () => {
-      if (enterRafRef.current !== null) cancelAnimationFrame(enterRafRef.current);
+      if (!enterRafRef.current) return;
+      cancelAnimationFrame(enterRafRef.current[0]);
+      if (enterRafRef.current[1]) cancelAnimationFrame(enterRafRef.current[1]);
+      enterRafRef.current = null;
     };
   }, []);
 
@@ -523,12 +537,16 @@ function DiscoveryBrowser({
     setSelectedId(item.id);
 
     if (direction !== 0 && !prefersReducedMotion()) {
-      if (enterRafRef.current !== null) cancelAnimationFrame(enterRafRef.current);
+      cancelEnterRaf();
       setEnterMotion({ direction, active: true });
-      enterRafRef.current = requestAnimationFrame(() => {
-        enterRafRef.current = null;
-        setEnterMotion(null);
+      const pair: [number, number] = [0, 0];
+      pair[0] = requestAnimationFrame(() => {
+        pair[1] = requestAnimationFrame(() => {
+          enterRafRef.current = null;
+          setEnterMotion(null);
+        });
       });
+      enterRafRef.current = pair;
     } else {
       setEnterMotion(null);
     }
@@ -584,7 +602,21 @@ function DiscoveryBrowser({
       : undefined;
 
   return (
-    <section ref={shellRef} className={DISCOVERY_SHELL_CLASS} aria-labelledby={`${panelId}-heading`}>
+    <section
+      ref={shellRef}
+      className={DISCOVERY_SHELL_CLASS}
+      aria-labelledby={`${panelId}-heading`}
+      onKeyDown={(event) => {
+        if (!isCompact || itemCount <= 1 || event.metaKey || event.ctrlKey || event.altKey) return;
+        if (event.key === "ArrowLeft") {
+          event.preventDefault();
+          select(selectedIndex - 1, false, -1);
+        } else if (event.key === "ArrowRight") {
+          event.preventDefault();
+          select(selectedIndex + 1, false, 1);
+        }
+      }}
+    >
       <DiscoveryBackdrop coverUrl={project.coverUrl} />
       <header className="flex min-w-0 flex-none items-center gap-3 border-b border-white/[0.06] pb-2.5 @max-[560px]/discovery:pb-2">
         <h2
@@ -601,6 +633,24 @@ function DiscoveryBrowser({
           <span className="min-w-0 truncate text-compact text-muted">精选与新鲜推荐 · 试试看~</span>
         )}
         <div className="ml-auto flex flex-none items-center gap-1.5">
+          {isCompact && itemCount > 1 ? (
+            <>
+              <button
+                type="button"
+                className="sr-only focus:not-sr-only focus:inline-flex focus:h-7 focus:items-center focus:rounded focus:border focus:border-border-strong focus:bg-surface-raised focus:px-2 focus:text-xs focus:text-ink"
+                onClick={() => select(selectedIndex - 1, false, -1)}
+              >
+                上一个发现项目
+              </button>
+              <button
+                type="button"
+                className="sr-only focus:not-sr-only focus:inline-flex focus:h-7 focus:items-center focus:rounded focus:border focus:border-border-strong focus:bg-surface-raised focus:px-2 focus:text-xs focus:text-ink"
+                onClick={() => select(selectedIndex + 1, false, 1)}
+              >
+                下一个发现项目
+              </button>
+            </>
+          ) : null}
           <span className="text-compact tabular-nums text-muted" aria-live="polite" aria-atomic="true">
             {selectedIndex + 1} / {itemCount}
           </span>
@@ -628,11 +678,12 @@ function DiscoveryBrowser({
             onCompactClick={(event) => {
               if (swipe.consumeSuppressedClick()) return;
               if (event.target instanceof Element && event.target.closest("button, a, [data-card-open-ignore]")) return;
-              onOpen(project, event.currentTarget);
+              onOpen(project, coverButtonRef.current ?? event.currentTarget);
             }}
           >
             <div className="group/hero relative flex min-h-0 min-w-0 items-center justify-center self-center">
               <button
+                ref={coverButtonRef}
                 type="button"
                 className="discovery-main-image relative block aspect-video w-full cursor-pointer overflow-hidden rounded-lg border border-border-strong bg-surface-muted p-0 shadow-[0_10px_26px_rgba(0,0,0,0.34)] @max-[560px]/discovery:aspect-[4/3] @max-[560px]/discovery:max-w-[480px]"
                 onClick={(event) => {

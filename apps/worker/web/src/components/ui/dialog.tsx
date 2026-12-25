@@ -11,7 +11,7 @@ import {
   useEffect,
   useMemo,
 } from "react";
-import { useMobileSheetMedia, useSheetPullDismiss } from "./use-sheet-pull-dismiss";
+import { useMediaQuery, useSheetPullDismiss } from "./use-sheet-pull-dismiss";
 
 const Dialog = DialogPrimitive.Root;
 const DialogPortal = DialogPrimitive.Portal;
@@ -72,13 +72,14 @@ const surfaceHeights = {
   collection: "max-h-[90dvh]",
 } as const;
 
-type DialogSurfaceOptions = {
+type MobileSheetOption =
+  { mobileSheet?: boolean; onSheetDismiss?: never } | { mobileSheet: "dismissible"; onSheetDismiss: () => void };
+
+type DialogSurfaceOptions = MobileSheetOption & {
   layout?: keyof typeof surfaceLayouts;
   heightLimit?: keyof typeof surfaceHeights;
   maxWidth?: DialogMaxWidth;
   compactGutter?: boolean;
-  mobileSheet?: boolean | "dismissible";
-  onSheetDismiss?: () => void;
   overlayClassName?: string;
 };
 
@@ -128,7 +129,7 @@ const DialogContent = forwardRef<
 ) {
   useDismissableLayerSync();
   const dismissible = mobileSheet === "dismissible";
-  const mobilePullActive = useMobileSheetMedia(dismissible);
+  const mobilePullActive = useMediaQuery("(max-width: 768px)", dismissible);
   const pull = useSheetPullDismiss({
     enabled: mobilePullActive,
     onDismiss: onSheetDismiss,

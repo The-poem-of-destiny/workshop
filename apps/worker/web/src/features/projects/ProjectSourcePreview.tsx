@@ -13,6 +13,7 @@ import {
   DialogTitle,
   useSheetScrollBodyRef,
 } from "../../components/ui/dialog";
+import { useMediaQuery } from "../../components/ui/use-sheet-pull-dismiss";
 import {
   DETAIL_SECTION_BADGE_CLASS,
   DETAIL_SECTION_CLASS,
@@ -90,6 +91,7 @@ function MemberPreview({ project, projectType, projectTitle, versionLabel, autho
   const [previewEntryKey, setPreviewEntryKey] = useState<string | null>(null);
   const [mobileReading, setMobileReading] = useState(false);
   const [behaviorOpen, setBehaviorOpen] = useState(false);
+  const isCompactPreview = useMediaQuery("(max-width: 900px)", modalOpen);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: each tab or dialog transition starts a fresh reading position.
   useEffect(() => {
@@ -367,7 +369,7 @@ function MemberPreview({ project, projectType, projectTitle, versionLabel, autho
                   behaviorOpen={behaviorOpen}
                   onToggleBehavior={() => setBehaviorOpen((prev) => !prev)}
                   mobileHidden={!mobileReading}
-                  mobileReading={mobileReading}
+                  mobileReading={isCompactPreview && mobileReading}
                   onMobileBack={() => setMobileReading(false)}
                 />
               </div>

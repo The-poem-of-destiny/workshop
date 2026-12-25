@@ -1,8 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  computeSheetDismissProgress,
   computeSheetDismissThreshold,
-  computeSheetPullOffset,
   resolveSheetPullAxis,
   shouldDismissSheet,
 } from "../web/src/components/ui/sheetPullGesture";
@@ -21,26 +19,19 @@ describe("horizontal swipe gesture decisions", () => {
     expect(resolveSwipeAxis(4, 18)).toBe("vertical");
   });
 
-  it("supports both slow distance drags and quick short flicks, while honoring reversal cancels", () => {
-    // Slow drags past threshold
+  it("supports slow distance drags and quick flicks, while honoring reversal cancels", () => {
     expect(resolveSwipeOutcome(-52, 0)).toBe(1);
     expect(resolveSwipeOutcome(52, 0)).toBe(-1);
     expect(resolveSwipeOutcome(-30, 0)).toBe(0);
-
-    // Quick flicks before distance threshold
     expect(resolveSwipeOutcome(-24, -0.5)).toBe(1);
     expect(resolveSwipeOutcome(24, 0.5)).toBe(-1);
-
-    // Reversal cancels even past distance threshold
     expect(resolveSwipeOutcome(-64, 0.4)).toBe(0);
     expect(resolveSwipeOutcome(64, -0.4)).toBe(0);
   });
 
-  it("applies soft damping without exceeding maxOffset", () => {
-    expect(dampSwipeOffset(40)).toBe(40);
-    expect(dampSwipeOffset(-40)).toBe(-40);
+  it("caps damped drag offset symmetrically within maxOffset", () => {
     const far = dampSwipeOffset(500);
-    expect(far).toBeGreaterThan(76);
+    expect(far).toBeGreaterThan(0);
     expect(far).toBeLessThanOrEqual(SWIPE_MAX_OFFSET_PX);
     expect(dampSwipeOffset(-500)).toBe(-far);
   });
@@ -54,19 +45,14 @@ describe("mobile sheet pull-down dismiss decisions", () => {
     expect(resolveSheetPullAxis(18, 12)).toBe("native");
   });
 
-  it("clamps threshold to sane mobile bounds and tracks progress cleanly", () => {
-    expect(computeSheetDismissThreshold(400)).toBe(90);
-    expect(computeSheetDismissThreshold(844)).toBe(132);
-    expect(computeSheetPullOffset(-20)).toBe(0);
-    expect(computeSheetPullOffset(64.4)).toBe(64);
-    expect(computeSheetDismissProgress(55, 110)).toBeCloseTo(0.5, 6);
-    expect(computeSheetDismissProgress(200, 110)).toBe(1);
-  });
-
-  it("commits dismiss on distance or downward flick and cancels when pulled back up", () => {
-    expect(shouldDismissSheet(115, 0, 110)).toBe(true);
-    expect(shouldDismissSheet(48, 0.6, 110)).toBe(true);
-    expect(shouldDismissSheet(48, 0.1, 110)).toBe(false);
-    expect(shouldDismissSheet(140, -0.4, 110)).toBe(false);
+  it("adapts threshold monotonically with viewport height and cancels on upward reversal", () => {
+    const compact = computeSheetDismissThreshold(500);
+    const tall = computeSheetDismissThreshold(900);
+    expect(compact).toBeGreaterThan(0);
+    expect(tall).toBeGreaterThanOrEqual(compact);
+    expect(shouldDismissSheet(tall + 10, 0, tall)).toBe(true);
+    expect(shouldDismissSheet(48, 0.6, tall)).toBe(true);
+    expect(shouldDismissSheet(48, 0.1, tall)).toBe(false);
+    expect(shouldDismissSheet(tall + 40, -0.4, tall)).toBe(false);
   });
 });

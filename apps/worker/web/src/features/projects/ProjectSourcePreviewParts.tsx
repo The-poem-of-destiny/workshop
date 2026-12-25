@@ -176,7 +176,6 @@ export function PreviewReadingPane({
   const swipeBack = useHorizontalSwipe({
     enabled: Boolean(mobileReading && onMobileBack),
     onPrev: () => onMobileBack?.(),
-    onNext: () => {},
     maxOffset: 160,
     respectHorizontalScroll: true,
   });

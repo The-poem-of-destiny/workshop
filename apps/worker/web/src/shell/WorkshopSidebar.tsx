@@ -140,7 +140,6 @@ export function WorkshopSidebar({
 
   const drawerSwipe = useHorizontalSwipe({
     enabled: isMobile && sidebarOpen,
-    onPrev: () => {},
     onNext: closeMobileDrawer,
     maxOffset: 260,
   });
