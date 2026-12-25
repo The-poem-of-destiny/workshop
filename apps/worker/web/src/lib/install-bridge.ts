@@ -1,10 +1,14 @@
 import type {
   InstallAmbiguousRepairKind,
+  InstallAnomalyKind,
   InstallDiff,
   InstallInstance,
   InstallIntent,
   InstallLocation,
   InstallPreview,
+  InstallPreviewAnomaly,
+  InstallPreviewNotice,
+  InstallPreviewNoticeKind,
   InstallScan,
   InstallTokenSummary,
   InstallWriteOutcome,
@@ -266,9 +270,59 @@ export function isInstallScan(value: unknown): value is InstallScan {
         typeof a.location === "string" &&
         typeof a.reason === "string" &&
         typeof a.guidance === "string" &&
+        (a.projectId === undefined || typeof a.projectId === "string") &&
         (a.targetName === undefined || typeof a.targetName === "string") &&
         (a.repair === undefined || isAmbiguousRepair(a.repair)),
     )
+  );
+}
+
+const VALID_ANOMALY_KIND_MAP: Record<InstallAnomalyKind, true> = {
+  existing_copy: true,
+  duplicate_entries: true,
+  legacy_format: true,
+  interrupted_record: true,
+  corrupted_artifact: true,
+  local_modified: true,
+  baseline_unknown: true,
+  shared_card_component: true,
+};
+const VALID_ANOMALY_KINDS = new Set<string>(Object.keys(VALID_ANOMALY_KIND_MAP));
+
+const VALID_ANOMALY_SCOPE_MAP: Record<InstallPreviewAnomaly["scope"], true> = {
+  worldbook: true,
+  regex: true,
+  start: true,
+  record: true,
+};
+const VALID_ANOMALY_SCOPES = new Set<string>(Object.keys(VALID_ANOMALY_SCOPE_MAP));
+
+function isInstallPreviewAnomaly(value: unknown): value is InstallPreviewAnomaly {
+  return (
+    isRecord(value) &&
+    typeof value.kind === "string" &&
+    VALID_ANOMALY_KINDS.has(value.kind) &&
+    typeof value.scope === "string" &&
+    VALID_ANOMALY_SCOPES.has(value.scope) &&
+    typeof value.summary === "string" &&
+    (value.count === undefined || isNonNegativeInt(value.count)) &&
+    (value.location === undefined || typeof value.location === "string")
+  );
+}
+
+const VALID_NOTICE_KIND_MAP: Record<InstallPreviewNoticeKind, true> = {
+  unknown_ownership: true,
+  host_write_risk: true,
+  shared_scope: true,
+};
+const VALID_NOTICE_KINDS = new Set<string>(Object.keys(VALID_NOTICE_KIND_MAP));
+
+function isInstallPreviewNotice(value: unknown): value is InstallPreviewNotice {
+  return (
+    isRecord(value) &&
+    typeof value.kind === "string" &&
+    VALID_NOTICE_KINDS.has(value.kind) &&
+    typeof value.message === "string"
   );
 }
 
@@ -344,6 +398,10 @@ function isValidBridgeResult(type: string, result: unknown): boolean {
         result.playerChanges.every(isInstallDiff) &&
         Array.isArray(result.changes) &&
         result.changes.every(isInstallDiff) &&
+        (result.anomalies === undefined ||
+          (Array.isArray(result.anomalies) && result.anomalies.every(isInstallPreviewAnomaly))) &&
+        (result.notices === undefined ||
+          (Array.isArray(result.notices) && result.notices.every(isInstallPreviewNotice))) &&
         (result.warnings === undefined ||
           (Array.isArray(result.warnings) && result.warnings.every((item) => typeof item === "string")))
       );

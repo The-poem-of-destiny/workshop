@@ -47,6 +47,7 @@ export type RegexAsset = {
   file: File;
   text: string;
   raw: unknown[];
+  needsArraySerialization?: boolean;
   entries: RegexEntryPreview[];
 };
 
@@ -152,7 +153,9 @@ function normalizeRegexEntry(value: unknown, index: number): RegexEntryPreview {
   };
 }
 
-function parseRegexText(text: string): ParseResult<{ raw: unknown[]; entries: RegexEntryPreview[] }> {
+function parseRegexText(
+  text: string,
+): ParseResult<{ raw: unknown[]; needsArraySerialization: boolean; entries: RegexEntryPreview[] }> {
   let root: unknown;
   try {
     root = JSON.parse(text);
@@ -162,8 +165,16 @@ function parseRegexText(text: string): ParseResult<{ raw: unknown[]; entries: Re
   }
   const validation = validateProjectContent(root, "regex");
   if (!validation.valid) return { ok: false, error: validation.error };
-  const raw = Array.isArray(root) ? root : [root];
-  return { ok: true, value: { raw, entries: raw.map((entry, index) => normalizeRegexEntry(entry, index)) } };
+  const raw = extractProjectEntries(root, "regex").map(({ entry }) => entry);
+  const needsArraySerialization = !Array.isArray(root) && !(raw.length === 1 && raw[0] === root);
+  return {
+    ok: true,
+    value: {
+      raw,
+      needsArraySerialization,
+      entries: raw.map((entry, index) => normalizeRegexEntry(entry, index)),
+    },
+  };
 }
 
 export async function loadWorldbookAsset(
@@ -220,7 +231,17 @@ export async function loadRegexAsset(file: File): Promise<ParseResult<RegexAsset
   }
   const parsed = parseRegexText(text);
   if (!parsed.ok) return { ok: false, error: `${file.name}：${parsed.error}` };
-  return { ok: true, value: { kind: "regex", file, text, raw: parsed.value.raw, entries: parsed.value.entries } };
+  return {
+    ok: true,
+    value: {
+      kind: "regex",
+      file,
+      text,
+      raw: parsed.value.raw,
+      needsArraySerialization: parsed.value.needsArraySerialization,
+      entries: parsed.value.entries,
+    },
+  };
 }
 
 function toStartEntryPreview(item: ExtractedStartEntry): StartEntryPreview {
@@ -268,13 +289,14 @@ export async function loadStartAsset(file: File, projectId?: string | null): Pro
   };
 }
 
-/** Backend stores one regex asset per revision, so multiple files are merged into one JSON array. */
+/** Backend stores one regex asset per revision, so multiple files or wrapper containers become one JSON array. */
 export function mergedRegexUpload(assets: readonly RegexAsset[]): File | null {
   const first = assets[0];
   if (!first) return null;
-  if (assets.length === 1) return first.file;
+  if (assets.length === 1 && !first.needsArraySerialization) return first.file;
   const raw = assets.flatMap((asset) => asset.raw);
-  return new File([JSON.stringify(raw, null, 2)], `merged-regex-${assets.length}-files.json`, {
+  const fileName = assets.length === 1 ? first.file.name : `merged-regex-${assets.length}-files.json`;
+  return new File([JSON.stringify(raw, null, 2)], fileName, {
     type: "application/json",
   });
 }

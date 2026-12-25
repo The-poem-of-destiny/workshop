@@ -50,6 +50,13 @@ import {
   unversionedRegexProject,
 } from "./install-model.js";
 import { reportMove } from "./move-recovery.js";
+import { inspectExternalPackContainer } from "./pack-host.js";
+import {
+  classifyRegexRow,
+  classifyStartPackEntry,
+  classifyWorldbookRow,
+  conflictingBookIdentities,
+} from "./project-ownership.js";
 import { reportMatchingRecord } from "./record-recovery.js";
 import { collectRuleClaims } from "./regex-claims.js";
 import { globalRuleIds, ruleIdentity } from "./regex-identity.js";
@@ -241,7 +248,7 @@ export function manualRegexClaims(snapshot: Snapshot): Set<string> {
 // A matching index alone cannot authorize touching a rule on this card.
 // Require the same copy in every live entry, the book index and the actual rule ID.
 function linkedRules(snapshot: Snapshot, groups: Map<string, Group>) {
-  const links = new Map<string, Group | null>();
+  const links = new Map<string, Group[]>();
   const indices = new Map<string, ReturnType<typeof readIndex>>();
   for (const group of groups.values()) {
     const { location, projectId, version } = group.instance;
@@ -256,7 +263,9 @@ function linkedRules(snapshot: Snapshot, groups: Map<string, Group>) {
       if (!copy || !group.book.every((row) => identity(row)?.regexCopy === copy)) continue;
       group.regexCopy = copy;
       const key = projectId + ":" + copy;
-      links.set(key, links.has(key) ? null : group);
+      const list = links.get(key) ?? [];
+      list.push(group);
+      links.set(key, list);
     } catch {
       // Invalid indices are diagnosed by the book scan. Do not infer a link.
     }
@@ -281,21 +290,25 @@ function discoverRegex(
       if (mapped === null) continue;
       const native = character ? ruleIdentity(row.id, character) : undefined;
       if (native && mapped && mapped.projectId !== native.projectId) {
-        for (const project of [native.projectId, mapped.projectId])
-          suspect(`角色:${character} / ${row.id}`, "正则编号与旧记录的项目冲突", { regexProject: project });
-        continue;
-      }
-      const linked = native && links.get(native.projectId + ":" + native.regexCopy);
-      if (native && linked === null) {
-        suspect(`角色:${character} / ${row.id}`, "多本世界书使用同一正则副本，请核对世界书", {
-          regexProject: native.projectId,
+        suspect(`角色:${character} / ${row.id}`, "正则编号与旧记录的项目冲突", {
+          guidance:
+            "多份不同作品的旧记录同时引用了这条正则。工坊会原样保留该正则，请核对后在酒馆「正则」面板手动处理。",
         });
         continue;
       }
-      const id =
-        native && linked
-          ? { ...native, instanceId: linked.instance.instanceId, version: linked.instance.version }
-          : (mapped ?? native ?? regexIdentity(row));
+      const linkedGroups = native ? links.get(native.projectId + ":" + native.regexCopy) : undefined;
+      if (native && linkedGroups && linkedGroups.length > 0) {
+        for (const linked of linkedGroups) {
+          add(
+            row,
+            { ...native, instanceId: linked.instance.instanceId, version: linked.instance.version },
+            { worldbook: null, character },
+            "regex",
+          );
+        }
+        continue;
+      }
+      const id = mapped ?? native ?? regexIdentity(row);
       if (id) add(row, id, { worldbook: null, character }, "regex");
     } catch (error) {
       const project =
@@ -303,15 +316,16 @@ function discoverRegex(
       const scriptLabel = regexRowDisplayName(row);
       const repair = makeRegexRemovalRepair(character, row, snapshot.regexRewriteWarning);
       suspect(`角色:${character} / ${row.id}`, String(error), {
-        ...(project ? { unversionedRegexProject: project } : {}),
+        ...(project ? { projectId: project } : {}),
         targetName: `当前角色卡 · 正则「${scriptLabel}」`,
-        guidance:
-          "这条旧版工坊正则缺少有效版本或安装记录（不影响其他无关模组安装）。预览确认后可一键移除，再按需重新安装对应模组。",
+        guidance: project
+          ? "这条旧版工坊正则缺少有效版本或安装记录。重新安装或更新对应模组时会自动清理并覆盖，也可在此预览确认后一键移除。"
+          : "这条旧版工坊正则无法确认归属，工坊不会自动删除或阻断安装。如需清理，请核对后在酒馆「正则」面板手动移除或在此预览清理。",
         ...(repair ? { repair } : {}),
       });
     }
   }
-  return assigned.conflicted;
+  return assigned;
 }
 
 function linkCardOpenings(snapshot: Snapshot, groups: Map<string, Group>) {
@@ -329,10 +343,8 @@ function collectVacantRecords(
   groups: Map<string, Group>,
   health: {
     conflicted: Set<string>;
-    bookProjectBlockers: Map<string, Map<string, Set<string>>>;
-    regexProjectBlockers: Map<string, Set<string>>;
+    regexClaims: Map<string, Identity[]>;
     startContainerReasons: Set<string>;
-    startProjectBlockers: Map<string, Set<string>>;
   },
 ): string[] {
   const { records, character } = snapshot;
@@ -340,20 +352,39 @@ function collectVacantRecords(
   const regexReadOk = Boolean(character) && !hasCharacterRegexFailure(snapshot);
   const startReadOk =
     Boolean(character) && !hasCharacterStartFailure(snapshot) && health.startContainerReasons.size === 0;
+  const inspectedStart = startReadOk ? inspectExternalPackContainer("start", snapshot.packs?.start ?? null) : null;
   for (const [id, record] of Object.entries(records)) {
     if ((!record.pending && !record.scriptSnapshot) || record.move || health.conflicted.has(id)) continue;
     if (record.instance.location.character && record.instance.location.character !== character) continue;
     const projectId = record.instance.projectId;
     const wb = record.instance.location.worldbook;
+    const bookRows = wb ? snapshot.books.get(wb) : undefined;
+    const hasOwnedBookRow = Boolean(
+      bookRows?.some((row) => {
+        const owned = classifyWorldbookRow(row);
+        return owned.kind === "owned" && owned.projectId === projectId;
+      }),
+    );
     const wbHealthy =
-      !wb ||
-      (snapshot.books.has(wb) &&
-        !snapshot.failures.some((f) => f.location === wb) &&
-        !health.bookProjectBlockers.get(wb)?.has(projectId));
+      !wb || (snapshot.books.has(wb) && !snapshot.failures.some((f) => f.location === wb) && !hasOwnedBookRow);
     const needsRegex = Boolean(record.baseline.regex.length);
     const needsStart = Boolean(record.baseline.start);
-    const regexHealthy = !needsRegex || (regexReadOk && !health.regexProjectBlockers.has(projectId.toLowerCase()));
-    const startHealthy = !needsStart || (startReadOk && !health.startProjectBlockers.has(projectId));
+    const hasOwnedRegexRow = Boolean(
+      regexReadOk &&
+        snapshot.regex.some((row) => {
+          const owned = classifyRegexRow(row, character, health.regexClaims);
+          return owned.kind === "owned" && owned.projectId === projectId;
+        }),
+    );
+    const hasOwnedStartSlot = Boolean(
+      inspectedStart?.ok &&
+        Object.entries(inspectedStart.external).some(([key, val]) => {
+          const owned = classifyStartPackEntry(key, val);
+          return owned.kind === "owned" && owned.projectId === projectId;
+        }),
+    );
+    const regexHealthy = !needsRegex || (regexReadOk && !hasOwnedRegexRow);
+    const startHealthy = !needsStart || (startReadOk && !hasOwnedStartSlot);
     if (!wbHealthy || !regexHealthy || !startHealthy) continue;
     const group = groups.get(id);
     if (!group?.book.length && !group?.regex.length && !group?.start) {
@@ -482,18 +513,15 @@ function reportPendingGroup(
   if (recordBook) {
     suspect(recordBook, "上次安装中途中断，完成状态待核对", {
       book: recordBook,
-      bookProject: { book: recordBook, projectId },
+      projectId,
       targetName: `世界书「${bookDisplayName(recordBook)}」· 未完成的安装记录${sample}`,
       guidance: pendingGuidance,
       ...(pendingRepair ? { repair: pendingRepair } : {}),
     });
   }
   if (recordChar && recordChar === character) {
-    const touchesRegex = Boolean(group.regex.length || record?.baseline.regex.length);
-    const touchesStart = Boolean(group.start || record?.baseline.start);
     suspect(`角色:${character}`, recordBook ? "存在未完成的角色内容安装记录" : "上次安装中途中断，完成状态待核对", {
-      ...(touchesRegex ? { regexProject: projectId } : {}),
-      ...(touchesStart ? { startProject: projectId } : {}),
+      projectId,
       targetName: "当前角色卡 · 未完成的角色内容安装记录",
       guidance: pendingGuidance,
       ...(pendingRepair ? { repair: pendingRepair } : {}),
@@ -506,10 +534,8 @@ async function finalizeGroups(
   groups: Map<string, Group>,
   health: {
     conflicted: Set<string>;
-    bookProjectBlockers: Map<string, Map<string, Set<string>>>;
-    regexProjectBlockers: Map<string, Set<string>>;
+    regexClaims: Map<string, Identity[]>;
     startContainerReasons: Set<string>;
-    startProjectBlockers: Map<string, Set<string>>;
     suspect: Suspect;
   },
   getRowContribution: (row: Row) => WorldbookRowTokenContribution,
@@ -531,6 +557,10 @@ async function finalizeGroups(
     group.instance.regexCount = group.regex.length;
     group.instance.enabledRegexCount = group.regex.filter((row) => row.enabled !== false).length;
     group.instance.startCount = countStartEntries(group.start);
+    // Derive source from live artifacts so converted/migrated groups reflect native format immediately.
+    if (group.book.length > 0 || group.regex.length > 0 || group.start) {
+      group.instance.source = group.bookFormat === "legacy" || group.regexFormat === "legacy" ? "legacy" : "native";
+    }
     if (group.book.length > 0) {
       group.instance.tokenEstimate = await estimateGroupTokens(group.book, getRowContribution, maybeYield);
     } else {
@@ -620,10 +650,10 @@ function instanceAssembler(
         const repairId = `prune-records:book:${location.worldbook}:${id.projectId}:${fnv1aHex(pruneInstanceIds.join(","))}`;
         suspect(location.worldbook, "作品存在多份安装记录", {
           book: location.worldbook,
-          bookProject: { book: location.worldbook, projectId: id.projectId },
+          projectId: id.projectId,
           targetName: `世界书「${displayBook}」· 重复安装记录（${bookRowDisplayName(row, 0)}）`,
           guidance:
-            "该模组在本地存在多份重复安装记录（不影响其他模组安装）。预览确认后可一键清理冗余记录，保留世界书正文与现有正则。",
+            "该模组在本地存在多份重复安装记录，重新安装或更新时会自动清理，也可在此预览确认后一键清理冗余记录。",
           repair: {
             descriptor: {
               id: repairId,
@@ -669,7 +699,6 @@ function instanceAssembler(
     const remembered = records[instanceId]?.instance;
     if (remembered) {
       old.location = copy(remembered.location);
-      old.source = remembered.source;
     }
     const keySet = seenKeys.get(`${instanceId}:${kind}`) ?? new Set<string>();
     const duplicate = keySet.has(id.key);
@@ -682,82 +711,58 @@ function instanceAssembler(
       duplicate
     ) {
       group.invalid = true;
-      const repair =
-        kind === "book" && location.worldbook
-          ? makeBookRemovalRepair(
-              location.worldbook,
-              row,
-              0,
-              `移除世界书「${bookDisplayName(location.worldbook)}」中的冲突/重复条目「${bookRowDisplayName(row, 0)}」，保留其余条目`,
-            )
-          : makeRegexRemovalRepair(
-              character,
-              row,
-              snapshot.regexRewriteWarning,
-              `移除当前角色卡中的冲突/重复正则「${regexRowDisplayName(row)}」，保留其余正则`,
-            );
-      suspect(location.worldbook ?? `角色:${character}`, "安装记录、版本或条目信息存在冲突", {
-        ...(kind === "book" && location.worldbook
-          ? { book: location.worldbook, bookProject: { book: location.worldbook, projectId: id.projectId } }
-          : { regexProject: id.projectId }),
-        targetName,
-        guidance:
-          "该条目与同模组的其他条目存在重复键或版本冲突（仅影响当前模组，不阻断其他模组安装）。预览确认后可一键移除冲突条目，或清理后重新安装。",
-        ...(repair ? { repair } : {}),
-      });
+      reportInstanceRowConflict(snapshot, character, row, id, location, kind, targetName, suspect);
     }
     if (kind === "book") {
-      if (group.bookFormat === undefined) group.bookFormat = source;
+      if (group.bookFormat === undefined || source === "legacy") group.bookFormat = source;
       old.location.worldbook = location.worldbook;
       if (location.worldbook) {
         if (!group.seenBooks) group.seenBooks = new Set();
         group.seenBooks.add(location.worldbook);
       }
     }
-    if (kind === "regex") old.location.character = character;
+    if (kind === "regex") {
+      if (group.regexFormat === undefined || source === "legacy") group.regexFormat = source;
+      old.location.character = character;
+    }
     group[kind].push(row);
   }
   return add;
 }
 
-function conflictingBookIdentities(row: Row): boolean {
-  // Keep legacy identity precedence for reading, but never rewrite a row whose
-  // independent identity carriers disagree: conversion removes old carriers.
-  const body = identity({ content: row.content });
-  const carriers = [
-    body && {
-      cw_project_id: body.projectId,
-      cw_project_version: body.version,
-      cw_entry_key: body.key,
-      cw_instance_id: body.instanceId,
-    },
-    row.extra,
-    row.extensions,
-  ].filter((carrier): carrier is Row => !!carrier);
-  for (const key of ["cw_project_id", "cw_project_version", "cw_entry_key", "cw_instance_id"] as const) {
-    const values = new Set(
-      carriers.map((carrier) => carrier[key]).filter((value) => value !== undefined && value !== null && value !== ""),
-    );
-    if (values.size > 1) return true;
-  }
-  return false;
+function reportInstanceRowConflict(
+  snapshot: Snapshot,
+  character: string | null,
+  row: Row,
+  id: Identity,
+  location: InstallLocation,
+  kind: "book" | "regex",
+  targetName: string,
+  suspect: Suspect,
+) {
+  const repair =
+    kind === "book" && location.worldbook
+      ? makeBookRemovalRepair(
+          location.worldbook,
+          row,
+          0,
+          `移除世界书「${bookDisplayName(location.worldbook)}」中的冲突/重复条目「${bookRowDisplayName(row, 0)}」，保留其余条目`,
+        )
+      : makeRegexRemovalRepair(
+          character,
+          row,
+          snapshot.regexRewriteWarning,
+          `移除当前角色卡中的冲突/重复正则「${regexRowDisplayName(row)}」，保留其余正则`,
+        );
+  suspect(location.worldbook ?? `角色:${character}`, "安装记录、版本或条目信息存在冲突", {
+    ...(kind === "book" && location.worldbook ? { book: location.worldbook } : {}),
+    projectId: id.projectId,
+    targetName,
+    guidance:
+      "该条目与同模组的其他条目存在重复键或版本冲突。重新安装或更新该模组时会自动清理并覆盖，也可在此预览确认后一键移除冲突条目。",
+    ...(repair ? { repair } : {}),
+  });
 }
-
-// Do not send parser/host exception text or row identifiers in the install dialog.
-const PREVIEW_AMBIGUITY_REASONS = new Set([
-  "主世界书中的角色卡正则记录不可靠",
-  REGEX_UNVERSIONED_REASON,
-  "工坊开局设定键名与内部标识不一致",
-  "工坊开局设定缺少有效项目标识",
-  "同一角色卡存在多个开局设定安装记录",
-  "开局设定安装记录冲突",
-  "上次安装中途中断，完成状态待核对",
-  "存在未完成的角色内容安装记录",
-  "作品存在多份安装记录",
-  "安装记录、版本或条目信息存在冲突",
-  "条目的身份载体相互冲突",
-  "同一世界书中存在重复安装的作品",
-]);
 
 function inspectWorldbookEntry(
   name: string,
@@ -772,22 +777,30 @@ function inspectWorldbookEntry(
   try {
     const id = identity(row);
     if (conflictingBookIdentities(row)) {
+      const ownership = classifyWorldbookRow(row);
+      const attributedProjectId = ownership.kind === "owned" ? ownership.projectId : undefined;
       suspect(`${name} / ${row.uid ?? index}`, "条目的身份载体相互冲突", {
         book: name,
-        ...(id ? { bookProject: { book: name, projectId: id.projectId } } : {}),
+        ...(attributedProjectId ? { projectId: attributedProjectId } : {}),
         targetName,
-        guidance:
-          "该条目的新旧身份标记不一致，无法安全自动转换（不影响其他模组安装）。预览确认后可一键移除该条目，再重新安装对应模组。",
+        guidance: attributedProjectId
+          ? "该条目的新旧身份标记不一致，重新安装或更新对应模组时可自动清理并覆盖，也可在此预览确认后一键移除。"
+          : "该条目的身份标记同时指向不同作品，工坊不会自动修改或删除，请先备份后再按需手动移除。",
         repair: makeBookRemovalRepair(name, row, index),
       });
+      if (ownership.kind === "cross_project_conflict") return;
     }
     if (id) add(row, id, { worldbook: name, character: null }, "book");
   } catch (error) {
+    const ownership = classifyWorldbookRow(row);
+    const attributedProjectId = ownership.kind === "owned" ? ownership.projectId : undefined;
     suspect(`${name} / ${row.uid ?? index}`, String(error), {
       book: name,
+      ...(attributedProjectId ? { projectId: attributedProjectId } : {}),
       targetName,
-      guidance:
-        "该条目的工坊身份标记已损坏或不完整（不影响其他模组安装）。预览确认后可一键移除该异常条目，再重新安装对应模组。",
+      guidance: attributedProjectId
+        ? "该条目的工坊身份标记已损坏或不完整，重新安装或更新对应模组时可自动清理并覆盖，也可在此预览确认后一键移除。"
+        : "该条目的工坊身份标记已损坏且无法确认归属，工坊不会自动修改或阻断安装，如需清理可在此预览确认后移除。",
       repair: makeBookRemovalRepair(name, row, index),
     });
   }
@@ -825,9 +838,9 @@ function reportDuplicateBookProjects(groups: Map<string, Group>, records: Record
       const repairId = `remove-book-group:${name}:${projectId}:${sig}`;
       suspect(name, "同一世界书中存在重复安装的作品", {
         book: name,
-        bookProject: { book: name, projectId },
+        projectId,
         targetName: `世界书「${displayBook}」· 重复副本（${sample}）`,
-        guidance: `同一模组在这本世界书里存在多份副本（仅影响该模组，不阻断其他模组安装）。勾选确认后可一键移除这份多余副本并保留主副本（${primarySample}）。`,
+        guidance: `同一模组在这本世界书里存在多份副本。重新安装或更新该模组时会自动清理并覆盖，也可在此勾选确认一键移除多余副本并保留主副本（${primarySample}）。`,
         repair: {
           descriptor: {
             id: repairId,
@@ -873,38 +886,19 @@ export async function discover(
   const ambiguous: InstallAmbiguousItem[] = [];
   const groups = new Map<string, Group>();
   const ambiguousBooks = new Set<string>();
-  const bookProjectBlockers = new Map<string, Map<string, Set<string>>>();
-  const regexProjectBlockers = new Map<string, Set<string>>();
   const startContainerReasons = new Set<string>();
-  const startProjectBlockers = new Map<string, Set<string>>();
   const repairTargets = new Map<string, RepairTarget>();
-
-  const addScopedReason = (map: Map<string, Set<string>>, key: string, reason: string) => {
-    const reasons = map.get(key) ?? new Set<string>();
-    reasons.add(reason);
-    map.set(key, reasons);
-  };
 
   const suspect: Suspect = (location, reason, scope) => {
     const label = reason.replace(/^Error: /, "");
-    const safeReason = PREVIEW_AMBIGUITY_REASONS.has(label) ? label : "安装记录无法识别";
     if (scope.book !== undefined) ambiguousBooks.add(scope.book);
-    if (scope.bookProject) {
-      const perBook = bookProjectBlockers.get(scope.bookProject.book) ?? new Map<string, Set<string>>();
-      addScopedReason(perBook, scope.bookProject.projectId, safeReason);
-      bookProjectBlockers.set(scope.bookProject.book, perBook);
-    }
-    if (scope.regexProject) addScopedReason(regexProjectBlockers, scope.regexProject.toLowerCase(), safeReason);
-    if (scope.unversionedRegexProject) {
-      addScopedReason(regexProjectBlockers, scope.unversionedRegexProject.toLowerCase(), safeReason);
-    }
-    if (scope.startContainer) startContainerReasons.add(safeReason);
-    if (scope.startProject) addScopedReason(startProjectBlockers, scope.startProject, safeReason);
+    if (scope.startContainer) startContainerReasons.add(label || "开局设定存储区损坏");
     if (scope.repair) repairTargets.set(scope.repair.descriptor.id, scope.repair.target);
     ambiguous.push({
       location,
       reason,
       guidance: scope.guidance ?? guidance,
+      ...(scope.projectId ? { projectId: scope.projectId } : {}),
       ...(scope.targetName ? { targetName: scope.targetName } : {}),
       ...(scope.repair ? { repair: scope.repair.descriptor } : {}),
     });
@@ -943,7 +937,7 @@ export async function discover(
     }
     await maybeYield();
   }
-  const conflicted = discoverRegex(snapshot, groups, add, suspect);
+  const regexAssigned = discoverRegex(snapshot, groups, add, suspect);
   linkCardOpenings(snapshot, groups);
   discoverStart(snapshot, groups, suspect, liveRegexIds);
   reportDuplicateBookProjects(groups, records, suspect);
@@ -953,11 +947,9 @@ export async function discover(
     snapshot,
     groups,
     {
-      conflicted,
-      bookProjectBlockers,
-      regexProjectBlockers,
+      conflicted: regexAssigned.conflicted,
+      regexClaims: regexAssigned.claims,
       startContainerReasons,
-      startProjectBlockers,
       suspect,
     },
     getRowContribution,
@@ -974,10 +966,8 @@ export async function discover(
     vacantRecords,
     groups,
     ambiguousBooks,
-    bookProjectBlockers,
-    regexProjectBlockers,
     startContainerReasons,
-    startProjectBlockers,
+    regexClaims: regexAssigned.claims,
     repairTargets,
     scan: {
       instances: validGroups.map((g) => g.instance),

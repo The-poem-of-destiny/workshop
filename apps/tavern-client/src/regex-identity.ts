@@ -1,6 +1,7 @@
 import type { InstallIntent } from "@workshop/contracts/install";
+import { projectRegex } from "./host-projection.js";
 import type { Discovery, Group, Identity, InstallHost, RecordSet, Row, Snapshot } from "./install-model.js";
-import { identity, regexIdentity, stable, unversionedRegexProject } from "./install-model.js";
+import { REGEX_RECORD, stable } from "./install-model.js";
 
 // The helper retains a rule's ID but drops custom fields. Keep changing version
 // information out of the ID so presets keep referring to the same rule.
@@ -22,8 +23,38 @@ export function ruleIdentity(id: string | undefined, character: string): Identit
 }
 
 export function regexBehavior(row: Row) {
-  const { id, script_name, ...fields } = row;
+  const projected = projectRegex(row);
+  const { id: _id, script_name: _scriptName, ...fields } = projected;
   return stable(fields);
+}
+
+function fnv1a32(input: string, seed: number): string {
+  let hash = seed >>> 0;
+  for (let i = 0; i < input.length; i += 1) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
+/**
+ * Deterministic 32-hex fallback keys for legacy-migrated releases whose `regexKeys`
+ * was omitted (`undefined`). Guarantees trackable `cw2_` IDs without random UUID orphaning.
+ */
+export function synthesizeFallbackRegexKeys(rows: readonly Row[]): string[] {
+  const seen = new Map<string, number>();
+  return rows.map((row) => {
+    const sig = regexBehavior(row);
+    const occurrence = seen.get(sig) ?? 0;
+    seen.set(sig, occurrence + 1);
+    const material = `${sig}#${occurrence}`;
+    return (
+      fnv1a32(material, 0x811c9dc5) +
+      fnv1a32(`1:${material}`, 0x9e3779b1) +
+      fnv1a32(`2:${material}`, 0x85ebca6b) +
+      fnv1a32(`3:${material}`, 0xc2b2ae35)
+    );
+  });
 }
 
 // Only an unambiguous, unmodified legacy rule may keep its original UUID.
@@ -37,131 +68,192 @@ function uniqueBehaviors(rows: Row[]) {
   return lookup;
 }
 
-function hasExistingProjectRegex(snapshot: Snapshot, found: Discovery, projectId: string): boolean {
-  for (const row of snapshot.regex) {
-    if (ruleIdentity(row.id, "")?.projectId === projectId) return true;
-    try {
-      if (regexIdentity(row)?.projectId === projectId) return true;
-    } catch {
-      if (unversionedRegexProject(row) === projectId) return true;
-    }
-  }
-  for (const group of found.groups.values()) {
-    if (
-      group.instance.projectId === projectId &&
-      group.regex.length > 0 &&
-      (!group.instance.location.character || group.instance.location.character === snapshot.character)
-    ) {
-      return true;
-    }
-  }
-  return false;
-}
-
-function matchedRules(previous: Row[], record: RecordSet | undefined, incoming: Row[], keys: string[]) {
+function matchedRules(
+  previous: Row[],
+  record: RecordSet | undefined,
+  incoming: Row[],
+  keys: string[],
+  allowBehaviorFallback: boolean,
+) {
   const matches = new Map<string, Row>();
+  const duplicateKeys = new Set<string>();
   const unkeyed: Row[] = [];
   for (const row of previous) {
+    if (String(row.replace_string ?? "").startsWith(REGEX_RECORD)) continue;
     const legacyKey = row.id && record?.regexRuleKeys?.[row.id];
     const key = ruleIdentity(row.id, "")?.key ?? legacyKey;
     if (key) {
-      if (matches.has(key)) throw new Error("角色卡上的工坊正则编号重复，请重新扫描");
+      if (duplicateKeys.has(key)) continue;
+      if (matches.has(key)) {
+        matches.delete(key);
+        duplicateKeys.add(key);
+        continue;
+      }
       matches.set(key, row);
-    } else if (row.id && record && !record.pending && record.instance.state !== "baselineUnknown") unkeyed.push(row);
+    } else if (
+      row.id &&
+      (allowBehaviorFallback || (record && !record.pending && record.instance.state !== "baselineUnknown"))
+    ) {
+      unkeyed.push(row);
+    }
   }
-  if (unkeyed.length) {
-    const old = uniqueBehaviors(unkeyed);
+  const behaviorPool = allowBehaviorFallback
+    ? [...unkeyed, ...previous.filter((r) => !String(r.replace_string ?? "").startsWith(REGEX_RECORD))]
+    : unkeyed;
+  if (behaviorPool.length) {
+    const old = uniqueBehaviors(behaviorPool);
     const next = uniqueBehaviors(incoming);
     const baseline = new Map(record?.baseline.regex.map((row) => [row.id, row]));
     incoming.forEach((row, i) => {
       const signature = regexBehavior(row);
       const prior = old.get(signature);
       if (!prior || !next.get(signature) || matches.has(keys[i]!)) return;
-      if (stable(baseline.get(prior.id)) === stable(prior)) matches.set(keys[i]!, prior);
+      if (allowBehaviorFallback || stable(baseline.get(prior.id)) === stable(prior)) {
+        matches.set(keys[i]!, prior);
+      }
     });
   }
   return matches;
 }
 
+export interface PlanRuleIdsOptions {
+  previousRows?: Row[];
+  reusableCopyId?: string;
+  peerCopyId?: string;
+  forceFreshCopy?: boolean;
+}
+
+function normalizeCopyId(raw: string, attempt: number): string {
+  const stripped = raw.replace(/-/g, "").toLowerCase();
+  if (token.test(stripped)) return stripped;
+  const material = `${raw}#${attempt}`;
+  return (
+    fnv1a32(material, 0x811c9dc5) +
+    fnv1a32(`1:${material}`, 0x9e3779b1) +
+    fnv1a32(`2:${material}`, 0x85ebca6b) +
+    fnv1a32(`3:${material}`, 0xc2b2ae35)
+  );
+}
+
 export function planRuleIds(
   host: InstallHost,
   snapshot: Snapshot,
-  found: Discovery,
+  _found: Discovery,
   intent: InstallIntent,
   old: Group | null | undefined,
   rows: Row[],
-): { rows: Row[]; regexRuleKeys?: Record<string, string> } {
-  if (intent.action === "uninstall") return { rows };
-  const keys = intent.project?.regexKeys;
-  const previous = old?.regex ?? [];
+  options: PlanRuleIdsOptions = {},
+): { rows: Row[]; regexRuleKeys?: Record<string, string>; omittedKeysAnomaly?: boolean } {
+  if (intent.action === "uninstall" || !rows.length) return { rows };
+  const providedKeys = intent.project?.regexKeys;
+  const previous = options.previousRows ?? old?.regex ?? [];
   const record = old ? snapshot.records[old.instance.instanceId] : undefined;
-  // A surviving entry can veto a duplicate, but cannot authorize editing the card by itself.
-  if (rows.length && old?.book.length && !previous.length) {
-    const copies = new Set(old.book.map((row) => identity(row)?.regexCopy));
+
+  // Present-but-malformed regexKeys is a Floor (2b) corrupted-package hard-block.
+  if (providedKeys !== undefined) {
     if (
-      snapshot.regex.some((row) => {
-        const id = ruleIdentity(row.id, "");
-        return id?.projectId === old.instance.projectId && id.regexCopy && copies.has(id.regexCopy);
-      })
-    )
-      throw new Error(
-        "正文引用的正则仍在角色卡上，但无法核实世界书索引。请从备份恢复索引后重新扫描，或先卸载书中这份作品，再核对独立正则后重装。",
-      );
+      !Array.isArray(providedKeys) ||
+      providedKeys.length !== rows.length ||
+      providedKeys.some((key) => typeof key !== "string" || !token.test(key)) ||
+      new Set(providedKeys).size !== rows.length
+    ) {
+      throw new Error("作品正则数据不完整，请刷新页面重试；若多次失败请联系作者重新发布");
+    }
   }
-  const projectId = intent.project?.id;
-  if (!previous.length && rows.length > 0 && projectId && hasExistingProjectRegex(snapshot, found, projectId))
-    throw new Error("当前角色卡已安装此作品的正则，请先核对并更新原安装");
-  if (keys === undefined) {
-    if (rows.length && (record?.regexRuleKeys || previous.some((row) => ruleIdentity(row.id, ""))))
-      throw new Error("缺少工坊正则编号，请刷新工坊后重新获取作品");
-    const existing = matchedRules(
-      previous,
-      record,
-      rows,
-      rows.map((_, i) => String(i)),
-    );
-    return { rows: rows.map((row, i) => ({ ...row, id: existing.get(String(i))?.id ?? host.uuid() })) };
-  }
-  if (
-    !rows.length ||
-    !Array.isArray(keys) ||
-    keys.length !== rows.length ||
-    keys.some((key) => typeof key !== "string" || !token.test(key)) ||
-    new Set(keys).size !== rows.length
-  )
-    throw new Error("作品正则编号不完整或重复，请重新获取作品");
-  const keyedProjectId = intent.project!.id;
-  const matches = matchedRules(previous, record, rows, keys);
-  const copies = new Set(
-    previous.flatMap((row) => {
-      const match = row.id && encoded.exec(row.id);
-      return match ? [match[2]!] : [];
-    }),
+
+  const omittedKeys = providedKeys === undefined;
+  const keys = omittedKeys ? synthesizeFallbackRegexKeys(rows) : providedKeys;
+  const hadPriorKeyedRules = Boolean(
+    record?.regexRuleKeys || previous.some((row) => Boolean(ruleIdentity(row.id, ""))),
   );
-  if (copies.size > 1) throw new Error("工坊正则来自不同安装，请重新扫描");
-  const copyId = copies.values().next().value ?? old?.regexCopy ?? host.uuid().replace(/-/g, "");
-  // A card-only pair has no book index. Mark the relationship on the rules
-  // without changing the opening schema or replacing a retained preset ID.
+  const omittedKeysAnomaly = omittedKeys && hadPriorKeyedRules;
+
+  const keyedProjectId = intent.project!.id;
+  const matches = matchedRules(previous, record, rows, keys, omittedKeys);
+
+  const globalIds = new Set(snapshot.globalRegexIds ?? []);
+  const previousSet = new Set(previous.map(stable));
+  // All IDs that will remain on the card untouched (not removed by cleanup) plus all global IDs.
+  const occupied = new Set<string>();
+  for (const row of snapshot.regex) {
+    if (typeof row.id === "string" && row.id && !previousSet.has(stable(row))) {
+      occupied.add(row.id);
+    }
+  }
+  for (const gid of globalIds) occupied.add(gid);
+
+  const idCounts = new Map<string, number>();
+  for (const row of snapshot.regex) {
+    if (typeof row.id === "string" && row.id) {
+      idCounts.set(row.id, (idCounts.get(row.id) ?? 0) + 1);
+    }
+  }
+
   const paired = old
     ? Boolean(old.startSlot && !old.instance.location.worldbook)
     : Boolean(intent.files?.start && !intent.files.worldbook && !intent.bindWorldbook);
   const prefix = paired ? "cw2s" : "cw2";
-  const occupied = new Set(snapshot.regex.map((row) => row.id));
+
+  const candidateCopyId =
+    !options.forceFreshCopy && !omittedKeysAnomaly
+      ? (options.reusableCopyId ?? options.peerCopyId ?? old?.regexCopy)
+      : options.peerCopyId;
+
+  const hasCollisionForCopy = (cid: string) =>
+    keys.some((key) => {
+      const id = `${prefix}_${keyedProjectId}_${cid}_${key}`;
+      return !encoded.test(id) || occupied.has(id);
+    });
+
+  let copyId =
+    candidateCopyId && !hasCollisionForCopy(candidateCopyId) ? candidateCopyId : normalizeCopyId(host.uuid(), 0);
+  for (let attempt = 1; attempt <= 16 && hasCollisionForCopy(copyId); attempt += 1) {
+    copyId = normalizeCopyId(host.uuid(), attempt);
+  }
+  if (hasCollisionForCopy(copyId)) {
+    throw new Error("无法分配唯一工坊正则编号");
+  }
+
   const legacyKeys: [string, string][] = [];
+  const usedIds = new Set<string>();
   const planned = rows.map((row, i) => {
     const key = keys[i]!;
     const prior = matches.get(key);
-    if (prior?.id) {
-      if (!encoded.test(prior.id)) legacyKeys.push([prior.id, key]);
-      return { ...row, id: prior.id, enabled: prior.enabled };
+    const priorSafeToReuse = Boolean(
+      prior?.id &&
+        !options.forceFreshCopy &&
+        !omittedKeys &&
+        !occupied.has(prior.id) &&
+        !usedIds.has(prior.id) &&
+        (idCounts.get(prior.id) ?? 0) <= 1 &&
+        !prior.id.startsWith("creative_workshop:") &&
+        !String(prior.replace_string ?? "").startsWith(REGEX_RECORD),
+    );
+    if (priorSafeToReuse && prior?.id) {
+      const nativePrior = ruleIdentity(prior.id, "");
+      if (nativePrior) {
+        if (nativePrior.regexCopy === copyId && Boolean(nativePrior.startSlot) === paired) {
+          usedIds.add(prior.id);
+          return { ...row, id: prior.id, enabled: prior.enabled };
+        }
+      } else {
+        legacyKeys.push([prior.id, key]);
+        usedIds.add(prior.id);
+        return { ...row, id: prior.id, enabled: prior.enabled };
+      }
     }
     const id = `${prefix}_${keyedProjectId}_${copyId}_${key}`;
-    if (!encoded.test(id) || occupied.has(id)) throw new Error("无法分配唯一工坊正则编号");
-    return { ...row, id };
+    if (!encoded.test(id) || occupied.has(id) || usedIds.has(id)) throw new Error("无法分配唯一工坊正则编号");
+    usedIds.add(id);
+    const preservedEnabled =
+      prior && (idCounts.get(String(prior.id ?? "")) ?? 0) <= 1 && !omittedKeysAnomaly ? prior.enabled : row.enabled;
+    return { ...row, id, enabled: preservedEnabled };
   });
+
   return {
     rows: mergeRules(previous, previous, planned),
     ...(legacyKeys.length ? { regexRuleKeys: Object.fromEntries(legacyKeys) } : {}),
+    ...(omittedKeysAnomaly ? { omittedKeysAnomaly: true } : {}),
   };
 }
 
@@ -170,6 +262,7 @@ export function standaloneRegexTarget(
   intent: InstallIntent,
   old: Group | null | undefined,
   rows: Row[],
+  cleanupRecordIds: ReadonlySet<string> = new Set(),
 ) {
   const character = snapshot.character;
   if (
@@ -178,7 +271,7 @@ export function standaloneRegexTarget(
     intent.files?.worldbook ||
     intent.bindWorldbook ||
     old?.instance.location.worldbook ||
-    (old && snapshot.records[old.instance.instanceId])
+    (old && snapshot.records[old.instance.instanceId] && !cleanupRecordIds.has(old.instance.instanceId))
   )
     return null;
   const owned = intent.action === "uninstall" ? old?.regex : rows;
@@ -190,7 +283,6 @@ export function standaloneRegexTarget(
     (!identity.startSlot || !owned.every((row) => ruleIdentity(row.id, character)?.startSlot === identity.startSlot))
   )
     return null;
-  if (old && old.instance.instanceId !== identity.instanceId) return null;
   return identity.instanceId ?? null;
 }
 
@@ -213,7 +305,10 @@ export function mergeRules(current: Row[], previous: Row[], next: Row[]) {
     if (!owned.has(stable(row))) merged.push(row);
     else {
       const replacement = replacements.get(row.id);
-      if (replacement) merged.push(...(insertions.get(row.id) ?? []), replacement);
+      if (replacement) {
+        replacements.delete(row.id);
+        merged.push(...(insertions.get(row.id) ?? []), replacement);
+      }
     }
   }
   return merged.concat(pending);
@@ -233,5 +328,5 @@ export function verifyRuleScope(host: InstallHost, previous: Row[], next: Row[],
   const global = snapshot ? snapshot.globalRegexIds : globalRuleIds(host);
   if (!global) return;
   const ids = new Set(global);
-  if (touched.some((row) => ids.has(row.id!))) throw new Error("角色正则与全局正则编号重复，请先核对");
+  if (touched.some((row) => ids.has(row.id!))) throw new Error("角色正则与全局正则状态已变化，请重新预览");
 }

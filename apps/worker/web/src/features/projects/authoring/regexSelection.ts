@@ -47,3 +47,45 @@ export function matchingRegexFiles<T extends Source & { entries: readonly { scri
         asset.entries.some((entry) => entry.scriptName.toLocaleLowerCase().includes(normalized)),
     );
 }
+
+export function formatRegexBatchPickError(
+  totalSelected: number,
+  loadedCount: number,
+  errors: readonly string[],
+): string | null {
+  if (errors.length === 0) return null;
+  if (loadedCount > 0) {
+    return `本次选中的 ${totalSelected} 个文件中有 ${errors.length} 个读取失败，为避免漏传正则已暂停保存：${errors.join(" ")}`;
+  }
+  return errors.join(" ");
+}
+
+export function regexUploadBlockReason(input: { regexError: string | null; hasPendingRegex: boolean }): string | null {
+  if (!input.regexError) return null;
+  return input.hasPendingRegex
+    ? "有正则文件读取失败，为避免漏传正则，请先修正后重新选择，或点击「忽略失败提示，仅保留已选文件」后再保存。"
+    : "所选正则文件读取失败，请重新选择有效的正则文件后再试。";
+}
+
+export function draftFileErrorBlockReason(input: {
+  worldbookError: string | null;
+  regexError: string | null;
+  startError: string | null;
+  hasPendingRegex: boolean;
+}): string | null {
+  if (input.regexError) {
+    return regexUploadBlockReason({ regexError: input.regexError, hasPendingRegex: input.hasPendingRegex });
+  }
+  if (input.worldbookError) {
+    return "所选世界书文件读取失败，请重新选择或撤销后再试。";
+  }
+  if (input.startError) {
+    return "所选开局设定文件读取失败，请重新选择或撤销后再试。";
+  }
+  return null;
+}
+
+export function regexReplacementNotice(savedRegexCount: number, pendingRegexCount: number): string | null {
+  if (savedRegexCount <= 0 || pendingRegexCount <= 0) return null;
+  return `当前草稿已保存 ${savedRegexCount} 条正则；保存本次新选的 ${pendingRegexCount} 条后会整体替换原有正则，不会自动追加合并。如需保留原有正则，请一并选择全部文件。`;
+}

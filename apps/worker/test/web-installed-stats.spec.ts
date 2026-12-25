@@ -106,10 +106,31 @@ describe("project installation state", () => {
     expect(createInstallationStateLookup({ instances: [unknown, changed], failures })(project)).toBe("localChanged");
   });
 
-  it("reports incomplete scans only for matched installations", () => {
+  it("reports incomplete scans only for matched installations and needsRepair when ambiguous items match projectId", () => {
     expect(createInstallationStateLookup({ instances: [unknown], failures: [] })(project)).toBe("scanIncomplete");
     expect(createInstallationStateLookup({ instances: [clean], failures })(project)).toBe("scanIncomplete");
     expect(createInstallationStateLookup({ instances: [], failures })(project)).toBe("notInstalled");
+    expect(
+      createInstallationStateLookup({
+        instances: [clean],
+        failures: [],
+        ambiguous: [{ location: "命定之诗", reason: "重复副本", guidance: "重新安装", projectId: project.id }],
+      })(project),
+    ).toBe("needsRepair");
+    expect(
+      createInstallationStateLookup({
+        instances: [],
+        failures: [],
+        ambiguous: [{ location: "命定之诗", reason: "残留", guidance: "重新安装", projectId: project.id }],
+      })(project),
+    ).toBe("needsRepair");
+    expect(
+      createInstallationStateLookup({
+        instances: [clean],
+        failures: [],
+        ambiguous: [{ location: "命定之诗", reason: "其他作品", guidance: "重新安装", projectId: "other-project" }],
+      })(project),
+    ).toBe("upToDate");
   });
 });
 

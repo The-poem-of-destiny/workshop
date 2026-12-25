@@ -66,6 +66,7 @@ const installLabels: Record<InstallState, string> = {
   updateAvailable: "更新",
   localChanged: "更新（覆盖本地修改）",
   scanIncomplete: "修复安装",
+  needsRepair: "修复并重新安装",
   versionUnknown: "预览应用当前版",
 };
 
@@ -303,6 +304,9 @@ export function DetailInstallCard({
 }: DetailInstallation & { project: ProjectSummary; loggedIn: boolean; onLogin: () => void }) {
   const installState = installationState(project);
   const showInstallButton = canInstallToNewLocation(project, installState, installationScan);
+  const hasInstalledInstance = installationScan
+    ? installationScan.instances.some((instance) => instance.projectId === project.id)
+    : installState !== "notInstalled" && installState !== "needsRepair";
   return (
     <section
       className={`${RAIL_SECTION_CLASS} border-accent/30 bg-[linear-gradient(160deg,rgba(207,169,110,0.08),var(--surface)_65%)]`}
@@ -317,6 +321,8 @@ export function DetailInstallCard({
         <p className={INSTALLED_STATUS_CLASS}>本地条目有改动，预览后可选择替换更新</p>
       ) : installState === "versionUnknown" ? (
         <p className={INSTALLED_STATUS_CLASS}>已安装，本地版本未知</p>
+      ) : installState === "needsRepair" ? (
+        <p className={INSTALLED_STATUS_CLASS}>检测到该作品存在异常或残留内容，可直接修复并重新安装</p>
       ) : installState === "scanIncomplete" ? (
         <p className={INSTALLED_STATUS_CLASS}>已安装（需重新核对内容）</p>
       ) : null}
@@ -337,7 +343,7 @@ export function DetailInstallCard({
               type="button"
               className={`${DETAIL_PRIMARY_BTN_CLASS} min-h-9.5 flex-auto`}
               disabled={installing || installState === "upToDate"}
-              onClick={() => onUpdate(project)}
+              onClick={() => (installState === "needsRepair" ? onInstall(project) : onUpdate(project))}
             >
               {installing ? "处理中…" : installLabels[installState]}
             </button>
@@ -355,7 +361,7 @@ export function DetailInstallCard({
           {import.meta.env.VITE_WORKSHOP_MANUAL_ASSOCIATION === "1" ? (
             <ManualContentProjectEntry project={project} disabled={installing} />
           ) : null}
-          {installState !== "notInstalled" ? (
+          {installState !== "notInstalled" && hasInstalledInstance ? (
             <button
               type="button"
               className={`${DETAIL_ACTION_BTN_CLASS} min-h-9.5 flex-auto`}

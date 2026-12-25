@@ -7,7 +7,14 @@ import type {
 } from "@workshop/contracts/install";
 import { cloneValue, isRegExp } from "@workshop/domain";
 import { extractStartPackEntries, type PackKind, type StartContentPack } from "@workshop/domain/start-pack";
-import { entryIdentity, LEGACY_META_BLOCK, LEGACY_META_END, LEGACY_META_START } from "./workshop-yaml.js";
+import { projectRegex, projectWorldbook } from "./host-projection.js";
+import {
+  entryIdentity,
+  LEGACY_META_BLOCK,
+  LEGACY_META_END,
+  LEGACY_META_START,
+  stripCanonicalEntryContent,
+} from "./workshop-yaml.js";
 export type Row = {
   [key: string]: unknown;
   uid?: number;
@@ -105,6 +112,7 @@ export type Group = {
   regex: Row[];
   start: StartContentPack | null;
   bookFormat?: "native" | "legacy";
+  regexFormat?: "native" | "legacy";
   invalid?: boolean;
   seenBooks?: Set<string>;
 };
@@ -124,10 +132,8 @@ export type Discovery = {
   groups: Map<string, Group>;
   scan: InstallScan;
   ambiguousBooks: Set<string>;
-  bookProjectBlockers: Map<string, Map<string, Set<string>>>;
-  regexProjectBlockers: Map<string, Set<string>>;
   startContainerReasons: Set<string>;
-  startProjectBlockers: Map<string, Set<string>>;
+  regexClaims: Map<string, Identity[]>;
   repairTargets: Map<string, RepairTarget>;
 };
 export type SessionComparison = {
@@ -150,6 +156,13 @@ export interface ComparisonCache {
   set(instanceId: string, projectId: string, worldbook: string | null, comparison: SessionComparison): void;
   delete(instanceId: string): void;
 }
+export type CleanupTargets = {
+  bookRowsByBook: Map<string, Row[]>;
+  regexRows: Row[];
+  startExtraKeys: string[];
+  recordIds: string[];
+  manifestProjectId?: string;
+};
 export type Plan = {
   keepStart: boolean;
   keepRegex: boolean;
@@ -157,6 +170,7 @@ export type Plan = {
   // A move receipt identifies the reviewed source. The scan identifies the new location.
   movedBookId?: string;
   regexRuleKeys?: Record<string, string>;
+  cleanup: CleanupTargets;
   snapshot: Snapshot;
   scopeWorldbooks: string[];
   old: Group | null | undefined;
@@ -230,7 +244,28 @@ export function stable(value: unknown): string {
       .join(",")}}`;
   return JSON.stringify(value) ?? "null";
 }
-function payload(row: Row): Row {
+function canonicalWorldbookPayload(row: Row): Row {
+  const cleaned = copy(row);
+  for (const field of [cleaned.extra, cleaned.extensions]) {
+    if (field) {
+      for (const key of ["cw_project_id", "cw_project_version", "cw_entry_key", "cw_instance_id"]) {
+        delete field[key];
+      }
+    }
+  }
+  if (cleaned.extra && Object.keys(cleaned.extra).length === 0) delete cleaned.extra;
+  if (cleaned.extensions && Object.keys(cleaned.extensions).length === 0) delete cleaned.extensions;
+  const projected = projectWorldbook(cleaned);
+  delete projected.uid;
+  if (typeof projected.content === "string") {
+    projected.content = stripCanonicalEntryContent(projected.content);
+  }
+  return projected;
+}
+
+function canonicalPayload(kind: InstallDiff["kind"], row: Row): Row {
+  if (kind === "regex") return projectRegex(row);
+  if (kind === "worldbook") return canonicalWorldbookPayload(row);
   const result = copy(row);
   delete result.uid;
   if (result.extensions) {
@@ -377,19 +412,23 @@ export function startDifferences(
     .map((k) => ({ kind: "start" as const, key: k, before: a.get(k) ?? null, after: b.get(k) ?? null }));
 }
 export function differences(kind: InstallDiff["kind"], before: Row[], after: Row[]): InstallDiff[] {
-  const yamlKey = (row: Row) => {
+  const rowEntryKey = (row: Row) => {
     try {
-      return entryIdentity(String(row.content ?? ""))?.key ?? null;
+      return identity(row)?.key ?? entryIdentity(String(row.content ?? ""))?.key ?? null;
     } catch {
-      return null;
+      try {
+        return entryIdentity(String(row.content ?? ""))?.key ?? null;
+      } catch {
+        return null;
+      }
     }
   };
   const key = (row: Row, index: number) =>
     kind === "regex"
       ? String(row.id ?? index)
-      : String(yamlKey(row) ?? row.extensions?.cw_entry_key ?? row.extra?.cw_entry_key ?? row.uid ?? index);
-  const a = new Map(before.map((row, index) => [key(row, index), stable(payload(row))]));
-  const b = new Map(after.map((row, index) => [key(row, index), stable(payload(row))]));
+      : String(rowEntryKey(row) ?? row.extensions?.cw_entry_key ?? row.extra?.cw_entry_key ?? row.uid ?? index);
+  const a = new Map(before.map((row, index) => [key(row, index), stable(canonicalPayload(kind, row))]));
+  const b = new Map(after.map((row, index) => [key(row, index), stable(canonicalPayload(kind, row))]));
   const changes = [...new Set([...a.keys(), ...b.keys()])]
     .filter((k) => a.get(k) !== b.get(k))
     .map((k) => ({ kind, key: k, before: a.get(k) ?? null, after: b.get(k) ?? null }));

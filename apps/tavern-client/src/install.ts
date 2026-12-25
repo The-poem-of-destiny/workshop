@@ -1,4 +1,5 @@
 import type { InstallIntent, InstallPreview } from "@workshop/contracts/install";
+import { projectWorldbook } from "./host-projection.js";
 import { capture, discover } from "./install-discovery.js";
 import type { DiscoverOptions } from "./install-discovery-helpers.js";
 import { extractDiagnostic, InstallDiagnosticError } from "./install-error.js";
@@ -8,6 +9,7 @@ import {
   type InstallHost,
   identity,
   type Plan,
+  type RecordSet,
   type Row,
   type SessionComparison,
   stable,
@@ -21,6 +23,8 @@ import {
   type RepairPreview,
 } from "./install-repair.js";
 import { applyPlan, InstallWriteError } from "./installation.js";
+import { conflictingBookIdentities } from "./project-ownership.js";
+import { ruleIdentity } from "./regex-identity.js";
 import { entryIdentity, indexProject, readIndex, updateIndexAutoHeal, writeEntry } from "./workshop-yaml.js";
 
 function safeReadIndex(rows: Row[]) {
@@ -31,12 +35,13 @@ function safeReadIndex(rows: Row[]) {
   }
 }
 
-function convertBookGroups(rows: Row[], groups: Group[], blockedProjectIds?: ReadonlyMap<string, Set<string>>) {
+function convertBookGroups(rows: Row[], groups: Group[]) {
   let next = rows;
   let converted = 0;
   let skipped = 0;
+  const convertedInstanceIds: string[] = [];
   for (const group of groups) {
-    if (group.invalid || blockedProjectIds?.has(group.instance.projectId)) {
+    if (group.invalid || group.book.some(conflictingBookIdentities)) {
       skipped++;
       continue;
     }
@@ -56,11 +61,35 @@ function convertBookGroups(rows: Row[], groups: Group[], blockedProjectIds?: Rea
         prior ?? indexProject(group.instance.projectId, group.instance.version),
       );
       converted++;
+      convertedInstanceIds.push(group.instance.instanceId);
     } catch {
       skipped++;
     }
   }
-  return { next, converted, skipped };
+  return { next, converted, skipped, convertedInstanceIds };
+}
+
+function upgradeConvertedRecord(record: RecordSet): RecordSet {
+  const upgradedBook = record.baseline.book.map((row) => {
+    try {
+      const id = identity(row);
+      return id ? projectWorldbook(writeEntry(row, id)) : row;
+    } catch {
+      return row;
+    }
+  });
+  const hasLegacyRegex = record.baseline.regex.some((row) => !ruleIdentity(row.id, ""));
+  return {
+    ...record,
+    instance: {
+      ...record.instance,
+      source: hasLegacyRegex ? "legacy" : "native",
+    },
+    baseline: {
+      ...record.baseline,
+      book: upgradedBook,
+    },
+  };
 }
 
 function normalizeScanWorldbooks(worldbooks: unknown): string[] | undefined {
@@ -145,15 +174,37 @@ export function createInstallManager(host: InstallHost, options: InstallPlanOpti
     try {
       const snapshot = await captureConfirmedScope(host, worldbooks, "转换");
       const found = await discover(snapshot);
+      const convertedInstanceIds: string[] = [];
       for (const [name, rows] of snapshot.books) {
         const groups = [...found.groups.values()].filter(
           (group) => group.instance.location.worldbook === name && group.book.length,
         );
-        const batch = convertBookGroups(rows, groups, found.bookProjectBlockers.get(name));
+        const batch = convertBookGroups(rows, groups);
         skipped += batch.skipped;
         if (!batch.converted) continue;
         await applyBookUpdate(host, name, rows, batch.next, snapshot.names, snapshot.character);
         converted += batch.converted;
+        convertedInstanceIds.push(...batch.convertedInstanceIds);
+      }
+      const recordIdsToUpgrade = convertedInstanceIds.filter((id) => {
+        const record = snapshot.records[id];
+        return Boolean(record && !record.scriptSnapshot && !record.pending);
+      });
+      if (recordIdsToUpgrade.length > 0) {
+        try {
+          await host.saveRecords((latest) => {
+            const next = { ...latest };
+            for (const id of recordIdsToUpgrade) {
+              const current = next[id];
+              if (current && !current.scriptSnapshot && !current.pending) {
+                next[id] = upgradeConvertedRecord(current);
+              }
+            }
+            return next;
+          });
+        } catch {
+          // Canonical comparison still handles stale records safely when storage is unavailable.
+        }
       }
       return { converted, skipped };
     } catch (error) {

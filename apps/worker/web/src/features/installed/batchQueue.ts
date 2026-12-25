@@ -1,4 +1,4 @@
-import type { InstallFileSet, InstallPreview, InstallProject } from "@workshop/contracts";
+import type { InstallAnomalyKind, InstallFileSet, InstallPreview, InstallProject } from "@workshop/contracts";
 import { DiagnosticError, formatUserErrorDetail } from "../../api";
 import {
   type InstallBridge,
@@ -6,7 +6,7 @@ import {
   InstallNotStartedError,
   UncertainInstallError,
 } from "../../lib/install-bridge";
-import { matchesInstallIntent } from "./installReview";
+import { matchesInstallIntent, previewAnomalies, previewNotices } from "./installReview";
 
 type Item = { id: string; title: string };
 type Outcome = Item & {
@@ -32,10 +32,16 @@ export type BatchOperationSummary = {
 export type BatchInstallTargetOptions = {
   targetWorldbook: string;
   createWorldbook?: boolean;
+  allowOverwriteAnomalies?: boolean;
 };
 export type BatchInstallTarget = BatchInstallTargetOptions & { targetCharacter: string | null };
 export type BatchStep =
-  { status: "succeeded"; result: InstallCompletion } | { status: "cancelled" } | { status: "skipped"; detail: string };
+  | { status: "succeeded"; result: InstallCompletion; detail?: string }
+  | { status: "cancelled" }
+  | { status: "skipped"; detail: string };
+export type BatchConfirmOptions = {
+  allowedAnomalyKinds?: ReadonlySet<InstallAnomalyKind> | "all";
+};
 type Job = Item & { run: () => Promise<BatchStep> };
 type BatchBridge = Pick<InstallBridge, "preview" | "cancel" | "confirm">;
 
@@ -43,18 +49,39 @@ type BatchBridge = Pick<InstallBridge, "preview" | "cancel" | "confirm">;
 // is not proof of a clean failure. Never run the next job on that assumption.
 class BatchPauseError extends DiagnosticError {}
 
-export async function confirmBatchPreview(bridge: BatchBridge, preview: InstallPreview): Promise<BatchStep> {
-  // Legacy hosts report lossy regex rewrites as free text, including when removing old rules.
-  if (preview.warnings?.length) {
+export async function confirmBatchPreview(
+  bridge: BatchBridge,
+  preview: InstallPreview,
+  options: BatchConfirmOptions = {},
+): Promise<BatchStep> {
+  const notices = previewNotices(preview);
+  const hostRiskNotices = notices.filter((notice) => notice.kind === "host_write_risk");
+  if (hostRiskNotices.length > 0) {
     await bridge.cancel(preview.previewId).catch(() => undefined);
-    return { status: "skipped", detail: `${preview.warnings.join(" ")} 请单独预览后确认。` };
+    return {
+      status: "skipped",
+      detail: `${hostRiskNotices.map((notice) => notice.message).join(" ")} 请单独预览后确认。`,
+    };
+  }
+  const anomalies = previewAnomalies(preview);
+  const allowedAnomalyKinds = options.allowedAnomalyKinds;
+  const unconfirmedAnomalies =
+    allowedAnomalyKinds === "all" ? [] : anomalies.filter((anomaly) => !allowedAnomalyKinds?.has(anomaly.kind));
+  if (unconfirmedAnomalies.length > 0) {
+    await bridge.cancel(preview.previewId).catch(() => undefined);
+    const summaries = unconfirmedAnomalies.map((anomaly) => anomaly.summary).join("；");
+    return { status: "skipped", detail: `检测到需要确认的异常或旧内容（${summaries}），请单独预览后确认。` };
   }
   try {
     const result = await bridge.confirm(preview.previewId);
     if (result.instanceId !== preview.instanceId || result.action !== preview.action) {
       throw new UncertainInstallError("partial_write", "酒馆返回的安装确认实例与预览不一致");
     }
-    return { status: "succeeded", result };
+    const postNotices = notices.filter(
+      (notice) => notice.kind === "unknown_ownership" || notice.kind === "shared_scope",
+    );
+    const detail = postNotices.length > 0 ? postNotices.map((notice) => notice.message).join(" ") : undefined;
+    return detail ? { status: "succeeded", result, detail } : { status: "succeeded", result };
   } catch (reason) {
     if (reason instanceof InstallNotStartedError) throw reason;
     const uncertain = reason instanceof UncertainInstallError ? reason : new UncertainInstallError("partial_write");
@@ -103,7 +130,12 @@ export async function runBatchQueue(
         continue;
       }
       controls.onCompleted(executed.result);
-      outcomes.push({ id, title, status: "succeeded" });
+      outcomes.push({
+        id,
+        title,
+        status: "succeeded",
+        ...(executed.detail ? { detail: executed.detail } : {}),
+      });
     } catch (reason) {
       if (reason instanceof BatchPauseError) {
         outcomes.push({
@@ -142,13 +174,15 @@ export async function runBatchQueue(
 function matchesBatchInstall(
   preview: InstallPreview,
   files: InstallFileSet,
+  project: InstallProject,
   { targetWorldbook, targetCharacter }: BatchInstallTarget,
 ) {
+  const hasAnomalies = previewAnomalies(preview).length > 0;
   return (
-    matchesInstallIntent({ action: "install" }, preview) &&
+    matchesInstallIntent({ action: "install", project }, preview) &&
     preview.target.worldbook === (files.worldbook ? targetWorldbook : null) &&
     preview.target.character === (files.regex || files.start ? targetCharacter : null) &&
-    preview.changes.every(({ kind }) => Boolean(files[kind]))
+    preview.changes.every(({ kind, after }) => Boolean(files[kind]) || (hasAnomalies && after === null))
   );
 }
 
@@ -159,7 +193,7 @@ export function installJobs(
   isCancelled: () => boolean,
 ): Job[] {
   let worldbookCreated = false;
-  const { targetCharacter, createWorldbook: create } = options;
+  const { targetCharacter, createWorldbook: create, allowOverwriteAnomalies } = options;
   const targetWorldbook = options.targetWorldbook.trim();
   return projects.map(({ id, title, load }) => ({
     id,
@@ -180,13 +214,15 @@ export function installJobs(
         ...(hasWorldbook ? { targetWorldbook, createWorldbook } : {}),
       });
       const cancelled = isCancelled();
-      if (cancelled || !matchesBatchInstall(preview, files, { targetWorldbook, targetCharacter })) {
+      if (cancelled || !matchesBatchInstall(preview, files, project, { targetWorldbook, targetCharacter })) {
         await bridge.cancel(preview.previewId).catch(() => undefined);
         return cancelled
           ? { status: "cancelled" }
           : { status: "skipped", detail: "安装目标或内容已变化，请核对角色卡和世界书后单独安装。" };
       }
-      const step = await confirmBatchPreview(bridge, preview);
+      const step = await confirmBatchPreview(bridge, preview, {
+        allowedAnomalyKinds: allowOverwriteAnomalies ? "all" : undefined,
+      });
       if (step.status === "succeeded" && createWorldbook) worldbookCreated = true;
       return step;
     },

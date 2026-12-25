@@ -368,6 +368,7 @@ const installationHost: InstallHost = {
     (updater, options) => updateTavernRegexesWith(updater, options),
     {
       context: getSillyTavernContext,
+      editor: () => hostWindow().document.querySelector<HTMLInputElement>("#character_json_data"),
       request: (url, init) => hostWindow().fetch(url, init),
     },
   ),

@@ -30,8 +30,9 @@ import {
 } from "./install-model.js";
 import { hasLegacyRegexManifestCleanup, plannedBookRows, touchedBookNames } from "./install-preview.js";
 import { InstallStorageError } from "./install-storage-error.js";
-import { writeExternalPackSlot } from "./pack-host.js";
-import { mergeRules, verifyRuleScope } from "./regex-identity.js";
+import { deleteExternalPackKey, writeExternalPackSlot } from "./pack-host.js";
+import { mergeRules, ruleIdentity, verifyRuleScope } from "./regex-identity.js";
+import { writeEntry } from "./workshop-yaml.js";
 import { worldbookFilenameError } from "./worldbook-filename.js";
 
 interface RecordChange {
@@ -84,10 +85,28 @@ function resolvedAuthorTokenEstimate(intent: Plan["intent"], old: Plan["old"]) {
   return summarizeAuthorEstimate(old?.instance.authorTokenEstimate);
 }
 
+function upgradeBookBaselineToNative(rows: Row[]): Row[] {
+  return rows.map((row) => {
+    try {
+      const id = identity(row);
+      return id ? projectWorldbook(writeEntry(row, id)) : row;
+    } catch {
+      return row;
+    }
+  });
+}
+
 // A move changes location, not the installed version or its comparison baseline.
 function migrationRecord(plan: Plan, current: RecordSet | undefined, pending: boolean): RecordSet {
   // Even when comparison is unavailable, a card-linked record can still own UUIDs.
-  const baseline = isBookHistory(current) ? recordedBaseline(current, plan.old!.instance.version) : current?.baseline;
+  const rawBaseline = isBookHistory(current)
+    ? recordedBaseline(current, plan.old!.instance.version)
+    : current?.baseline;
+  const baseline =
+    rawBaseline && !pending && !current?.scriptSnapshot
+      ? { ...rawBaseline, book: upgradeBookBaselineToNative(rawBaseline.book) }
+      : rawBaseline;
+  const hasLegacyRegex = Boolean(baseline?.regex.some((row) => !ruleIdentity(row.id, "")));
   return {
     ...(pending
       ? {
@@ -101,6 +120,7 @@ function migrationRecord(plan: Plan, current: RecordSet | undefined, pending: bo
     instance: {
       ...plan.old!.instance,
       location: plan.result.target,
+      ...(!pending && !hasLegacyRegex ? { source: "native" as const } : {}),
       ...(!baseline ? { state: "baselineUnknown" as const } : {}),
     },
     // Keep missing regex UUIDs as evidence of locally removed rows.
@@ -150,6 +170,42 @@ async function persistPending(host: InstallHost, plan: Plan, fresh: Snapshot): P
   return after;
 }
 
+async function appendInstallStaleRecordRemovals(
+  fresh: Snapshot,
+  plan: Plan,
+  seenIds: Set<string>,
+  changes: RecordChange[],
+) {
+  const { intent, result } = plan;
+  if (intent.action !== "install") return;
+  const discovered = await discover(fresh, undefined, { sliceBudgetMs: Number.POSITIVE_INFINITY });
+  for (const pendingId of discovered.vacantRecords) {
+    const record = fresh.records[pendingId];
+    if (record?.pending && !seenIds.has(pendingId) && record.instance.projectId === intent.project?.id) {
+      seenIds.add(pendingId);
+      changes.push({ id: pendingId, before: record });
+    }
+  }
+  if (!result.target.worldbook || !intent.project?.id) return;
+  for (const instance of discovered.scan.instances) {
+    if (
+      seenIds.has(instance.instanceId) ||
+      instance.projectId !== intent.project.id ||
+      instance.location.worldbook !== result.target.worldbook ||
+      instance.location.character ||
+      instance.entryCount !== 0 ||
+      instance.regexCount !== 0 ||
+      instance.startCount !== 0
+    )
+      continue;
+    const ghostRecord = fresh.records[instance.instanceId];
+    if (ghostRecord && !ghostRecord.pending) {
+      seenIds.add(instance.instanceId);
+      changes.push({ id: instance.instanceId, before: ghostRecord });
+    }
+  }
+}
+
 async function persistComplete(host: InstallHost, plan: Plan, fresh: Snapshot, before: RecordSet | undefined) {
   const { old, intent, result, book, regex, start } = plan;
   const id = result.instanceId;
@@ -177,41 +233,38 @@ async function persistComplete(host: InstallHost, plan: Plan, fresh: Snapshot, b
     };
   }
   const changes: RecordChange[] = [{ id, before, after }];
+  const seenIds = new Set<string>([id]);
+  for (const cleanupId of plan.cleanup.recordIds) {
+    if (seenIds.has(cleanupId)) continue;
+    const stale = fresh.records[cleanupId];
+    if (stale) {
+      seenIds.add(cleanupId);
+      changes.push({ id: cleanupId, before: stale });
+    }
+  }
   if (after && (intent.action === "install" || intent.action === "migrate")) {
-    for (const [key, previous] of supersededBookHistory(fresh.records, after.instance))
-      changes.push({ id: key, before: previous });
-  }
-  if (intent.action === "install") {
-    const discovered = await discover(fresh, undefined, { sliceBudgetMs: Number.POSITIVE_INFINITY });
-    const seenIds = new Set<string>([id]);
-    for (const pendingId of discovered.vacantRecords) {
-      const record = fresh.records[pendingId];
-      if (record?.pending && !seenIds.has(pendingId) && record.instance.projectId === intent.project?.id) {
-        seenIds.add(pendingId);
-        changes.push({ id: pendingId, before: record });
-      }
-    }
-    if (result.target.worldbook && intent.project?.id) {
-      for (const instance of discovered.scan.instances) {
-        if (
-          !seenIds.has(instance.instanceId) &&
-          instance.projectId === intent.project.id &&
-          instance.location.worldbook === result.target.worldbook &&
-          !instance.location.character &&
-          instance.entryCount === 0 &&
-          instance.regexCount === 0 &&
-          instance.startCount === 0
-        ) {
-          const ghostRecord = fresh.records[instance.instanceId];
-          if (ghostRecord && !ghostRecord.pending) {
-            seenIds.add(instance.instanceId);
-            changes.push({ id: instance.instanceId, before: ghostRecord });
-          }
-        }
+    for (const [key, previous] of supersededBookHistory(fresh.records, after.instance)) {
+      if (!seenIds.has(key)) {
+        seenIds.add(key);
+        changes.push({ id: key, before: previous });
       }
     }
   }
+  await appendInstallStaleRecordRemovals(fresh, plan, seenIds, changes);
   await changeRecords(host, changes);
+}
+
+async function cleanupJournalFreeRecords(host: InstallHost, plan: Plan, fresh: Snapshot) {
+  const changes: RecordChange[] = [];
+  for (const cleanupId of plan.cleanup.recordIds) {
+    const stale = fresh.records[cleanupId];
+    if (stale) {
+      changes.push({ id: cleanupId, before: stale });
+    }
+  }
+  if (changes.length > 0) {
+    await changeRecords(host, changes);
+  }
 }
 
 // Keep host diagnostics out of the primary player-facing receipt while preserving them in `diagnostic`.
@@ -356,9 +409,14 @@ function unchangedBookUpdate(plan: Plan, name: string) {
     plan.intent.action !== "update" ||
     name !== plan.old?.instance.location.worldbook ||
     name !== plan.result.target.worldbook ||
-    plan.result.changes.some((change) => change.kind === "worldbook")
+    plan.result.changes.some((change) => change.kind === "worldbook") ||
+    plan.result.anomalies?.some(
+      (a) => a.scope === "worldbook" && a.kind !== "baseline_unknown" && a.kind !== "local_modified",
+    )
   )
     return false;
+  const extraCleanup = plan.cleanup.bookRowsByBook.get(name)?.length ?? 0;
+  if (extraCleanup > plan.old.book.length) return false;
   // The preview allocates fresh UIDs even for a repeat of an already completed update.
   const contents = (rows: Row[]) => stable(rows.map(({ uid: _uid, ...rest }) => rest));
   return contents(plan.old.book) === contents(plan.book);
@@ -418,41 +476,54 @@ function alreadyApplied(plan: Plan, fresh: Snapshot) {
     !intent.bindWorldbook &&
     !intent.createWorldbook &&
     result.changes.length === 0 &&
-    old?.instance.state === "clean" &&
+    (result.anomalies?.length ?? 0) === 0 &&
+    plan.cleanup.recordIds.length === 0 &&
+    old?.instance.source === "native" &&
+    old.instance.state === "clean" &&
     old.instance.version === intent.project?.version &&
     stable(old.instance.location) === stable(result.target) &&
     stable(current.regexRuleKeys) === stable(plan.regexRuleKeys)
   );
 }
 
-function changesOpening(plan: Plan) {
-  return !plan.keepStart && plan.intent.action !== "migrate" && stable(plan.old?.start ?? null) !== stable(plan.start);
+function desiredStartPackContainer(plan: Plan, current: unknown) {
+  const projectId = plan.intent.project?.id ?? plan.old!.instance.projectId;
+  let next = current;
+  for (const extraKey of plan.cleanup.startExtraKeys) {
+    next = deleteExternalPackKey("start", next, extraKey);
+  }
+  return writeExternalPackSlot("start", next, projectId, plan.start);
+}
+
+function changesOpening(plan: Plan, fresh?: Snapshot) {
+  if (plan.keepStart || plan.intent.action === "migrate") return false;
+  if (plan.cleanup.startExtraKeys.length > 0) return true;
+  if (fresh && (plan.start || plan.old?.start)) {
+    const desired = desiredStartPackContainer(plan, fresh.packs?.start ?? null);
+    return stable(fresh.packs?.start ?? null) !== stable(desired);
+  }
+  return stable(plan.old?.start ?? null) !== stable(plan.start);
 }
 
 // Finish all available read-only checks before creating a book or persisting
 // any intent. The host callbacks still need their own last-moment checks.
 async function preflightChanges(host: InstallHost, plan: Plan, fresh: Snapshot) {
   const { intent, old, result, book, regex } = plan;
-  if (changesOpening(plan)) {
+  if (changesOpening(plan, fresh)) {
     requireOpeningWriter(host);
-    const desired = writeExternalPackSlot(
-      "start",
-      fresh.packs?.start ?? null,
-      intent.project?.id ?? old!.instance.projectId,
-      plan.start,
-    );
+    const desired = desiredStartPackContainer(plan, fresh.packs?.start ?? null);
     await host.preflightStart?.(fresh.packs?.start, desired);
   } else if (plan.start && intent.action !== "migrate") {
     await host.preflightStart?.(fresh.packs?.start, fresh.packs?.start);
   }
   const moving = await verifyBookMove(host, plan, fresh);
-  const touched = touchedBookNames(fresh, old, intent, result.target.worldbook, book);
+  const touched = touchedBookNames(fresh, old, intent, result.target.worldbook, book, plan.cleanup);
   for (const name of touched) {
     if (name === moving?.source || name === moving?.target || !fresh.books.has(name)) continue;
     await host.verifyBookSave?.(name);
   }
-  if (!plan.keepRegex && intent.action !== "migrate" && (old?.regex.length || regex.length)) {
-    const desired = mergeRules(fresh.regex, old?.regex ?? [], regex);
+  if (!plan.keepRegex && intent.action !== "migrate" && (plan.cleanup.regexRows.length || regex.length)) {
+    const desired = mergeRules(fresh.regex, plan.cleanup.regexRows, regex);
     await host.preflightRegex?.(fresh.regex, desired);
   }
   return { touched, moving };
@@ -461,7 +532,7 @@ async function preflightChanges(host: InstallHost, plan: Plan, fresh: Snapshot) 
 async function confirmSnapshot(host: InstallHost, plan: Plan) {
   try {
     const fresh = await capture(host, plan.scopeWorldbooks);
-    if (plan.intent.action !== "migrate") verifyRuleScope(host, plan.old?.regex ?? [], plan.regex, fresh);
+    if (plan.intent.action !== "migrate") verifyRuleScope(host, plan.cleanup.regexRows, plan.regex, fresh);
     const signature = (s: Snapshot) => stable({ ...s, globalRegexIds: undefined, books: [...s.books] });
     if (signature(fresh) !== signature(plan.snapshot)) throw new Error("预览后内容或角色状态已改变，请重新查看 diff");
     return fresh;
@@ -552,7 +623,7 @@ export async function applyPlan(
         checkContext();
         checkCancelled();
         const before = fresh.books.get(name) ?? [];
-        const desired = plannedBookRows(fresh, old, intent, target, book, name, before);
+        const desired = plannedBookRows(fresh, old, intent, target, book, name, before, plan.cleanup);
         if (unchangedBookUpdate(plan, name) || stable(before) === stable(desired)) continue;
         let lostReceipt = false;
         try {
@@ -579,15 +650,15 @@ export async function applyPlan(
       }
     };
     const applyRegex = async () => {
-      if (plan.keepRegex || !((old?.regex.length ?? 0) || regex.length)) return;
+      if (plan.keepRegex || !(plan.cleanup.regexRows.length || regex.length)) return;
       checkContext();
-      const desiredRegex = mergeRules(fresh.regex, old?.regex ?? [], regex);
+      const desiredRegex = mergeRules(fresh.regex, plan.cleanup.regexRows, regex);
       if (stable(desiredRegex) === stable(fresh.regex)) return;
       await writeHost(() =>
         host.updateRegex((rows) => {
           checkContext(rejectComparison);
           if (stable(rows) !== stable(fresh.regex)) rejectComparison("当前角色卡的正则已变化，请重新检查");
-          verifyRuleScope(host, old?.regex ?? [], regex);
+          verifyRuleScope(host, plan.cleanup.regexRows, regex);
           return propose(desiredRegex);
         }),
       );
@@ -598,7 +669,7 @@ export async function applyPlan(
       await applyBooks();
     } else if (
       (intent.action === "uninstall" || (intent.action === "update" && !regex.length)) &&
-      hasLegacyRegexManifestCleanup(fresh, old, intent)
+      hasLegacyRegexManifestCleanup(fresh, old, intent, plan.cleanup)
     ) {
       // Remove character regexes before cleaning legacy regex manifests in worldbooks
       // so a failed regex deletion never orphans unowned UUID regexes.
@@ -608,18 +679,17 @@ export async function applyPlan(
       await applyBooks();
       await applyRegex();
     }
-    if (changesOpening(plan)) {
+    if (changesOpening(plan, fresh)) {
       const { updatePack, packs } = host;
       if (!updatePack || !packs) throw new Error("当前客户端宿主不支持开局设定槽位写入");
       const expectedBefore = fresh.packs?.start ?? null;
-      const projectId = intent.project?.id ?? old!.instance.projectId;
       let desiredAfter: unknown;
       checkContext();
       await writeHost(() =>
         updatePack.call(host, "start", (current) => {
           checkContext(rejectComparison);
           if (stable(current ?? null) !== stable(expectedBefore)) rejectComparison("角色开局设定已改变，请重新预览");
-          desiredAfter = writeExternalPackSlot("start", current, projectId, plan.start);
+          desiredAfter = desiredStartPackContainer(plan, current);
           return propose(desiredAfter);
         }),
       );
@@ -628,6 +698,7 @@ export async function applyPlan(
     }
     if (host.character() !== fresh.character) throw new Error("角色已改变，请重新扫描");
     if (!plan.journalFree) await persistComplete(host, plan, fresh, recordBeforeCompletion);
+    else await cleanupJournalFreeRecords(host, plan, fresh);
     updateSessionComparison(plan, comparisons, host.comparisonCache, checkCancelled);
     const finalScopeWorldbooks = [
       ...new Set([...plan.scopeWorldbooks, ...(target ? [target] : []), ...touched]),

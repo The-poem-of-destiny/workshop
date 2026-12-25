@@ -1,11 +1,13 @@
-import { cloneValue } from "@workshop/domain";
+import { cloneValue, hasOwn } from "@workshop/domain";
 import { checkCharacterFilename } from "./character-target.js";
+import { coerceSubstituteRegex } from "./host-projection.js";
 import { type Row, stable } from "./install-model.js";
 
 type Context = ReturnType<NonNullable<typeof SillyTavern.getContext>>;
 export type RegexPersistence = {
   context: () => Context | undefined;
   request: typeof fetch;
+  editor?: () => { value: string } | null;
 };
 
 const placement = [
@@ -28,7 +30,7 @@ export function rawRule(row: Row) {
     trimStrings: row.trim_strings,
     replaceString: row.replace_string,
     placement: placement.filter(([key]) => source[key] === true).map(([, value]) => value),
-    substituteRegex: 0,
+    substituteRegex: coerceSubstituteRegex(row.substitute_regex ?? row.substituteRegex),
     minDepth: row.min_depth,
     maxDepth: row.max_depth,
     markdownOnly: destination.display,
@@ -98,7 +100,15 @@ function preserveRaw(raw: Row[], before: Row[], next: Row[]) {
     // onto the verified raw rule, including when the only change is its name.
     const previous: Row = rawRule(original);
     const updated: Row = { ...raw[index] };
-    for (const [key, value] of Object.entries(rawRule(row))) {
+    const incomingRaw = rawRule(row);
+    const hasExplicitSubstitute = hasOwn(row, "substitute_regex") || hasOwn(row, "substituteRegex");
+    for (const [key, value] of Object.entries(incomingRaw)) {
+      if (key === "substituteRegex") {
+        if (hasExplicitSubstitute && stable(value) !== stable(updated[key])) {
+          updated[key] = value;
+        }
+        continue;
+      }
       if (stable(value) === stable(previous[key])) continue;
       if (key === "placement" && Array.isArray(updated.placement) && Array.isArray(value)) {
         // Only toggle sources represented in the helper. Preserve other host extensions.
@@ -110,11 +120,56 @@ function preserveRaw(raw: Row[], before: Row[], next: Row[]) {
     }
     return updated;
   });
-  // Unrelated duplicates may remain, but never infer which duplicate was removed.
+  // Unrelated duplicates may remain untouched, and removing ALL copies of a duplicated
+  // target-owned ID (used === 0) is unambiguous. Never infer partial removal of duplicates
+  // or any removal/edit of missing-ID rows.
   for (const [id, indices] of prior) {
-    if ((!id || indices.length > 1) && used.get(id) !== indices.length) throw Error(ambiguous);
+    const keptCount = used.get(id) ?? 0;
+    if (!id && keptCount !== indices.length) throw Error(ambiguous);
+    if (id && indices.length > 1 && keptCount > 0 && keptCount !== indices.length) throw Error(ambiguous);
   }
   return result;
+}
+
+function mirrorRegexIntoJsonString(rawJson: string, next: Row[]): string | null {
+  try {
+    const parsed = JSON.parse(rawJson) as { data?: { extensions?: Record<string, unknown> } };
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    if (!parsed.data || typeof parsed.data !== "object" || Array.isArray(parsed.data)) return null;
+    if (
+      !parsed.data.extensions ||
+      typeof parsed.data.extensions !== "object" ||
+      Array.isArray(parsed.data.extensions)
+    ) {
+      parsed.data.extensions = {};
+    }
+    parsed.data.extensions.regex_scripts = cloneValue(next);
+    return JSON.stringify(parsed);
+  } catch {
+    return null;
+  }
+}
+
+async function syncRegexMirrors(io: RegexPersistence, ctx: Context, avatar: string, next: Row[]) {
+  if (typeof ctx.getOneCharacter === "function") {
+    try {
+      await ctx.getOneCharacter(avatar);
+    } catch {
+      // Disk and live runtime already verified; fallback to mirroring json_data directly below.
+    }
+  }
+  const latestCtx = io.context();
+  const id = latestCtx?.characterId;
+  const card = id != null && String(id).trim() ? latestCtx?.characters?.[Number(id)] : undefined;
+  if (card?.avatar === avatar && typeof card.json_data === "string" && card.json_data) {
+    const updatedCardJson = mirrorRegexIntoJsonString(card.json_data, next);
+    if (updatedCardJson) card.json_data = updatedCardJson;
+  }
+  const field = io.editor?.();
+  if (field && typeof field.value === "string" && field.value) {
+    const updatedEditorJson = mirrorRegexIntoJsonString(field.value, next);
+    if (updatedEditorJson) field.value = updatedEditorJson;
+  }
 }
 
 // The native API treats an empty avatar list as ALL characters. Construct only a
@@ -148,4 +203,5 @@ export async function runNativeRules(
   const live = selected(io.context());
   if (live.avatar !== avatar || stable(actual) !== expected || stable(live.raw) !== expected)
     throw Error("正则保存结果与酒馆不一致，请重新加载角色卡后核对");
+  await syncRegexMirrors(io, ctx, avatar, next);
 }

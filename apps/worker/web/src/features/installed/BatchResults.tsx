@@ -97,7 +97,16 @@ function BatchResults({
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="font-medium text-ink [overflow-wrap:anywhere]">{outcome.title}</span>
                 {outcome.detail ? (
-                  <span className="text-xs text-muted [overflow-wrap:anywhere]">{outcome.detail}</span>
+                  <span
+                    className={clsx(
+                      "text-xs [overflow-wrap:anywhere]",
+                      outcome.status === "succeeded"
+                        ? "mt-0.5 rounded-md border border-warning/35 bg-warning/8 px-2 py-1 leading-relaxed text-amber-200/95"
+                        : "text-muted",
+                    )}
+                  >
+                    {outcome.detail}
+                  </span>
                 ) : null}
                 <DiagnosticDetails
                   detail={outcome.diagnostic}

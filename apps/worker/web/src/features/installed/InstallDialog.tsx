@@ -18,7 +18,7 @@ import {
   InstallSuccessView,
   InstallTargetStep,
 } from "./InstallDialogSteps";
-import { formatLocationLabel, localChangeRisk, matchesInstallIntent } from "./installReview";
+import { formatLocationLabel, localChangeRisk, matchesInstallIntent, previewAnomalies } from "./installReview";
 
 interface InstallDialogContentProps {
   projectTitle: string;
@@ -57,7 +57,25 @@ export function InstallDialogContent(props: InstallDialogContentProps) {
   );
 }
 
-function reviewActions(action: InstallIntent["action"], risk: ReturnType<typeof localChangeRisk>) {
+export function reviewActions(
+  action: InstallIntent["action"],
+  risk: ReturnType<typeof localChangeRisk>,
+  hasAnomalies = false,
+) {
+  if (hasAnomalies) {
+    const confirmByAction: Record<InstallIntent["action"], string> = {
+      install: "确认清理并覆盖安装",
+      update: "确认清理并更新",
+      uninstall: "确认清理并卸载",
+      migrate: "确认清理并迁移",
+    };
+    return {
+      keep: "取消，保留现状",
+      confirm: confirmByAction[action],
+      keepStyle: "secondary",
+      confirmStyle: "destructive",
+    } as const;
+  }
   if (!risk)
     return {
       keep: "取消",
@@ -111,7 +129,8 @@ function InstallSession({
   const completedDispatched = useRef(false);
   const label = actionLabels[intent.action];
   const risk = preview && !stale ? localChangeRisk(preview) : null;
-  const decision = reviewActions(intent.action, risk);
+  const hasAnomalies = Boolean(preview && !stale && previewAnomalies(preview).length > 0);
+  const decision = reviewActions(intent.action, risk, hasAnomalies);
 
   const trimmedTarget = target.trim();
   const isTargetAlreadyBound =
@@ -342,24 +361,25 @@ function InstallSession({
       isTargetAlreadyBound={isTargetAlreadyBound}
     />
   );
-  const reviewButton = risk ? null : preview ? (
-    <Button
-      type="button"
-      variant="secondary"
-      disabled={busy || (stale && Boolean(installBlock))}
-      onClick={() => void revise()}
-    >
-      {stale ? "重新预览当前状态" : worldbookTarget ? "返回修改目标" : "重新核对"}
-    </Button>
-  ) : worldbookTarget || error ? (
-    <Button
-      type="button"
-      disabled={busy || Boolean(installBlock) || (worldbookTarget && !trimmedTarget)}
-      onClick={() => void prepare()}
-    >
-      {worldbookTarget ? label : "重试"}
-    </Button>
-  ) : null;
+  const reviewButton =
+    risk || (hasAnomalies && !worldbookTarget) ? null : preview ? (
+      <Button
+        type="button"
+        variant="secondary"
+        disabled={busy || (stale && Boolean(installBlock))}
+        onClick={() => void revise()}
+      >
+        {stale ? "重新预览当前状态" : worldbookTarget ? "返回修改目标" : "重新核对"}
+      </Button>
+    ) : worldbookTarget || error ? (
+      <Button
+        type="button"
+        disabled={busy || Boolean(installBlock) || (worldbookTarget && !trimmedTarget)}
+        onClick={() => void prepare()}
+      >
+        {worldbookTarget ? label : "重试"}
+      </Button>
+    ) : null;
   const successSubtitle = `「${projectTitle}」已${label}。`;
 
   return (

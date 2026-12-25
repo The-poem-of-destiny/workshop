@@ -10,6 +10,7 @@ import {
 } from "./draftFlush";
 import { type EditorRefresh, noteWrite, outcomeUnknown } from "./draftWrite";
 import type { EditableVersionTarget } from "./lazyVersionFork";
+import { regexUploadBlockReason } from "./regexSelection";
 import { type BeforeLocateResult, type MetadataField, useMetadataFeedback } from "./useMetadataFeedback";
 
 function saveSuccessNotice(result: DraftFlushResult): string {
@@ -83,6 +84,13 @@ export function useDraftMetadataActions(
       return;
     }
     if (feedback.first) return feedback.locate();
+    if (assets.regexAssets.length > 0 && !assets.regexUploaded) {
+      const regexBlock = regexUploadBlockReason({ regexError: assets.regexError, hasPendingRegex: true });
+      if (regexBlock) {
+        onError(regexBlock);
+        return;
+      }
+    }
     const scope = captureDraftFlushScope(assets);
     const { session, isCurrent } = scope;
     if (assets.worldbook && !assets.worldbookUploaded && worldbookEstimateDirty) {

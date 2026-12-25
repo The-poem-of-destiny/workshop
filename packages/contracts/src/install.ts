@@ -63,6 +63,7 @@ export type InstallAmbiguousItem = {
   location: string;
   reason: string;
   guidance: string;
+  projectId?: string;
   targetName?: string;
   repair?: InstallAmbiguousRepair;
 };
@@ -93,6 +94,27 @@ export type InstallDiff = {
   before: string | null;
   after: string | null;
 };
+export type InstallAnomalyKind =
+  | "existing_copy"
+  | "duplicate_entries"
+  | "legacy_format"
+  | "interrupted_record"
+  | "corrupted_artifact"
+  | "local_modified"
+  | "baseline_unknown"
+  | "shared_card_component";
+export type InstallPreviewAnomaly = {
+  kind: InstallAnomalyKind;
+  scope: "worldbook" | "regex" | "start" | "record";
+  summary: string;
+  count?: number;
+  location?: string;
+};
+export type InstallPreviewNoticeKind = "unknown_ownership" | "host_write_risk" | "shared_scope";
+export type InstallPreviewNotice = {
+  kind: InstallPreviewNoticeKind;
+  message: string;
+};
 export type InstallPreview = {
   previewId: string;
   instanceId: string;
@@ -102,6 +124,8 @@ export type InstallPreview = {
   bindingCharacter?: string;
   playerChanges: InstallDiff[];
   changes: InstallDiff[];
+  anomalies?: InstallPreviewAnomaly[];
+  notices?: InstallPreviewNotice[];
   warnings?: string[];
 };
 

@@ -1,23 +1,36 @@
-import type { InstallDiff, InstallInstance, ProjectSummary } from "@workshop/contracts";
+import type { InstallDiff, InstallInstance, InstallIntent, InstallPreview, ProjectSummary } from "@workshop/contracts";
 import { type ComponentType, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import {
   canInstallToNewLocation,
+  createInstallationStateLookup,
   type InstallScanRegexScope,
   type InstallState,
 } from "../web/src/features/installed/projectInstallState";
 
 // Dynamic path indirection keeps apps/worker/tsconfig.json (non-JSX) clean while web/tsconfig.json typechecks .tsx.
+const installDialogPath = "../web/src/features/installed/InstallDialog.tsx";
 const installDialogStepsPath = "../web/src/features/installed/InstallDialogSteps.tsx";
 const projectDetailPath = "../web/src/features/projects/ProjectDetail.tsx";
+const cardMoreMenuPath = "../web/src/features/projects/CardMoreMenu.tsx";
 
+const { reviewActions } = (await import(installDialogPath)) as {
+  reviewActions: (
+    action: InstallIntent["action"],
+    risk: "edited" | "unknown" | null,
+    hasAnomalies?: boolean,
+  ) => { keep: string; confirm: string; keepStyle: string; confirmStyle: string };
+};
 const { diffEntryTitle, InstallPreviewStep } = (await import(installDialogStepsPath)) as {
   diffEntryTitle: (change: InstallDiff, fallbackIndex: number) => string;
   InstallPreviewStep: ComponentType<Record<string, unknown>>;
 };
 const { DetailInstallCard } = (await import(projectDetailPath)) as {
   DetailInstallCard: ComponentType<Record<string, unknown>>;
+};
+const { CardMoreMenu } = (await import(cardMoreMenuPath)) as {
+  CardMoreMenu: ComponentType<Record<string, unknown>>;
 };
 
 function makeProject(entries: ProjectSummary["entries"]): ProjectSummary {
@@ -171,10 +184,67 @@ describe("DetailInstallCard & canInstallToNewLocation", () => {
     expect(notInstalledRegexMarkup).toContain("安装到角色卡 / 世界书");
     expect(notInstalledRegexMarkup).not.toContain("卸载");
   });
+  it("shows actionable '修复并重新安装' when scan.ambiguous references projectId", () => {
+    const project = makeProject({ worldbook: 2, regex: 1, start: 0 });
+    const withInstanceScan = {
+      instances: [makeInstance()],
+      failures: [],
+      scope: {
+        worldbooks: ["主世界书"],
+        character: "card-a.png",
+        regex: "current-character-only" as const,
+        otherCharacters: "not-scanned" as const,
+      },
+      ambiguous: [
+        {
+          location: "主世界书",
+          reason: "存在重复副本",
+          guidance: "可直接重新安装修复",
+          projectId: project.id,
+        },
+      ],
+    };
+    const lookupWithInstance = createInstallationStateLookup(withInstanceScan);
+    expect(lookupWithInstance(project)).toBe("needsRepair");
+    const markupWithInstance = renderInstallCard(project.entries, "needsRepair", withInstanceScan);
+    expect(markupWithInstance).toContain("修复并重新安装");
+    expect(markupWithInstance).not.toContain('disabled=""');
+    expect(markupWithInstance).toContain("卸载");
+
+    const orphanAmbiguousScan = { ...withInstanceScan, instances: [] };
+    expect(createInstallationStateLookup(orphanAmbiguousScan)(project)).toBe("needsRepair");
+    const markupOrphan = renderInstallCard(project.entries, "needsRepair", orphanAmbiguousScan);
+    expect(markupOrphan).toContain("修复并重新安装");
+    expect(markupOrphan).not.toContain("卸载");
+
+    const cardMenuMarkup = renderToStaticMarkup(
+      createElement(CardMoreMenu, {
+        project,
+        layout: "cards",
+        installState: "needsRepair",
+        installing: false,
+        subscribed: false,
+        subscribing: false,
+        canEdit: false,
+        canHide: false,
+        onOpen: () => {},
+        onInstall: () => {},
+        onUpdate: () => {},
+        onUninstall: () => {},
+      }),
+    );
+    expect(cardMenuMarkup).toContain("修复并重新安装");
+    expect(cardMenuMarkup).not.toContain(">更新<");
+    expect(cardMenuMarkup).not.toContain(">卸载<");
+  });
 });
 
-describe("InstallPreviewStep worldbook switch reset notice", () => {
-  function renderPreview(action: "install" | "update" | "uninstall" | "migrate", changes: InstallDiff[]): string {
+describe("InstallPreviewStep anomalies, notices, and worldbook switch reset notice", () => {
+  function renderPreview(
+    action: "install" | "update" | "uninstall" | "migrate",
+    changes: InstallDiff[],
+    extra: Partial<InstallPreview> = {},
+  ): string {
     return renderToStaticMarkup(
       createElement(InstallPreviewStep, {
         label: action === "update" ? "更新" : action === "install" ? "安装" : action === "migrate" ? "迁移" : "卸载",
@@ -187,6 +257,7 @@ describe("InstallPreviewStep worldbook switch reset notice", () => {
           target: { worldbook: "主世界书", character: null },
           playerChanges: [],
           changes,
+          ...extra,
         },
         risk: null,
         intent: {
@@ -224,5 +295,95 @@ describe("InstallPreviewStep worldbook switch reset notice", () => {
 
     const freshInstallMarkup = renderPreview("install", [wbChange]);
     expect(freshInstallMarkup).not.toContain("世界书条目开关提示");
+  });
+
+  it("discloses anomalies and structured notices in plain Chinese without leaking internal names or duplicating warnings", () => {
+    const wbChange: InstallDiff = {
+      kind: "worldbook",
+      key: "object:0",
+      before: JSON.stringify({ name: "[工坊][DLC][玩法机制][星海物语]条目一" }),
+      after: JSON.stringify({ name: "[工坊][DLC][玩法机制][星海物语]条目一" }),
+    };
+    const unknownMsg =
+      "当前角色卡存在 1 条同名未认领正则，已保持原样。安装后如出现重复效果，请打开酒馆「正则」面板自行检查并关闭或删除旧条目。";
+    const worldbookUnknownMsg = "目标世界书存在 1 条无法确认归属的条目，已保持原样。";
+    const riskMsg = "旧版酒馆脚本写入正则时可能丢失部分高级选项。";
+    const sharedMsg = "当前角色卡上还有其他世界书共用该正则组件。";
+    const markup = renderPreview("install", [wbChange], {
+      anomalies: [
+        {
+          kind: "existing_copy",
+          scope: "worldbook",
+          summary: "目标世界书已存在该作品的 4 条旧条目",
+          location: "主世界书",
+        },
+        { kind: "interrupted_record", scope: "record", summary: "存在 1 条上次中断未完成的安装记录" },
+      ],
+      notices: [
+        { kind: "host_write_risk", message: riskMsg },
+        { kind: "unknown_ownership", message: unknownMsg },
+        { kind: "shared_scope", message: sharedMsg },
+      ],
+      warnings: [riskMsg, unknownMsg, sharedMsg],
+    });
+
+    expect(markup).toContain("将清理并覆盖以下异常或旧内容（2 项）");
+    expect(markup).toContain("目标世界书已存在该作品的 4 条旧条目");
+    expect(markup).toContain("存在 1 条上次中断未完成的安装记录");
+    expect(markup).toContain("写入风险提示");
+    expect(markup).toContain("备份角色卡");
+    expect(markup).toContain("未确认归属的内容（不会自动改动）");
+    expect(markup).toContain("正则」面板");
+    expect(markup).toContain("同角色卡共用提示");
+    // Mirrored warnings must not be rendered twice, and regex-panel guidance is not duplicated by the preamble.
+    expect(markup.split(unknownMsg).length - 1).toBe(1);
+    expect(markup.split("正则」面板").length - 1).toBe(1);
+    expect(markup.split(riskMsg).length - 1).toBe(1);
+    // Worldbook-only unknown_ownership notice keeps a scope-neutral preamble without mentioning the Regex panel.
+    const wbUnknownMarkup = renderPreview("install", [wbChange], {
+      notices: [{ kind: "unknown_ownership", message: worldbookUnknownMsg }],
+    });
+    expect(wbUnknownMarkup).toContain(worldbookUnknownMsg);
+    expect(wbUnknownMarkup).not.toContain("正则」面板");
+    // Internal field/enum identifiers must never leak into rendered UI copy.
+    for (const internal of [
+      "existing_copy",
+      "interrupted_record",
+      "unknown_ownership",
+      "host_write_risk",
+      "shared_scope",
+      "projectId",
+    ]) {
+      expect(markup).not.toContain(internal);
+    }
+
+    // Legacy client omitting `notices` still surfaces `warnings` as host_write_risk.
+    const legacyMarkup = renderPreview("update", [wbChange], {
+      warnings: ["旧版脚本写入风险"],
+    });
+    expect(legacyMarkup).toContain("写入风险提示");
+    expect(legacyMarkup).toContain("旧版脚本写入风险");
+    expect(legacyMarkup).toContain("世界书条目开关提示");
+  });
+
+  it("switches confirmation actions to explicit destructive copy when anomalies are disclosed", () => {
+    expect(reviewActions("install", null, true)).toEqual({
+      keep: "取消，保留现状",
+      confirm: "确认清理并覆盖安装",
+      keepStyle: "secondary",
+      confirmStyle: "destructive",
+    });
+    expect(reviewActions("update", "edited", true)).toEqual({
+      keep: "取消，保留现状",
+      confirm: "确认清理并更新",
+      keepStyle: "secondary",
+      confirmStyle: "destructive",
+    });
+    expect(reviewActions("install", null, false)).toEqual({
+      keep: "取消",
+      confirm: "确认安装",
+      keepStyle: "ghost",
+      confirmStyle: "secondary",
+    });
   });
 });

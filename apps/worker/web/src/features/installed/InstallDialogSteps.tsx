@@ -1,9 +1,9 @@
-import type { InstallDiff, InstallIntent, InstallPreview } from "@workshop/contracts";
+import type { InstallDiff, InstallIntent, InstallPreview, InstallPreviewAnomaly } from "@workshop/contracts";
 import { clsx } from "clsx";
 import { Alert } from "../../components/ui/alert";
 import { Badge } from "../../components/ui/badge";
 import { Input } from "../../components/ui/input";
-import { formatLocationLabel, type localChangeRisk } from "./installReview";
+import { formatLocationLabel, type localChangeRisk, previewAnomalies, previewNotices } from "./installReview";
 import type { HostWorldbooks } from "./scanScope";
 import { normalizeVersionLabel } from "./version-match";
 
@@ -45,6 +45,20 @@ const kindLabels: Record<InstallDiff["kind"], string> = {
   worldbook: "世界书",
   regex: "正则",
   start: "开局设定",
+};
+
+const anomalyScopeLabels: Record<InstallPreviewAnomaly["scope"], string> = {
+  worldbook: "世界书",
+  regex: "正则",
+  start: "开局设定",
+  record: "本地记录",
+};
+
+const anomalyScopeTones: Record<InstallPreviewAnomaly["scope"], "worldbook" | "regex" | "start" | "neutral"> = {
+  worldbook: "worldbook",
+  regex: "regex",
+  start: "start",
+  record: "neutral",
 };
 
 export function formatTargetVersionLabel(project: InstallIntent["project"]): string {
@@ -326,6 +340,18 @@ export function InstallPreviewStep({
 }) {
   const visibleChanges = preview.changes.filter((change) => !isInternalRegistryDiff(change));
   const visiblePlayerChanges = preview.instance?.state === "baselineUnknown" ? [] : preview.playerChanges;
+  const anomalies = previewAnomalies(preview);
+  const anomalyOccurrences = new Map<string, number>();
+  const keyedAnomalies = anomalies.map((anomaly) => {
+    const identity = `${anomaly.kind}:${anomaly.scope}:${anomaly.location ?? ""}:${anomaly.summary}`;
+    const occurrence = anomalyOccurrences.get(identity) ?? 0;
+    anomalyOccurrences.set(identity, occurrence + 1);
+    return { anomaly, key: `${identity}:${occurrence}` };
+  });
+  const notices = previewNotices(preview);
+  const hostRiskNotices = notices.filter((notice) => notice.kind === "host_write_risk");
+  const unknownOwnershipNotices = notices.filter((notice) => notice.kind === "unknown_ownership");
+  const sharedScopeNotices = notices.filter((notice) => notice.kind === "shared_scope");
   const overwriteCount = visibleChanges.filter((change) => change.before !== null).length;
   const addCount = visibleChanges.filter((change) => change.before === null).length;
   const isUninstall = intent.action === "uninstall";
@@ -334,13 +360,17 @@ export function InstallPreviewStep({
   const bannerText = risk
     ? (risk === "unknown" ? "无法核对原始内容，可能有本地修改。" : "检测到本地修改。") +
       (isUninstall ? "卸载会删除此处的作品内容和修改。" : "更新会按新版本覆盖或移除旧内容，不会合并修改。")
-    : isUninstall
-      ? `将移除 ${visibleChanges.length} 项内容`
-      : overwriteCount
-        ? `将覆盖或移除 ${overwriteCount} 项已有内容`
-        : addCount
-          ? `仅新增 ${addCount} 项内容`
-          : "无条目变更";
+    : anomalies.length > 0
+      ? isUninstall
+        ? `发现 ${anomalies.length} 项异常残留，确认后将一并清理并卸载。`
+        : `发现 ${anomalies.length} 项同作品异常或旧内容，确认后将自动清理并重新写入。`
+      : isUninstall
+        ? `将移除 ${visibleChanges.length} 项内容`
+        : overwriteCount
+          ? `将覆盖或移除 ${overwriteCount} 项已有内容`
+          : addCount
+            ? `仅新增 ${addCount} 项内容`
+            : "无条目变更";
   const bindText = isTargetAlreadyBound ? "已绑定到当前角色卡" : "不新增角色卡绑定";
 
   return (
@@ -351,7 +381,7 @@ export function InstallPreviewStep({
       <div
         className={clsx(
           "mt-2.5 mb-3 rounded-lg border px-3 py-2.5 text-compact font-medium leading-normal",
-          risk || overwriteCount > 0
+          risk || anomalies.length > 0 || overwriteCount > 0
             ? "border-warning/48 bg-warning/12 text-warning"
             : "border-[#6ab57e]/36 bg-[#6ab57e]/10 text-[#a8d8b5]",
         )}
@@ -360,23 +390,77 @@ export function InstallPreviewStep({
         {bannerText}
         {visibleChanges.some((change) => change.kind === "start") ? " 开局设定的变更会影响整张角色卡。" : null}
       </div>
+      {anomalies.length > 0 ? (
+        <Alert tone="warning" role="alert" className="mb-3 flex flex-col gap-2 px-3.5 py-3">
+          <strong className="text-sm font-semibold text-warning">
+            将清理并覆盖以下异常或旧内容（{anomalies.length} 项）
+          </strong>
+          <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-xs leading-relaxed text-amber-100/95">
+            {keyedAnomalies.map(({ anomaly, key }) => (
+              <li
+                key={key}
+                className="flex items-start gap-2 rounded-md border border-warning/30 bg-black/15 px-2.5 py-1.5"
+              >
+                <Badge tone={anomalyScopeTones[anomaly.scope]} size="xs" className="mt-0.5">
+                  {anomalyScopeLabels[anomaly.scope]}
+                </Badge>
+                <div className="min-w-0 flex-1">
+                  <span className="[overflow-wrap:anywhere]">{anomaly.summary}</span>
+                  {anomaly.location && !anomaly.summary.includes(anomaly.location) ? (
+                    <span className="ml-1.5 text-muted">（{anomaly.location}）</span>
+                  ) : null}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </Alert>
+      ) : null}
       {showsWorldbookSwitchReset ? (
         <Alert tone="info" className="mb-3 leading-relaxed">
           <strong className="font-semibold text-ink">世界书条目开关提示：</strong>
           更新后，世界书条目的启用/关闭状态会重置为作者默认设置。如果你手动调整过可选条目的开关，请在更新完成后自行重新调整。
         </Alert>
       ) : null}
-      {preview.warnings?.length ? (
-        <div className="mb-3 flex flex-col gap-2" role="alert">
-          {preview.warnings.map((warning) => (
-            <div
-              key={warning}
-              className="rounded-lg border border-warning/48 bg-warning/12 px-3 py-2 text-xs leading-relaxed text-amber-200"
-            >
-              {warning}
-            </div>
-          ))}
-        </div>
+      {hostRiskNotices.length > 0 ? (
+        <Alert tone="warning" role="alert" className="mb-3 flex flex-col gap-1.5 px-3.5 py-2.5 text-xs leading-relaxed">
+          <strong className="font-semibold text-warning">写入风险提示（操作前建议先备份角色卡与相关世界书）：</strong>
+          <ul className="m-0 flex list-none flex-col gap-1 p-0 text-amber-100/95">
+            {hostRiskNotices.map((notice) => (
+              <li key={notice.message} className="[overflow-wrap:anywhere]">
+                {notice.message}
+              </li>
+            ))}
+          </ul>
+        </Alert>
+      ) : null}
+      {unknownOwnershipNotices.length > 0 ? (
+        <Alert
+          tone="info"
+          role="status"
+          className="mb-3 flex flex-col gap-1.5 border-amber-500/35 border-l-amber-400 bg-amber-500/[0.06] px-3.5 py-2.5 text-xs leading-relaxed text-amber-100/90"
+        >
+          <strong className="font-semibold text-amber-200">未确认归属的内容（不会自动改动）：</strong>
+          <p className="m-0 text-muted">以下内容无法确认是否属于本作品，工坊不会自动修改或删除，本次操作会正常继续：</p>
+          <ul className="m-0 flex list-none flex-col gap-1 p-0">
+            {unknownOwnershipNotices.map((notice) => (
+              <li key={notice.message} className="[overflow-wrap:anywhere]">
+                {notice.message}
+              </li>
+            ))}
+          </ul>
+        </Alert>
+      ) : null}
+      {sharedScopeNotices.length > 0 ? (
+        <Alert tone="info" className="mb-3 flex flex-col gap-1.5 px-3.5 py-2.5 text-xs leading-relaxed">
+          <strong className="font-semibold text-ink">同角色卡共用提示：</strong>
+          <ul className="m-0 flex list-none flex-col gap-1 p-0">
+            {sharedScopeNotices.map((notice) => (
+              <li key={notice.message} className="[overflow-wrap:anywhere]">
+                {notice.message}
+              </li>
+            ))}
+          </ul>
+        </Alert>
       ) : null}
       {isUninstall ? (
         <p className={INSTALLED_META_CLASS}>

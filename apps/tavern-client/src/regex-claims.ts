@@ -38,13 +38,19 @@ export function collectRuleClaims({ records, character }: Snapshot) {
     )
       return first;
     for (const owner of owners) if (owner.instanceId) conflicted.add(owner.instanceId);
-    for (const project of new Set(owners.map((owner) => owner.projectId))) {
+    const projects = new Set(owners.map((owner) => owner.projectId));
+    if (projects.size === 1) {
+      const [onlyProject] = projects;
       suspect(`角色:${character} / ${id}`, "多份记录的正则归属冲突", {
-        regexProject: project,
-        guidance: "请核对当前角色的旧安装记录和世界书正则清单。工坊会保留这条正则。",
+        projectId: onlyProject,
+        guidance: "同一作品存在多份冲突的旧安装记录，重新安装或更新该作品时可自动清理覆盖，也可在此手动核对。",
+      });
+    } else {
+      suspect(`角色:${character} / ${id}`, "多份记录的正则归属冲突", {
+        guidance: "多份不同作品的旧记录同时引用了这条正则。工坊会原样保留该正则，请核对后在酒馆「正则」面板手动处理。",
       });
     }
     return null;
   }
-  return { add, resolve, conflicted };
+  return { add, resolve, conflicted, claims };
 }
