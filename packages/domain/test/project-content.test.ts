@@ -4,6 +4,7 @@ import {
   formatWorldbookEntryName,
   markWorldbookNames,
   normalizeStartContentPack,
+  normalizeUploadedProjectContent,
   orderedPresetTagGroups,
   PRESET_TAG_GROUPS,
   PROJECT_TYPES,
@@ -15,8 +16,7 @@ import {
   validateProjectContentPresence,
   WORLDBOOK_DLC_CATEGORIES,
 } from "../src/index.js";
-import { normalizeUploadedProjectContent } from "../src/upload-normalize.js";
-import { stripWorkshopEntryMetadata } from "../src/workshop-entry-metadata.js";
+import { stripWorkshopEntryMetadata, stripWorldbookEntryMetadata } from "../src/workshop-entry-metadata.js";
 
 describe("project content presence", () => {
   it.each([
@@ -509,7 +509,26 @@ describe("stripWorkshopEntryMetadata and worldbook upload normalization", () => 
     expect(cleanedSplit).not.toContain("poem-workshop-meta:v1-end");
   });
 
-  it("strips workshop_entry from worldbook entries during normalizeUploadedProjectContent", () => {
+  it("supports destined_meta frontmatter + markdown body and -%> closing tags", () => {
+    const markdownMentionsOnly =
+      "正文\n<%#\ndestined_meta:\n  version: 1\n  author: 测试作者\n---\n说明中提到 workshop_entry: 仅作示例。\n-%>";
+    expect(stripWorkshopEntryMetadata(markdownMentionsOnly)).toBe(markdownMentionsOnly);
+
+    const colocatedFrontmatter =
+      "正文\n<%#\ndestined_meta:\n  version: 1\n  author: 测试作者\nworkshop_entry:\n  version: 1\n  project_id: p\n  entry_key: k\n  version_id: v\n---\n**龙裔**说明正文\n-%>";
+    const cleaned = stripWorkshopEntryMetadata(colocatedFrontmatter);
+    expect(cleaned).not.toContain("workshop_entry");
+    expect(cleaned).toContain("destined_meta:");
+    expect(cleaned).toContain("author: 测试作者");
+    expect(cleaned).toContain("\n---\n**龙裔**说明正文\n-%>");
+    expect(stripWorkshopEntryMetadata(cleaned)).toBe(cleaned);
+
+    const standaloneDashClose =
+      "正文\n<%#\nworkshop_entry:\n  version: 1\n  project_id: p\n  entry_key: k\n  version_id: v\n-%>";
+    expect(stripWorkshopEntryMetadata(standaloneDashClose)).toBe("正文");
+  });
+
+  it("strips workshop_entry from worldbook entries via stripWorldbookEntryMetadata", () => {
     const raw = {
       entries: {
         "0": {
@@ -523,7 +542,9 @@ describe("stripWorkshopEntryMetadata and worldbook upload normalization", () => 
       projectType: "角色",
       projectTitle: "测试卡",
     }) as typeof raw;
+    expect(stripWorldbookEntryMetadata(normalized)).toBe(true);
     expect(normalized.entries["0"].comment).toBe("[工坊][DLC][角色][测试卡]核心设定");
     expect(normalized.entries["0"].content).toBe("规则正文");
+    expect(stripWorldbookEntryMetadata(normalized)).toBe(false);
   });
 });

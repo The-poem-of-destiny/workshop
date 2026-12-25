@@ -1,6 +1,8 @@
 import { type Document, isMap, isNode, isScalar, parseDocument, visit } from "yaml";
+import { hasTopLevelDestinedMetaKey, splitDestinedMetaFrontmatter } from "./destined-meta.ts";
+import { extractProjectEntries } from "./project-content.ts";
 
-const EJS_COMMENT_BLOCK = /<%#([\s\S]*?)%>/g;
+const EJS_COMMENT_BLOCK = /<%#([\s\S]*?)-?%>/g;
 const LEGACY_FIELDS = new Set([
   "cw_project_id",
   "cw_project_version",
@@ -11,6 +13,10 @@ const LEGACY_FIELDS = new Set([
 ]);
 const LEGACY_START = /^(\s*)poem-workshop-meta:v1-start(?=\s|$)/;
 const LEGACY_END = /(^|\s)poem-workshop-meta:v1-end(\s*)$/;
+
+function commentClose(block: string): "-%>" | "%>" {
+  return block.endsWith("-%>") ? "-%>" : "%>";
+}
 
 function hasAnyComment(doc: Document): boolean {
   if (doc.comment || doc.commentBefore) return true;
@@ -66,12 +72,18 @@ function stripLegacyBlock(block: string, raw: string): { remove: boolean; replac
   } catch {
     // Keep damaged payloads and unrelated notes inside their original comment.
   }
-  return { remove: false, replacement: `<%#${rest}%>` };
+  return { remove: false, replacement: `<%#${rest}${commentClose(block)}` };
 }
 
 function stripYamlWorkshopEntryBlock(block: string, raw: string): { remove: boolean; replacement: string } {
   if (!raw.includes("workshop_entry")) return { remove: false, replacement: block };
-  const doc = parseDocument(raw, { uniqueKeys: true });
+  const { yamlPart, markdownBody } = splitDestinedMetaFrontmatter(raw);
+  const isDestinedFrontmatter = markdownBody !== undefined && hasTopLevelDestinedMetaKey(yamlPart);
+  if (isDestinedFrontmatter && !yamlPart.includes("workshop_entry")) {
+    return { remove: false, replacement: block };
+  }
+
+  const doc = parseDocument(isDestinedFrontmatter ? yamlPart : raw, { uniqueKeys: true });
   if (doc.errors.length > 0 || !isMap(doc.contents)) {
     return { remove: false, replacement: block };
   }
@@ -79,7 +91,7 @@ function stripYamlWorkshopEntryBlock(block: string, raw: string): { remove: bool
   if (!pair || !isMap(pair.value)) {
     return { remove: false, replacement: block };
   }
-  if (doc.contents.items.length === 1 && !hasAnyComment(doc)) {
+  if (!isDestinedFrontmatter && doc.contents.items.length === 1 && !hasAnyComment(doc)) {
     return { remove: true, replacement: "" };
   }
 
@@ -98,11 +110,15 @@ function stripYamlWorkshopEntryBlock(block: string, raw: string): { remove: bool
       node.type = "QUOTE_DOUBLE";
     }
   });
-  const encoded = `<%#\n${doc.toString().replace(/%>/g, "%\\u003e")}%>`;
+  const yamlText = doc.toString().replace(/%>/g, "%\\u003e");
+  const body = isDestinedFrontmatter
+    ? `${yamlText}${yamlText.endsWith("\n") ? "" : "\n"}---\n${markdownBody}\n`
+    : yamlText;
+  const encoded = `<%#\n${body}${commentClose(block)}`;
   if (encoded.indexOf("%>") !== encoded.length - 2) {
     return { remove: false, replacement: block };
   }
-  const roundtrip = parseDocument(encoded.slice(3, -2), { uniqueKeys: true });
+  const roundtrip = parseDocument(yamlText, { uniqueKeys: true });
   if (roundtrip.errors.length > 0) {
     return { remove: false, replacement: block };
   }
@@ -117,7 +133,8 @@ function processBlock(block: string, raw: string): { remove: boolean; replacemen
     if (legacyResult.remove) return legacyResult;
     if (legacyResult.replacement !== block) {
       currentBlock = legacyResult.replacement;
-      currentRaw = legacyResult.replacement.slice(3, -2);
+      const closeLen = commentClose(currentBlock).length;
+      currentRaw = currentBlock.slice(3, -closeLen);
     }
   }
   return stripYamlWorkshopEntryBlock(currentBlock, currentRaw);
@@ -125,7 +142,9 @@ function processBlock(block: string, raw: string): { remove: boolean; replacemen
 
 /**
  * Strips client-injected `workshop_entry` YAML metadata and legacy v1
- * `poem-workshop-meta` markers from closed `<%# ... %>` EJS comment blocks.
+ * `poem-workshop-meta` markers from closed `<%# ... %>` / `<%# ... -%>` EJS
+ * comment blocks while preserving co-located `destined_meta` (including
+ * Frontmatter + Markdown body) and unrelated author content.
  */
 export function stripWorkshopEntryMetadata(content: string): string {
   if (!content.includes("<%#") || (!content.includes("workshop_entry") && !content.includes("poem-workshop-meta:"))) {
@@ -166,4 +185,19 @@ export function stripWorkshopEntryMetadata(content: string): string {
 
   out += content.slice(lastIndex);
   return out;
+}
+
+/** Mutates parsed worldbook entries in place to strip stale workshop install metadata. */
+export function stripWorldbookEntryMetadata(raw: unknown): boolean {
+  let changed = false;
+  for (const { entry } of extractProjectEntries(raw, "worldbook")) {
+    if (typeof entry.content === "string") {
+      const stripped = stripWorkshopEntryMetadata(entry.content);
+      if (stripped !== entry.content) {
+        entry.content = stripped;
+        changed = true;
+      }
+    }
+  }
+  return changed;
 }

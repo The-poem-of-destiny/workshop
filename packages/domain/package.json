@@ -10,7 +10,6 @@
     "./destined-meta": "./src/destined-meta.ts",
     "./regex-format": "./src/regex-format.ts",
     "./start-pack": "./src/start-pack-entries.ts",
-    "./upload-normalize": "./src/upload-normalize.ts",
     "./workshop-entry-metadata": "./src/workshop-entry-metadata.ts",
     "./worldbook-format": "./src/worldbook-format.ts",
     "./worldbook-tree": "./src/worldbook-tree.ts"
