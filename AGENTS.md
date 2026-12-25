@@ -11,6 +11,7 @@ Standalone Creative Workshop for the card project: the SillyTavern client bundle
 - Read the relevant skill in `.agents/skills/` before starting matching work; do not rely on memory of it.
 - Use [ai-native-architecture](.agents/skills/ai-native-architecture/SKILL.md) when choosing where feature logic belongs, changing state or cross-runtime boundaries, or reviewing architecture.
 - Use [test-maintenance](.agents/skills/test-maintenance/SKILL.md) before adding, editing, or deleting tests, handling test failures, or designing verification (including in plans and subagent briefs).
+- Use [pr-delivery](.agents/skills/pr-delivery/SKILL.md) for routine single-PR or small-batch delivery (worktree setup, option alignment, `flash` implementation, stronger-model independent review, diff bloat audit, and merge-queue handoff).
 
 ## Canonical refs & worktrees
 
@@ -25,11 +26,9 @@ Standalone Creative Workshop for the card project: the SillyTavern client bundle
 
 ## PR rules
 
-- Integrate through a PR from the task branch; batch related code, tests, config and docs into one PR.
-- Do not open a PR for docs, comments or small config alone; fold them into the next change.
-- Any PR that changes frontend UI (`apps/worker/web/`) must attach screenshots covering affected desktop and mobile states in the PR description. For each existing view, state and viewport, combine matching screenshots into one labeled image (before on the left, after on the right) and embed that image directly. For a new view, attach the resulting screenshot alone. In CLI/automated workflows (where web drag-and-drop upload is unavailable), store screenshots under `pr-<number>/` on the single orphan `evidence` branch—never create per-PR `evidence/*` branches.
-- Run `pnpm check` before opening a PR (and `pnpm check:migrate` when touching `tools/migrate/`, `apps/worker/migrations/`, or `packages/domain/`; CI also runs `pnpm check:migrate` automatically when those paths change). Running `pnpm e2e:local` locally before opening a PR is optional (use `--only <suite>` for fast targeted debugging or `--concurrency <N>` for sharded runs); CI `e2e` always runs the full suite as a required PR check.
-- Enqueue every reviewed PR head through the [protected main queue](docs/operations/deployment-safety.md#main-merge-queue) (including Dependabot); never bypass the queue or fall back to direct merge. Stack independent PRs in the queue without waiting or rebasing onto `main`, and you may use GitHub `Merge when ready` (`expectedHeadOid`) on reviewed, head-frozen, independent single-owner PRs (disable before pushing again; keep it off for Dependabot, shared, or order-dependent PRs). Delete task branches after merge.
+- Integrate through a PR from the task branch; batch related code, tests, config and docs into one PR. Do not open a PR for docs, comments or small config alone; fold them into the next change (unless explicitly requested).
+- Run `pnpm check` before opening a PR (plus `pnpm check:migrate` when touching `tools/migrate/`, `apps/worker/migrations/`, or `packages/domain/`).
+- Enqueue every reviewed PR head through the [protected main queue](docs/operations/deployment-safety.md#main-merge-queue) (never bypass the queue or direct-merge), and follow [pr-delivery](.agents/skills/pr-delivery/SKILL.md) for the authoritative UI screenshot evidence, independent review, `Merge when ready`, and post-merge cleanup rules.
 
 ## Repository boundaries
 
