@@ -4,7 +4,7 @@ import { normalizeStartContentPack, type StartContentPack } from "@workshop/doma
 import { formatWorldbookEntryName } from "@workshop/domain/worldbook-format";
 import { planOpening, planRuleRemoval } from "./card-ownership.js";
 import { checkCharacterFilename } from "./character-target.js";
-import { prepareConflictPlan } from "./conflict-disable.js";
+import { hasIncomingWorldbookRegexConflict, prepareConflictPlan } from "./conflict-disable.js";
 import { projectRegex, projectWorldbook } from "./host-projection.js";
 import {
   bookInstanceId,
@@ -606,11 +606,12 @@ export function scopeWorldbooksForIntent(
   if (intent.targetWorldbook) books.add(intent.targetWorldbook);
   const hasRegexConflict =
     (intent.action === "install" || intent.action === "update") &&
-    Boolean(
+    (Boolean(
       intent.project?.conflicts?.some(
         (item) => item.target.kind === "original-entry" && item.target.entryKind === "regex",
       ),
-    );
+    ) ||
+      hasIncomingWorldbookRegexConflict(intent.files?.worldbook));
   if (intent.files?.regex || hasRegexConflict) {
     const bindings = host.bindings();
     if (bindings.primary) books.add(bindings.primary);
@@ -1000,6 +1001,7 @@ export async function preparePlan(
   const conflictPlanState = await prepareConflictPlan(host, snapshot, intent, target.worldbook, {
     found,
     incomingRegex: regex,
+    incomingWorldbook: book,
   });
   const result: InstallPreview = {
     previewId: host.uuid(),

@@ -3,10 +3,11 @@ import test from "node:test";
 import { rawRegex, regex, worldbook } from "./host-fixture.mjs";
 import { loadClient } from "./load-client.mjs";
 
-const { createWorldbookManager, characterRegexHost, entryIdentity } = await loadClient(
+const { createWorldbookManager, characterRegexHost, entryIdentity, MANIFEST, REGEX_RECORD } = await loadClient(
   "worldbook-manager",
   "regex-host",
   "workshop-yaml",
+  "install-model",
 );
 
 function makeBaseHost(overrides = {}) {
@@ -907,4 +908,105 @@ test("entryIdentity and worldbook-manager snapshot ignore workshop_entry/worksho
     author: "测试作者",
     description: "本条目兼容 workshop_entry 与 workshop_index 机制说明。",
   });
+});
+
+test("worldbook-manager blocks toggling internal Workshop system rows/regexes while allowing Workshop mod entries/regexes", async () => {
+  const modContent = [
+    "<%#",
+    "workshop_entry:",
+    "  version: 1",
+    "  project_id: mod-toggle-ok",
+    "  entry_key: e1",
+    "  version_id: v1",
+    "%>",
+    "模组正文",
+  ].join("\n");
+  const indexContent = "<%#\nworkshop_index:\n  version: 1\n  projects: []\n%>";
+  const manifestContent = `${MANIFEST}{"schemaVersion":1,"pending":[],"projects":[]}`;
+
+  const nativeStore = new Map([
+    [
+      "SystemGuardBook",
+      {
+        entries: {
+          1: { uid: 1, comment: "[DLC][玩法][某模组]玩家可开关的模组条目", disable: false, content: modContent },
+          2: { uid: 2, comment: "[工坊]创意工坊项目注册表", disable: false, content: indexContent },
+          3: { uid: 3, comment: "旧版工坊正则清单", disable: true, content: manifestContent },
+        },
+      },
+    ],
+  ]);
+  const { host: nativeHost } = makeBaseHost({
+    context: {
+      characterId: 0,
+      characters: [{ name: "Hero", avatar: "hero.png" }],
+      loadWorldInfo: async (name) => nativeStore.get(name) ?? null,
+      saveWorldInfo: async (name, data) => {
+        nativeStore.set(name, structuredClone(data));
+      },
+    },
+  });
+  const nativeManager = createWorldbookManager(nativeHost);
+  const nativeRes = await nativeManager.toggleWorldbooks([
+    { bookName: "SystemGuardBook", uid: 1, expectedName: "[DLC][玩法][某模组]玩家可开关的模组条目", enabled: false },
+    { bookName: "SystemGuardBook", uid: 2, expectedName: "[工坊]创意工坊项目注册表", enabled: true },
+    { bookName: "SystemGuardBook", uid: 3, expectedName: "旧版工坊正则清单", enabled: true },
+  ]);
+  assert.deepEqual(nativeRes.updated, [
+    { bookName: "SystemGuardBook", uid: 1, name: "[DLC][玩法][某模组]玩家可开关的模组条目", enabled: false },
+  ]);
+  assert.equal(nativeRes.skipped.length, 2);
+  assert.match(nativeRes.skipped[0].reason, /内部系统条目不允许切换/);
+  assert.match(nativeRes.skipped[1].reason, /内部系统条目不允许切换/);
+  assert.equal(nativeStore.get("SystemGuardBook").entries[1].disable, true);
+  assert.equal(nativeStore.get("SystemGuardBook").entries[2].disable, false);
+  assert.equal(nativeStore.get("SystemGuardBook").entries[3].disable, true);
+
+  // Fallback worldbook path + character regex path
+  const modCwId = `cw2_mod-rx_${"a".repeat(32)}_${"b".repeat(32)}`;
+  const charRegexes = [
+    regex({ id: modCwId, script_name: "[工坊]模组正则", enabled: true, find_regex: "/a/", replace_string: "b" }),
+    regex({
+      id: "sys-rx-meta",
+      script_name: "工坊内部正则记录",
+      enabled: false,
+      find_regex: "/x/",
+      replace_string: `${REGEX_RECORD}{}`,
+    }),
+  ];
+  const fallbackBooks = new Map([
+    [
+      "FallbackGuardBook",
+      [
+        worldbook({ uid: 10, name: "模组条目", enabled: true, content: modContent }),
+        worldbook({ uid: 11, name: "[工坊]创意工坊项目注册表", enabled: false, content: indexContent }),
+      ],
+    ],
+  ]);
+  const { host: fallbackHost } = makeBaseHost({
+    books: fallbackBooks,
+    charRegexes,
+    context: { characterId: 0, characters: [{ avatar: "hero.png" }] },
+  });
+  const fallbackManager = createWorldbookManager(fallbackHost);
+
+  const fallbackRes = await fallbackManager.toggleWorldbooks([
+    { bookName: "FallbackGuardBook", uid: 10, expectedName: "模组条目", enabled: false },
+    { bookName: "FallbackGuardBook", uid: 11, expectedName: "[工坊]创意工坊项目注册表", enabled: true },
+  ]);
+  assert.equal(fallbackRes.updated.length, 1);
+  assert.equal(fallbackRes.skipped.length, 1);
+  assert.match(fallbackRes.skipped[0].reason, /内部系统条目不允许切换/);
+  assert.equal(fallbackBooks.get("FallbackGuardBook")[0].enabled, false);
+  assert.equal(fallbackBooks.get("FallbackGuardBook")[1].enabled, false);
+
+  const rxRes = await fallbackManager.toggleCharacterRegexes("hero.png", [
+    { id: modCwId, expectedName: "[工坊]模组正则", enabled: false },
+    { id: "sys-rx-meta", expectedName: "工坊内部正则记录", enabled: true },
+  ]);
+  assert.deepEqual(rxRes.updated, [{ id: modCwId, scriptName: "[工坊]模组正则", enabled: false }]);
+  assert.equal(rxRes.skipped.length, 1);
+  assert.match(rxRes.skipped[0].reason, /内部系统正则不允许切换/);
+  assert.equal(charRegexes[0].enabled, false);
+  assert.equal(charRegexes[1].enabled, false);
 });

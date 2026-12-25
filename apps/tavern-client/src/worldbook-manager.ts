@@ -23,16 +23,25 @@ import {
   cloneValue,
   estimateWorldbookEntryTokens,
   extractDestinedMeta,
-  hasOwn,
-  isInternalWorldbookEntry,
   isRegExp,
   resolveWorldbookEntryStrategy,
 } from "@workshop/domain";
 import { parseDocument } from "yaml";
+import {
+  isInternalWorkshopSystemRegex,
+  isInternalWorkshopSystemRow,
+  parseExactUid,
+  readRegexRowEnabled,
+  readRegexRowName,
+  readWorldbookRowEnabled,
+  readWorldbookRowName,
+  setWorldbookRowEnabledPreservingFields,
+  writeRegexRowEnabled,
+} from "./host-entry-primitives.js";
 import { selectedCharacter } from "./install-discovery.js";
-import { type Row, regexIdentity, stable } from "./install-model.js";
+import { type InstallHost, type Row, regexIdentity, stable } from "./install-model.js";
 import { ruleIdentity } from "./regex-identity.js";
-import { entryIdentity, isIndex } from "./workshop-yaml.js";
+import { entryIdentity } from "./workshop-yaml.js";
 import { flushWorldbookSave } from "./worldbook-host.js";
 
 const MAX_REPLACE_PREVIEW_LENGTH = 160;
@@ -90,18 +99,6 @@ function parseYamlStrict(raw: string): unknown {
     throw new Error(detail);
   }
   return doc.toJS();
-}
-
-function readRawEntryName(row: Record<string, unknown>): string {
-  const comment = typeof row.comment === "string" ? row.comment : "";
-  if (comment) return comment;
-  return typeof row.name === "string" ? row.name : "";
-}
-
-function readEntryEnabled(row: Record<string, unknown>): boolean {
-  if (typeof row.enabled === "boolean") return row.enabled;
-  if (typeof row.disable === "boolean") return !row.disable;
-  return true;
 }
 
 function positiveOrNull(value: unknown): number | null {
@@ -204,19 +201,6 @@ function readWorkshopEntryIds(content: string): { projectId: string | null; vers
   return { projectId: null, versionId: null };
 }
 
-function parseExactUid(raw: unknown): number | null {
-  if (typeof raw === "number") {
-    return Number.isSafeInteger(raw) && raw >= 0 ? raw : null;
-  }
-  if (typeof raw === "string") {
-    const trimmed = raw.trim();
-    if (!/^\d+$/.test(trimmed)) return null;
-    const parsed = Number(trimmed);
-    return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null;
-  }
-  return null;
-}
-
 function resolveEntryUid(rawUid: unknown, fallbackUid: number): number {
   return parseExactUid(rawUid) ?? fallbackUid;
 }
@@ -236,8 +220,8 @@ function toEntrySummary(bookName: string, row: Row, fallbackUid: number): Worldb
   return {
     bookName,
     uid,
-    name: readRawEntryName(row),
-    enabled: readEntryEnabled(row),
+    name: readWorldbookRowName(row),
+    enabled: readWorldbookRowEnabled(row),
     strategyType: resolveWorldbookEntryStrategy(row),
     keys: normalizeKeywords(strategy?.keys ?? (Array.isArray(row.key) ? row.key : row.keys)),
     secondaryKeys: normalizeKeywords(
@@ -257,7 +241,7 @@ function toEntrySummary(bookName: string, row: Row, fallbackUid: number): Worldb
     workshopVersionId: workshopIds.versionId,
     destinedMeta: metaResult.meta,
     destinedMetaError,
-    isInternal: isInternalWorldbookEntry(row) || isIndex(row),
+    isInternal: isInternalWorkshopSystemRow(row),
     indentLevel: computeIndentLevel(content),
   };
 }
@@ -430,13 +414,22 @@ async function toggleBookNative(
       continue;
     }
     const entry = lookup.entry;
-    const actualName = readRawEntryName(entry);
+    const actualName = readWorldbookRowName(entry);
     if (actualName !== change.expectedName) {
       skipped.push({
         bookName,
         uid: change.uid,
         expectedName: change.expectedName,
         reason: `条目名称已变化（当前为「${actualName}」）`,
+      });
+      continue;
+    }
+    if (isInternalWorkshopSystemRow(entry as Row)) {
+      skipped.push({
+        bookName,
+        uid: change.uid,
+        expectedName: change.expectedName,
+        reason: "工坊内部系统条目不允许切换",
       });
       continue;
     }
@@ -496,7 +489,7 @@ function applyFallbackBookRows(
       continue;
     }
     const row = nextRows[indices[0]!]!;
-    const actualName = readRawEntryName(row);
+    const actualName = readWorldbookRowName(row);
     if (actualName !== change.expectedName) {
       skipped.push({
         bookName,
@@ -506,10 +499,18 @@ function applyFallbackBookRows(
       });
       continue;
     }
-    const currentEnabled = readEntryEnabled(row);
+    if (isInternalWorkshopSystemRow(row)) {
+      skipped.push({
+        bookName,
+        uid: change.uid,
+        expectedName: change.expectedName,
+        reason: "工坊内部系统条目不允许切换",
+      });
+      continue;
+    }
+    const currentEnabled = readWorldbookRowEnabled(row);
     if (currentEnabled !== change.enabled) {
-      row.enabled = change.enabled;
-      if (hasOwn(row, "disable")) row.disable = !change.enabled;
+      nextRows[indices[0]!] = setWorldbookRowEnabledPreservingFields(row, change.enabled);
       mutated = true;
     }
     updated.push({ bookName, uid: change.uid, name: actualName, enabled: change.enabled });
@@ -576,36 +577,10 @@ function readRegexDestinations(row: Row): string[] {
   return out;
 }
 
-function readRegexName(row: Row): string {
-  if (typeof row.script_name === "string") return row.script_name;
-  if (typeof row.scriptName === "string") return row.scriptName;
-  return "";
-}
-
-function readRegexEnabled(row: Row): boolean {
-  if (typeof row.enabled === "boolean") return row.enabled;
-  if (typeof row.disabled === "boolean") return !row.disabled;
-  return true;
-}
-
-function writeRegexEnabled(row: Row, enabled: boolean): void {
-  const hasEnabled = hasOwn(row, "enabled");
-  const hasDisabled = hasOwn(row, "disabled");
-  if (hasEnabled) row.enabled = enabled;
-  if (hasDisabled) row.disabled = !enabled;
-  if (!hasEnabled && !hasDisabled) {
-    if (hasOwn(row, "scriptName") && !hasOwn(row, "script_name")) {
-      row.disabled = !enabled;
-    } else {
-      row.enabled = enabled;
-    }
-  }
-}
-
 function toRegexSummary(row: Row, scope: RegexManagerScope, character: string | null): RegexManagerSummary {
   const id = typeof row.id === "string" ? row.id : "";
-  const scriptName = readRegexName(row);
-  const enabled = readRegexEnabled(row);
+  const scriptName = readRegexRowName(row);
+  const enabled = readRegexRowEnabled(row);
   const findRegex =
     typeof row.find_regex === "string" ? row.find_regex : typeof row.findRegex === "string" ? row.findRegex : "";
   const replaceRaw =
@@ -875,7 +850,7 @@ export function createWorldbookManager(host: WorldbookManagerHost) {
             continue;
           }
           const row = after[indices[0]!]!;
-          const actualName = readRegexName(row);
+          const actualName = readRegexRowName(row);
           if (actualName !== change.expectedName) {
             skipped.push({
               id: change.id,
@@ -884,8 +859,16 @@ export function createWorldbookManager(host: WorldbookManagerHost) {
             });
             continue;
           }
-          if (readRegexEnabled(row) !== change.enabled) {
-            writeRegexEnabled(row, change.enabled);
+          if (isInternalWorkshopSystemRegex(row)) {
+            skipped.push({
+              id: change.id,
+              expectedName: change.expectedName,
+              reason: "工坊内部系统正则不允许切换",
+            });
+            continue;
+          }
+          if (readRegexRowEnabled(row) !== change.enabled) {
+            writeRegexRowEnabled(row, change.enabled);
             mutated = true;
           }
           updated.push({ id: change.id, scriptName: actualName, enabled: change.enabled });
@@ -909,4 +892,115 @@ export function createWorldbookManager(host: WorldbookManagerHost) {
       });
     },
   };
+}
+
+function resolveGlobalWorldbookNames(): string[] {
+  try {
+    if (typeof getGlobalWorldbookNames === "function") {
+      const names = getGlobalWorldbookNames();
+      if (Array.isArray(names)) {
+        return names.filter((name): name is string => typeof name === "string" && name.trim().length > 0);
+      }
+    }
+  } catch {
+    // Ignore when TavernHelper does not expose global worldbook names.
+  }
+  return [];
+}
+
+function resolveCharacterRegexEnabled(): boolean | null {
+  try {
+    if (typeof isCharacterTavernRegexesEnabled === "function") {
+      const enabled = isCharacterTavernRegexesEnabled();
+      if (typeof enabled === "boolean") return enabled;
+    }
+  } catch {
+    // Ignore when TavernHelper does not expose character regex enable state.
+  }
+  return null;
+}
+
+function resolveChatWorldbookName(getContext: WorldbookManagerHost["getContext"]): string | null {
+  try {
+    if (typeof getChatWorldbookName === "function") {
+      const fromHelper = getChatWorldbookName("current");
+      if (typeof fromHelper === "string" && fromHelper.trim().length > 0) return fromHelper;
+    }
+  } catch {
+    // Fallback to SillyTavern context when helper API is unavailable or throws.
+  }
+  try {
+    const ctx = getContext();
+    const fromMeta = ctx?.chatMetadata?.world_info;
+    if (typeof fromMeta === "string" && fromMeta.trim().length > 0) return fromMeta;
+  } catch {
+    // Ignore unreadable chat metadata.
+  }
+  return null;
+}
+
+/** Read current Tavern worldbook bindings and available names for `cw:context`. */
+export function readTavernWorldbookContext(getContext: WorldbookManagerHost["getContext"]) {
+  const bindings = getCharWorldbookNames("current");
+  return {
+    primary: bindings.primary,
+    additional: bindings.additional || [],
+    chat: resolveChatWorldbookName(getContext),
+    global: resolveGlobalWorldbookNames(),
+    available: getWorldbookNames(),
+  };
+}
+
+/** Construct a `WorldbookManager` wired to the live Tavern/TavernHelper host globals. */
+export function createTavernWorldbookManager(
+  getContext: WorldbookManagerHost["getContext"],
+  installationHost: Pick<
+    InstallHost,
+    "updateBook" | "verifyBookSave" | "preflightRegex" | "updateRegex" | "regexRewriteWarning" | "withInstallLock"
+  >,
+) {
+  return createWorldbookManager({
+    getContext,
+    getCharWorldbookNames: () => getCharWorldbookNames("current"),
+    getChatWorldbookName: () => resolveChatWorldbookName(getContext),
+    getGlobalWorldbookNames: resolveGlobalWorldbookNames,
+    getWorldbookNames: () => getWorldbookNames(),
+    getWorldbook: (name) => getWorldbook(name),
+    updateWorldbookWith: installationHost.updateBook,
+    verifyWorldbookSave: (name) => installationHost.verifyBookSave!(name),
+    isCharacterTavernRegexesEnabled: resolveCharacterRegexEnabled,
+    getTavernRegexes,
+    preflightRegex: installationHost.preflightRegex!,
+    updateRegex: installationHost.updateRegex,
+    regexRewriteWarning: (character, rows) => installationHost.regexRewriteWarning?.(character, rows) ?? null,
+    withInstallLock: installationHost.withInstallLock!,
+  });
+}
+
+/** Resolve a `cw:wb-*` or `cw:regex-*` host message to a WorldbookManager operation, or `null` if unrelated. */
+export function dispatchWorldbookManagerAction(
+  manager: ReturnType<typeof createWorldbookManager>,
+  type: string,
+  data: {
+    worldbooks?: unknown;
+    bookName?: unknown;
+    uid?: unknown;
+    changes?: unknown;
+    expectedCharacter?: unknown;
+  },
+): (() => unknown) | null {
+  switch (type) {
+    case "cw:wb-snapshot":
+      return () => manager.snapshotWorldbooks(data.worldbooks);
+    case "cw:wb-read-entry":
+      return () => manager.readEntry(String(data.bookName ?? ""), typeof data.uid === "number" ? data.uid : Number.NaN);
+    case "cw:wb-toggle":
+      return () => manager.toggleWorldbooks(data.changes);
+    case "cw:regex-snapshot":
+      return () => manager.snapshotRegexes();
+    case "cw:regex-toggle":
+      return () => manager.toggleCharacterRegexes(String(data.expectedCharacter ?? ""), data.changes);
+    default:
+      return null;
+  }
 }

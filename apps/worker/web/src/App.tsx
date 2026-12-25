@@ -579,14 +579,87 @@ function withManualContent(
   );
 }
 
+function useInstalledWorkspaceCommands({
+  setView,
+  clearSavedScroll,
+  setSelected,
+  setInstallTarget,
+  prepareInstallInspection,
+}: {
+  setView: (view: "installed") => Promise<boolean>;
+  clearSavedScroll: () => void;
+  setSelected: (project: null) => void;
+  setInstallTarget: (target: null) => void;
+  prepareInstallInspection: () => void;
+}) {
+  const [installedCommand, setInstalledCommand] = useState<InstalledWorkspaceCommand | null>(null);
+  const installedCommandNonceRef = useRef(0);
+  const issueInstalledCommand = useCallback(
+    (tab: InstalledWorkspaceTab, projectFilter?: Omit<WorldbookInitialProjectFilter, "nonce">) => {
+      installedCommandNonceRef.current += 1;
+      const nonce = installedCommandNonceRef.current;
+      setInstalledCommand({
+        tab,
+        ...(projectFilter ? { projectFilter: { ...projectFilter, nonce } } : {}),
+        nonce,
+      });
+    },
+    [],
+  );
+  const clearInstalledCommand = useCallback(() => {
+    setInstalledCommand(null);
+  }, []);
+  const inspectInstall = () => {
+    void setView("installed").then((moved) => {
+      if (!moved) return;
+      clearSavedScroll();
+      setSelected(null);
+      setInstallTarget(null);
+      prepareInstallInspection();
+      issueInstalledCommand("mods");
+    });
+  };
+  const openWorldbookManager = useCallback(() => {
+    void setView("installed").then((moved) => {
+      if (!moved) return;
+      clearSavedScroll();
+      setSelected(null);
+      issueInstalledCommand("worldbooks");
+    });
+  }, [clearSavedScroll, issueInstalledCommand, setSelected, setView]);
+  const openWorldbookEntriesForItem = useCallback(
+    (item: {
+      instance: { projectId: string; location: { worldbook: string | null } };
+      project?: { title?: string } | null;
+    }) => {
+      void setView("installed").then((moved) => {
+        if (!moved) return;
+        clearSavedScroll();
+        setSelected(null);
+        issueInstalledCommand("worldbooks", {
+          projectId: item.instance.projectId,
+          projectTitle: item.project?.title,
+          worldbook: item.instance.location.worldbook,
+        });
+      });
+    },
+    [clearSavedScroll, issueInstalledCommand, setSelected, setView],
+  );
+  return {
+    installedCommand,
+    clearInstalledCommand,
+    inspectInstall,
+    openWorldbookManager,
+    openWorldbookEntriesForItem,
+  };
+}
+
 function WorkshopApp() {
   const [initialProjectSelection, setInitialProjectSelection] = useState<{
     id: string;
     tab: EditorTabId;
     nonce: number;
   } | null>(null);
-  const [installedCommand, setInstalledCommand] = useState<InstalledWorkspaceCommand | null>(null);
-  const installedCommandNonceRef = useRef(0);
   const [helpDialog, setHelpDialog] = useState<"faq" | "migration" | null>(null);
   const changelog = useSiteChangelogUnread();
   const [discordPrompt, setDiscordPrompt] = useState<DiscordPromptTarget | null>(null);
@@ -683,54 +756,14 @@ function WorkshopApp() {
   );
   useHomeErrorSync(home, setError);
   const { discoveryPoolById, discoveryNow } = useDiscoveryPoolById(discoverySnapshot.discovery);
-  const issueInstalledCommand = useCallback(
-    (tab: InstalledWorkspaceTab, projectFilter?: Omit<WorldbookInitialProjectFilter, "nonce">) => {
-      installedCommandNonceRef.current += 1;
-      const nonce = installedCommandNonceRef.current;
-      setInstalledCommand({
-        tab,
-        ...(projectFilter ? { projectFilter: { ...projectFilter, nonce } } : {}),
-        nonce,
-      });
-    },
-    [],
-  );
-  const clearInstalledCommand = useCallback(() => {
-    setInstalledCommand(null);
-  }, []);
-  const inspectInstall = () => {
-    void setView("installed").then((moved) => {
-      if (!moved) return;
-      clearSavedScroll();
-      setSelected(null);
-      host.setInstallTarget(null);
-      host.prepareInstallInspection();
-      issueInstalledCommand("mods");
+  const { installedCommand, clearInstalledCommand, inspectInstall, openWorldbookManager, openWorldbookEntriesForItem } =
+    useInstalledWorkspaceCommands({
+      setView,
+      clearSavedScroll,
+      setSelected,
+      setInstallTarget: host.setInstallTarget,
+      prepareInstallInspection: host.prepareInstallInspection,
     });
-  };
-  const openWorldbookManager = useCallback(() => {
-    void setView("installed").then((moved) => {
-      if (!moved) return;
-      clearSavedScroll();
-      setSelected(null);
-      issueInstalledCommand("worldbooks");
-    });
-  }, [clearSavedScroll, issueInstalledCommand, setSelected, setView]);
-  const openWorldbookEntriesForItem = useCallback(
-    (item: (typeof installedItems)[number]) => {
-      void setView("installed").then((moved) => {
-        if (!moved) return;
-        clearSavedScroll();
-        setSelected(null);
-        issueInstalledCommand("worldbooks", {
-          projectId: item.instance.projectId,
-          projectTitle: item.project?.title,
-          worldbook: item.instance.location.worldbook,
-        });
-      });
-    },
-    [clearSavedScroll, issueInstalledCommand, setSelected, setView],
-  );
 
   const installedAvailable = embedded || Boolean(host.context?.connected);
   const reviewer = me?.role === "reviewer" || me?.role === "owner";

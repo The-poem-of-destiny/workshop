@@ -5,18 +5,9 @@ import type {
   WorldbookManagerEntrySummary,
   WorldbookManagerSnapshot,
 } from "@workshop/contracts";
-import { detectConflicts } from "@workshop/domain/conflict-detection";
 import { buildWorldbookTree, evaluateWorldbookToggleImpact } from "@workshop/domain/worldbook-tree";
-import { describe, expect, it, vi } from "vitest";
-import {
-  applyConflictDisables,
-  buildConflictDisablePayloads,
-  buildInitialSelectedConflictIds,
-  formatLegacyRequirementConflictHints,
-  hasOverrideRelationInPreview,
-  parseIncomingRegexes,
-  parseIncomingWorldbookEntries,
-} from "../web/src/features/installed/installConflictHelper";
+import { describe, expect, it } from "vitest";
+import { hasOverrideRelationInPreview } from "../web/src/features/installed/installConflictHelper";
 import { resolveEffectiveWorldbooks } from "../web/src/features/installed/scanScope";
 import {
   applyPendingWorldbookToggles,
@@ -384,106 +375,7 @@ describe("worldbookManagerModel pure logic", () => {
 });
 
 describe("installConflictHelper", () => {
-  it("parses incoming worldbook destined_meta and regex placement, runs detectConflicts, and selects only explicit auto-disable targets", () => {
-    const incomingWbJson = JSON.stringify({
-      entries: {
-        "0": {
-          comment: "[工坊][DLC][玩法机制][新抽卡]核心",
-          content: [
-            "<%#",
-            "destined_meta:",
-            "  version: 1",
-            "  relations:",
-            "    conflicts:",
-            "      - mode: override",
-            "        kind: worldbook",
-            '        target: "[DLC][玩法机制][命运抽卡]"',
-            '        reason: "新版抽卡将覆盖原版"',
-            "%>",
-            "正文内容",
-          ].join("\n"),
-          disable: false,
-          key: ["抽卡"],
-        },
-        "1": {
-          comment: "[工坊]创意工坊项目注册表",
-          content: "<%# workshop_index: {} %>",
-          disable: false,
-        },
-      },
-    });
-    const incomingRegexJson = JSON.stringify([
-      {
-        id: "in-rx",
-        scriptName: "新状态栏美化",
-        findRegex: "/<destiny_hud>[\\s\\S]*?<\\/destiny_hud>/g",
-        placement: [2],
-        markdownOnly: true,
-        disabled: false,
-      },
-    ]);
-
-    const parsedEntries = parseIncomingWorldbookEntries(incomingWbJson);
-    expect(parsedEntries).toHaveLength(1);
-    expect(parsedEntries[0]!.destinedMeta?.relations?.conflicts[0]?.mode).toBe("override");
-
-    const parsedRegexes = parseIncomingRegexes(incomingRegexJson);
-    expect(parsedRegexes).toHaveLength(1);
-    expect(parsedRegexes[0]!.source).toEqual(["ai_output"]);
-    expect(parsedRegexes[0]!.destination).toEqual(["display"]);
-
-    const detected = detectConflicts({
-      incomingProjectId: "new-proj",
-      incomingWorldbookEntries: parsedEntries,
-      incomingRegexes: parsedRegexes,
-      hostWorldbookEntries: [{ bookName: "主书", uid: 10, name: "[DLC][玩法机制][命运抽卡]原版核心", enabled: true }],
-      hostCharacterRegexes: [
-        {
-          id: "host-char-rx",
-          scriptName: "旧状态栏美化",
-          enabled: true,
-          findRegex: "/<destiny_hud>(.*?)<\\/destiny_hud>/g",
-          source: ["ai_output"],
-          destination: ["display"],
-        },
-      ],
-      hostGlobalRegexes: [
-        {
-          id: "host-global-rx",
-          scriptName: "全局状态栏美化",
-          enabled: true,
-          findRegex: "/<destiny_hud>(.*?)<\\/destiny_hud>/g",
-          source: ["ai_output"],
-          destination: ["display"],
-        },
-      ],
-    });
-
-    const initialSelected = buildInitialSelectedConflictIds(detected.items);
-    const wbHit = detected.items.find((i) => i.scope === "worldbook");
-    const charHeuristicHit = detected.items.find((i) => i.scope === "character_regex");
-    const globalHit = detected.items.find((i) => i.scope === "global_regex");
-
-    expect(wbHit?.defaultChecked).toBe(true);
-    expect(initialSelected.has(wbHit!.id)).toBe(true);
-    expect(charHeuristicHit?.defaultChecked).toBe(false);
-    expect(initialSelected.has(charHeuristicHit!.id)).toBe(false);
-    expect(globalHit?.canAutoDisable).toBe(false);
-    expect(initialSelected.has(globalHit!.id)).toBe(false);
-
-    const payloads = buildConflictDisablePayloads(detected.items, initialSelected);
-    expect(payloads.worldbookChanges).toEqual([
-      {
-        bookName: "主书",
-        uid: 10,
-        expectedName: "[DLC][玩法机制][命运抽卡]原版核心",
-        enabled: false,
-      },
-    ]);
-    expect(payloads.regexChanges).toEqual([]);
-  });
-
-  it("detects override hints on uninstall and formats legacy requirement conflict notices", () => {
+  it("detects override hints on uninstall", () => {
     const preview: InstallPreview = {
       previewId: "p1",
       instanceId: "i1",
@@ -528,58 +420,5 @@ describe("installConflictHelper", () => {
       ],
     };
     expect(hasOverrideRelationInPreview(yamlOverridePreview, null)).toBe(true);
-
-    const hints = formatLegacyRequirementConflictHints({
-      conflicts: [
-        {
-          mode: "override",
-          target: { kind: "original-entry", entryKind: "worldbook", key: "[原版抽卡]", name: "原版抽卡系统" },
-        },
-      ],
-    });
-    expect(hints).toEqual(["与本体世界书条目「原版抽卡系统」将覆盖替代"]);
-  });
-
-  it("executes post-confirm disables without throwing on partial failures", async () => {
-    const bridge = {
-      toggleWorldbooks: vi.fn().mockResolvedValue({
-        updated: [{ bookName: "主书", uid: 1, name: "旧条目", enabled: false }],
-        skipped: [{ bookName: "主书", uid: 2, expectedName: "已改名条目", reason: "名称不匹配" }],
-        failures: [],
-        booksSaved: ["主书"],
-      }),
-      toggleCharacterRegexes: vi.fn().mockRejectedValue(new Error("角色已切换")),
-    };
-
-    const summary = await applyConflictDisables({
-      bridge,
-      worldbookChanges: [
-        { bookName: "主书", uid: 1, expectedName: "旧条目", enabled: false },
-        { bookName: "主书", uid: 2, expectedName: "已改名条目", enabled: false },
-      ],
-      regexChanges: [{ id: "r1", expectedName: "旧正则", enabled: false }],
-      expectedCharacter: "主角卡",
-    });
-
-    expect(summary.disabledCount).toBe(1);
-    expect(summary.failedItems).toHaveLength(2);
-    expect(summary.failedItems[0]!.label).toContain("已改名条目");
-    expect(summary.failedItems[1]!.reason).toContain("角色已切换");
-
-    // Missing snapshot character skips regex toggle cleanly without guessing display name.
-    const missingCharBridge = {
-      toggleWorldbooks: vi.fn(),
-      toggleCharacterRegexes: vi.fn(),
-    };
-    const missingCharSummary = await applyConflictDisables({
-      bridge: missingCharBridge,
-      worldbookChanges: [],
-      regexChanges: [{ id: "r1", expectedName: "旧正则", enabled: false }],
-      expectedCharacter: null,
-    });
-    expect(missingCharBridge.toggleCharacterRegexes).not.toHaveBeenCalled();
-    expect(missingCharSummary.disabledCount).toBe(0);
-    expect(missingCharSummary.failedItems).toHaveLength(1);
-    expect(missingCharSummary.failedItems[0]!.reason).toContain("未识别到角色卡");
   });
 });

@@ -936,6 +936,57 @@ function normalizeTagToken(target: string): string {
 }
 
 /**
+ * Normalize an entry or regex name for conflict/relation exact matching:
+ * trims and collapses internal whitespace, iteratively strips paired outer `「」` / `《》`
+ * wrappers only when the opening bracket at index 0 closes at the last character, and lowercases.
+ */
+export function normalizeConflictEntryName(raw: string): string {
+  let value = raw.trim().replace(/\s+/g, " ");
+  while (value.length >= 2) {
+    const first = value[0];
+    const last = value[value.length - 1];
+    const open = first === "「" && last === "」" ? "「" : first === "《" && last === "》" ? "《" : null;
+    if (!open) break;
+    const close = open === "「" ? "」" : "》";
+    // Strip outer wrappers only when the opening bracket actually matches the closing one at the end.
+    let depth = 0;
+    let wrapsWhole = true;
+    for (let index = 0; index < value.length; index += 1) {
+      const ch = value[index];
+      if (ch === open) depth += 1;
+      else if (ch === close) depth -= 1;
+      if (depth === 0 && index < value.length - 1) {
+        wrapsWhole = false;
+        break;
+      }
+      if (depth < 0) {
+        wrapsWhole = false;
+        break;
+      }
+    }
+    if (!wrapsWhole || depth !== 0) break;
+    value = value.slice(1, -1).trim().replace(/\s+/g, " ");
+  }
+  return value.toLowerCase();
+}
+
+/**
+ * Derive deduplicated normalized match keys for a regex script name,
+ * including both the full normalized name and the variant without a leading `[本体]` prefix.
+ */
+export function conflictRegexMatchKeys(raw: string): string[] {
+  const keys = new Set<string>();
+  const base = normalizeConflictEntryName(raw);
+  if (base) keys.add(base);
+  const stripped = base.replace(/^\[本体\]\s*/u, "").trim();
+  if (stripped && stripped !== base) {
+    const normalizedStripped = normalizeConflictEntryName(stripped);
+    if (normalizedStripped) keys.add(normalizedStripped);
+  }
+  return Array.from(keys);
+}
+
+/**
  * Test whether a worldbook entry name matches a `destined_meta` relation target.
  */
 export function matchesWorldbookRelationTarget(
@@ -953,7 +1004,9 @@ export function matchesWorldbookRelationTarget(
   if (mode === "prefix") {
     return name === normalizedTarget || name.startsWith(normalizedTarget);
   }
-  return name === normalizedTarget;
+  const normalizedEntry = normalizeConflictEntryName(name);
+  const normalizedExactTarget = normalizeConflictEntryName(normalizedTarget);
+  return normalizedEntry.length > 0 && normalizedEntry === normalizedExactTarget;
 }
 
 /**
@@ -978,7 +1031,14 @@ export function matchesRegexRelationTarget(
   if (mode === "tag") {
     return scriptName.includes(normalizeTagToken(normalizedTarget));
   }
-  return id === normalizedTarget || scriptName === normalizedTarget;
+  if (id === normalizedTarget) return true;
+  const scriptKeys = conflictRegexMatchKeys(scriptName);
+  if (scriptKeys.length === 0) return false;
+  const targetKeys = conflictRegexMatchKeys(normalizedTarget);
+  for (let i = 0; i < targetKeys.length; i += 1) {
+    if (scriptKeys.includes(targetKeys[i]!)) return true;
+  }
+  return false;
 }
 
 /**

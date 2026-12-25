@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  conflictRegexMatchKeys,
   extractDestinedMeta,
   extractLegacyTitleRelations,
   findEjsCommentBlocks,
@@ -7,6 +8,7 @@ import {
   inferDestinedMetaMatchMode,
   matchesRegexRelationTarget,
   matchesWorldbookRelationTarget,
+  normalizeConflictEntryName,
   parseSimpleDestinedMetaYaml,
   resolveEffectiveRelations,
   resolveSourcedRelations,
@@ -573,5 +575,44 @@ describe("destined-meta parser and relation matching", () => {
       expect(res.meta).toEqual({ version: 1 });
       expect(res.issues.map((i) => i.path)).toEqual(["destined_meta.description"]);
     }
+  });
+
+  it("normalizes conflict entry names and regex match keys with safe wrapper stripping", () => {
+    expect(normalizeConflictEntryName("「[本体]核心数值」")).toBe("[本体]核心数值");
+    expect(normalizeConflictEntryName("《  角色设定  》")).toBe("角色设定");
+    expect(normalizeConflictEntryName("《「  嵌套  标题  」》")).toBe("嵌套 标题");
+    expect(normalizeConflictEntryName("「A」与「B」")).toBe("「a」与「b」");
+    expect(normalizeConflictEntryName("「A」「B」")).toBe("「a」「b」");
+    expect(normalizeConflictEntryName("  Foo\t\n  Bar  ")).toBe("foo bar");
+    expect(normalizeConflictEntryName("「」")).toBe("");
+
+    expect(conflictRegexMatchKeys("「[本体] 状态栏」")).toEqual(["[本体] 状态栏", "状态栏"]);
+    expect(conflictRegexMatchKeys("[本体] 「状态栏」")).toEqual(["[本体] 「状态栏」", "状态栏"]);
+    expect(conflictRegexMatchKeys("战斗&生产制作美化")).toEqual(["战斗&生产制作美化"]);
+    expect(conflictRegexMatchKeys("[本体]")).toEqual(["[本体]"]);
+    expect(conflictRegexMatchKeys("   ")).toEqual([]);
+  });
+
+  it("matches exact worldbook and regex targets across wrapper, whitespace, case, and [本体] variants", () => {
+    // Worldbook exact matching uses normalizeConflictEntryName while preserving prefix/tag
+    expect(matchesWorldbookRelationTarget("《  核心设定  》", "「核心设定」")).toBe(true);
+    expect(matchesWorldbookRelationTarget("[本体][世界设定]World Rules", "「[本体][世界设定]world   rules」")).toBe(
+      true,
+    );
+    expect(matchesWorldbookRelationTarget("「A」与「B」", "A」与「B")).toBe(false);
+    expect(matchesWorldbookRelationTarget("「」", "《》")).toBe(false);
+    expect(matchesWorldbookRelationTarget("《「前置」》后续", "「前置」", "prefix")).toBe(false);
+
+    // Regex exact matching shares conflictRegexMatchKeys and still supports id, prefix, and tag
+    const mainRegex = { id: "rx-hud-1", scriptName: "「[本体] 状态栏美化」" };
+    expect(matchesRegexRelationTarget(mainRegex, "状态栏美化")).toBe(true);
+    expect(matchesRegexRelationTarget(mainRegex, "[本体]  状态栏美化")).toBe(true);
+    expect(matchesRegexRelationTarget(mainRegex, "rx-hud-1")).toBe(true);
+    expect(matchesRegexRelationTarget({ id: "rx-2", scriptName: "Status Bar HUD" }, "《  status   bar   hud 》")).toBe(
+      true,
+    );
+    expect(matchesRegexRelationTarget({ id: "rx-3", scriptName: "「A」与「B」" }, "A」与「B")).toBe(false);
+    expect(matchesRegexRelationTarget({ id: "rx-4", scriptName: "[美化]状态栏" }, "[美化]", "prefix")).toBe(true);
+    expect(matchesRegexRelationTarget({ id: "rx-4", scriptName: "[美化]状态栏" }, "[美化]", "tag")).toBe(true);
   });
 });
