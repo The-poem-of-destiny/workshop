@@ -335,7 +335,7 @@ test("toggleWorldbooks fallback path uses updateWorldbookWith when native load/s
   assert.equal(books.get("LegacyBook")[1].enabled, true);
 });
 
-test("snapshotRegexes summarizes character and read-only global regexes and truncates large replacements", async () => {
+test("snapshotRegexes summarizes character and read-only global regexes, excludes REGEX_RECORD markers, and truncates large replacements", async () => {
   const bigHtml = "<div>" + "x".repeat(500) + "</div>";
   const cwId = `cw2_proj-ui_${"a".repeat(32)}_${"b".repeat(32)}`;
   const charRow = regex({
@@ -347,6 +347,13 @@ test("snapshotRegexes summarizes character and read-only global regexes and trun
     source: { ai_output: true },
     destination: { display: true },
   });
+  const charMarkerRow = regex({
+    id: "sys-char-marker",
+    script_name: "工坊内部正则记录",
+    enabled: false,
+    find_regex: "/^$/",
+    replace_string: `${REGEX_RECORD}{}`,
+  });
   const globalRow = regex({
     id: "global-1",
     script_name: "全局美化",
@@ -356,10 +363,17 @@ test("snapshotRegexes summarizes character and read-only global regexes and trun
     source: { user_input: true },
     destination: { prompt: true },
   });
+  const globalMarkerRow = regex({
+    id: "sys-global-marker",
+    script_name: "全局工坊内部正则记录",
+    enabled: false,
+    find_regex: "/^$/",
+    replace_string: `${REGEX_RECORD}{}`,
+  });
 
   const { host } = makeBaseHost({
-    charRegexes: [charRow],
-    globalRegexes: [globalRow],
+    charRegexes: [charRow, charMarkerRow],
+    globalRegexes: [globalRow, globalMarkerRow],
     hostOverrides: {
       regexRewriteWarning: () => "测试备份提醒",
     },
@@ -371,12 +385,14 @@ test("snapshotRegexes summarizes character and read-only global regexes and trun
   assert.equal(snap.characterRegexEnabled, true);
   assert.equal(snap.rewriteWarning, "测试备份提醒");
   assert.equal(snap.characterRegexes.length, 1);
+  assert.equal(snap.characterRegexes[0].id, cwId);
   assert.equal(snap.characterRegexes[0].workshopProjectId, "proj-ui");
   assert.equal(snap.characterRegexes[0].replacementLength, bigHtml.length);
   assert.equal(snap.characterRegexes[0].replaceStringPreview.length, 161);
   assert.deepEqual(snap.characterRegexes[0].source, ["ai_output"]);
   assert.deepEqual(snap.characterRegexes[0].destination, ["display"]);
   assert.equal(snap.globalRegexes.length, 1);
+  assert.equal(snap.globalRegexes[0].id, "global-1");
   assert.equal(snap.globalRegexes[0].scope, "global");
 });
 

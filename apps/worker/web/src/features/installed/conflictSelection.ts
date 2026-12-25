@@ -53,9 +53,14 @@ export function autoDisablePlanItems(preview: InstallPreview | null | undefined)
   return (preview?.conflictPlan ?? []).filter((item) => item.status === "will_disable" && Boolean(item.matches?.[0]));
 }
 
+export function countDistinctAutoTargets(preview: InstallPreview | null | undefined): number {
+  const autoItems = autoDisablePlanItems(preview);
+  return new Set(autoItems.map((item) => conflictTargetId(item.matches![0]!))).size;
+}
+
 export function initialConflictSelection(preview: InstallPreview | null | undefined): ConflictSelectionMap {
   const autoItems = autoDisablePlanItems(preview);
-  if (autoItems.length === 0 || autoItems.length > CONFLICT_AUTO_SELECT_LIMIT) return {};
+  if (autoItems.length === 0 || countDistinctAutoTargets(preview) > CONFLICT_AUTO_SELECT_LIMIT) return {};
   const map: ConflictSelectionMap = {};
   for (const item of autoItems) {
     const match = item.matches![0]!;

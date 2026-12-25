@@ -42,7 +42,6 @@ import { selectedCharacter } from "./install-discovery.js";
 import { type InstallHost, type Row, regexIdentity, stable } from "./install-model.js";
 import { ruleIdentity } from "./regex-identity.js";
 import { entryIdentity } from "./workshop-yaml.js";
-import { flushWorldbookSave } from "./worldbook-host.js";
 
 const MAX_REPLACE_PREVIEW_LENGTH = 160;
 
@@ -538,7 +537,6 @@ async function toggleBookFallback(
     applied = applyFallbackBookRows(bookName, rows, changes);
     return applied.rows;
   });
-  await flushWorldbookSave(bookName, host.getContext());
   return { updated: applied.updated, skipped: applied.skipped, saved: applied.mutated };
 }
 
@@ -782,10 +780,14 @@ export function createWorldbookManager(host: WorldbookManagerHost) {
         rawGlobalRows = [];
       }
       const characterRegexes = Array.isArray(rawCharRows)
-        ? rawCharRows.map((row) => toRegexSummary(row, "character", character))
+        ? rawCharRows
+            .filter((row) => !isInternalWorkshopSystemRegex(row))
+            .map((row) => toRegexSummary(row, "character", character))
         : [];
       const globalRegexes = Array.isArray(rawGlobalRows)
-        ? rawGlobalRows.map((row) => toRegexSummary(row, "global", null))
+        ? rawGlobalRows
+            .filter((row) => !isInternalWorkshopSystemRegex(row))
+            .map((row) => toRegexSummary(row, "global", null))
         : [];
       const rewriteWarning = character ? host.regexRewriteWarning(character, rawCharRows) : null;
 

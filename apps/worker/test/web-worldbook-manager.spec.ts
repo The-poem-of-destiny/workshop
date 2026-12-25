@@ -421,4 +421,48 @@ describe("installConflictHelper", () => {
     };
     expect(hasOverrideRelationInPreview(yamlOverridePreview, null)).toBe(true);
   });
+
+  it("ignores Workshop wrapper group names starting with '>' while still detecting real wrapped override prefixes", () => {
+    const basePreview: InstallPreview = {
+      previewId: "p2",
+      instanceId: "i2",
+      action: "uninstall",
+      instance: null,
+      target: { worldbook: "主书", character: null },
+      playerChanges: [],
+      changes: [],
+    };
+
+    const projectNamedWithAngleBracket: InstallPreview = {
+      ...basePreview,
+      changes: [
+        {
+          kind: "worldbook",
+          key: "k3",
+          before: JSON.stringify({
+            comment: "[工坊][DLC][其他][>2.0重制版]世界观介绍",
+            content: "普通设定内容",
+          }),
+          after: null,
+        },
+      ],
+    };
+    expect(hasOverrideRelationInPreview(projectNamedWithAngleBracket, null)).toBe(false);
+
+    const wrappedRealOverride: InstallPreview = {
+      ...basePreview,
+      changes: [
+        {
+          kind: "worldbook",
+          key: "k4",
+          before: JSON.stringify({
+            comment: "[工坊][DLC][其他][>2.0重制版][>旧战斗]新战斗",
+            content: "替代旧战斗系统",
+          }),
+          after: null,
+        },
+      ],
+    };
+    expect(hasOverrideRelationInPreview(wrappedRealOverride, null)).toBe(true);
+  });
 });

@@ -20,7 +20,7 @@ import { RequestIdBadge } from "./components/ui/error-state";
 import { ToastViewport, useToastQueue } from "./components/ui/toast";
 import { useCatalogue } from "./features/catalogue/useCatalogue";
 import { WorkshopCatalogue } from "./features/catalogue/WorkshopCatalogue";
-import type { InstalledWorkspaceCommand, InstalledWorkspaceTab } from "./features/installed/InstalledWorkspace";
+import { useInstalledWorkspaceCommands } from "./features/installed/InstalledWorkspace";
 import { ManualContentProvider } from "./features/installed/ManualContent";
 import { type HostContext, useHostConnection } from "./features/installed/useHostConnection";
 import { useInstalledProjects } from "./features/installed/useInstalledProjects";
@@ -38,7 +38,6 @@ import { type DetailExitState, useDetailExitState } from "./features/projects/us
 import { useDiscoveryPresentationTime } from "./features/projects/useDiscoveryPresentationTime";
 import { useProjectInteractions } from "./features/projects/useProjectInteractions";
 import { usePublishedDetail } from "./features/projects/usePublishedDetail";
-import type { WorldbookInitialProjectFilter } from "./features/worldbook-manager/WorldbookManager";
 import { type ExternalUrlOpenResult, type InstallBridge, isTauriHostOrigin } from "./lib/install-bridge";
 import { ExternalUrlContext } from "./lib/WorkshopLink";
 import { webBuildHostOrigin } from "./lib/web-build";
@@ -577,81 +576,6 @@ function withManualContent(
   ) : (
     children
   );
-}
-
-function useInstalledWorkspaceCommands({
-  setView,
-  clearSavedScroll,
-  setSelected,
-  setInstallTarget,
-  prepareInstallInspection,
-}: {
-  setView: (view: "installed") => Promise<boolean>;
-  clearSavedScroll: () => void;
-  setSelected: (project: null) => void;
-  setInstallTarget: (target: null) => void;
-  prepareInstallInspection: () => void;
-}) {
-  const [installedCommand, setInstalledCommand] = useState<InstalledWorkspaceCommand | null>(null);
-  const installedCommandNonceRef = useRef(0);
-  const issueInstalledCommand = useCallback(
-    (tab: InstalledWorkspaceTab, projectFilter?: Omit<WorldbookInitialProjectFilter, "nonce">) => {
-      installedCommandNonceRef.current += 1;
-      const nonce = installedCommandNonceRef.current;
-      setInstalledCommand({
-        tab,
-        ...(projectFilter ? { projectFilter: { ...projectFilter, nonce } } : {}),
-        nonce,
-      });
-    },
-    [],
-  );
-  const clearInstalledCommand = useCallback(() => {
-    setInstalledCommand(null);
-  }, []);
-  const inspectInstall = () => {
-    void setView("installed").then((moved) => {
-      if (!moved) return;
-      clearSavedScroll();
-      setSelected(null);
-      setInstallTarget(null);
-      prepareInstallInspection();
-      issueInstalledCommand("mods");
-    });
-  };
-  const openWorldbookManager = useCallback(() => {
-    void setView("installed").then((moved) => {
-      if (!moved) return;
-      clearSavedScroll();
-      setSelected(null);
-      issueInstalledCommand("worldbooks");
-    });
-  }, [clearSavedScroll, issueInstalledCommand, setSelected, setView]);
-  const openWorldbookEntriesForItem = useCallback(
-    (item: {
-      instance: { projectId: string; location: { worldbook: string | null } };
-      project?: { title?: string } | null;
-    }) => {
-      void setView("installed").then((moved) => {
-        if (!moved) return;
-        clearSavedScroll();
-        setSelected(null);
-        issueInstalledCommand("worldbooks", {
-          projectId: item.instance.projectId,
-          projectTitle: item.project?.title,
-          worldbook: item.instance.location.worldbook,
-        });
-      });
-    },
-    [clearSavedScroll, issueInstalledCommand, setSelected, setView],
-  );
-  return {
-    installedCommand,
-    clearInstalledCommand,
-    inspectInstall,
-    openWorldbookManager,
-    openWorldbookEntriesForItem,
-  };
 }
 
 function WorkshopApp() {

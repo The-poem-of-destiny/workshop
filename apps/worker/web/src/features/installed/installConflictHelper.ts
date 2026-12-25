@@ -5,6 +5,7 @@ import {
   extractLegacyTitleRelations,
   parseSimpleDestinedMetaYaml,
 } from "@workshop/domain/destined-meta";
+import { stripWorkshopEntryWrapper } from "@workshop/domain/worldbook-format";
 
 function firstNonEmptyString(...values: unknown[]): string {
   for (let i = 0; i < values.length; i += 1) {
@@ -38,7 +39,9 @@ export function hasOverrideRelationInPreview(
       if (meta?.relations?.conflicts.some((item) => item.mode === "override")) {
         return true;
       }
-      if (extractLegacyTitleRelations(name).conflicts.some((item) => item.mode === "override")) {
+      if (
+        extractLegacyTitleRelations(stripWorkshopEntryWrapper(name)).conflicts.some((item) => item.mode === "override")
+      ) {
         return true;
       }
     } catch {

@@ -16,6 +16,7 @@ import {
   normalizeConflictEntryName,
   resolveSourcedRelations,
 } from "@workshop/domain/destined-meta";
+import { stripWorkshopEntryWrapper } from "@workshop/domain/worldbook-format";
 import { parse as parseYaml } from "yaml";
 import {
   buildRegexFingerprints,
@@ -210,25 +211,37 @@ function collectRequirementsConflictKeys(declarations: readonly InstallConflictD
   return { worldbookKeys, regexKeys };
 }
 
+function normalizeBracketTag(trimmed: string): string {
+  return /^\[.*\]$/.test(trimmed) ? trimmed : `[${trimmed}]`;
+}
+
 function resolveEntryConflictDedupKey(
   conflict: { kind: InstallConflictEntryKind; target: string; match: DestinedMetaMatchMode },
   reqKeys: { worldbookKeys: ReadonlySet<string>; regexKeys: ReadonlySet<string> },
 ): string | null {
-  if (conflict.kind === "worldbook") {
-    const normalized = normalizeConflictEntryName(conflict.target);
-    if (!normalized) return null;
-    if (conflict.match === "exact" && reqKeys.worldbookKeys.has(normalized)) return null;
-    return `worldbook\0${conflict.match}\0${normalized}`;
-  }
   const trimmed = conflict.target.trim();
   if (!trimmed) return null;
-  if (conflict.match === "id" && reqKeys.regexKeys.has(trimmed)) return null;
-  if (conflict.match === "exact" && conflictRegexMatchKeys(trimmed).some((key) => reqKeys.regexKeys.has(key))) {
-    return null;
+  if (conflict.kind === "worldbook") {
+    if (conflict.match === "exact") {
+      const normalized = normalizeConflictEntryName(trimmed);
+      if (!normalized || reqKeys.worldbookKeys.has(normalized)) return null;
+      return `worldbook\0exact\0${normalized}`;
+    }
+    const key = conflict.match === "tag" ? normalizeBracketTag(trimmed) : trimmed;
+    return `worldbook\0${conflict.match}\0${key}`;
   }
-  const normKey =
-    conflict.match === "exact" ? (conflictRegexMatchKeys(trimmed)[0] ?? trimmed.toLowerCase()) : trimmed.toLowerCase();
-  return `regex\0${conflict.match}\0${normKey}`;
+  if (conflict.match === "id") {
+    if (reqKeys.regexKeys.has(trimmed)) return null;
+    return `regex\0id\0${trimmed}`;
+  }
+  if (conflict.match === "exact") {
+    const keys = conflictRegexMatchKeys(trimmed);
+    if (keys.some((key) => reqKeys.regexKeys.has(key))) return null;
+    const normKey = keys[keys.length - 1] ?? trimmed.toLowerCase();
+    return `regex\0exact\0${normKey}`;
+  }
+  const key = conflict.match === "tag" ? normalizeBracketTag(trimmed) : trimmed;
+  return `regex\0${conflict.match}\0${key}`;
 }
 
 function mergeEntryRelationRule(
@@ -262,7 +275,7 @@ function collectIncomingEntryConflicts(
   for (const row of incomingWorldbook) {
     if (!readWorldbookRowEnabled(row)) continue;
     const content = typeof row.content === "string" ? row.content : "";
-    const rawName = readWorldbookRowName(row);
+    const rawName = stripWorkshopEntryWrapper(readWorldbookRowName(row));
     const { meta } = extractDestinedMeta(content, parseYaml);
     const relations = resolveSourcedRelations(rawName, meta);
 
@@ -404,8 +417,33 @@ function appendMatchedPlanItems(
     matched: readonly ScannedOriginalRow[];
     allowMultipleWillDisable: boolean;
     registerAllowed: (entry: ScannedOriginalRow) => void;
+    plannedWillDisableByTarget: Map<string, number>;
   },
 ): void {
+  const pushWillDisable = (targetRow: ScannedOriginalRow) => {
+    const ref = toTargetRef(targetRow);
+    const targetKey = conflictTargetKey(ref);
+    const existingIndex = params.plannedWillDisableByTarget.get(targetKey);
+    if (existingIndex !== undefined) {
+      if (params.mode === "override") {
+        const existing = plan[existingIndex];
+        if (existing) existing.mode = "override";
+      }
+      return;
+    }
+    params.registerAllowed(targetRow);
+    params.plannedWillDisableByTarget.set(targetKey, plan.length);
+    plan.push({
+      ruleIndex: plan.length,
+      mode: params.mode,
+      targetKind: "original-entry",
+      entryKind: params.entryKind,
+      label: params.label,
+      status: "will_disable",
+      matches: [ref],
+    });
+  };
+
   const enabledMatches = params.matched.filter((row) => row.enabled);
   if (enabledMatches.length === 0) {
     plan.push({
@@ -420,31 +458,12 @@ function appendMatchedPlanItems(
     return;
   }
   if (enabledMatches.length === 1) {
-    const targetRow = enabledMatches[0]!;
-    params.registerAllowed(targetRow);
-    plan.push({
-      ruleIndex: plan.length,
-      mode: params.mode,
-      targetKind: "original-entry",
-      entryKind: params.entryKind,
-      label: params.label,
-      status: "will_disable",
-      matches: [toTargetRef(targetRow)],
-    });
+    pushWillDisable(enabledMatches[0]!);
     return;
   }
   if (params.allowMultipleWillDisable) {
     for (const targetRow of enabledMatches) {
-      params.registerAllowed(targetRow);
-      plan.push({
-        ruleIndex: plan.length,
-        mode: params.mode,
-        targetKind: "original-entry",
-        entryKind: params.entryKind,
-        label: params.label,
-        status: "will_disable",
-        matches: [toTargetRef(targetRow)],
-      });
+      pushWillDisable(targetRow);
     }
     return;
   }
@@ -472,6 +491,7 @@ type ConflictScanContext = {
   scannedWorldbookRows: readonly ScannedOriginalWorldbookRow[];
   scannedRegexRows: readonly ScannedOriginalRegexRow[];
   registerAllowed: (entry: ScannedOriginalRow) => void;
+  plannedWillDisableByTarget: Map<string, number>;
 };
 
 function appendRequirementConflictDeclaration(
@@ -559,6 +579,7 @@ function appendRequirementConflictDeclaration(
       matched,
       allowMultipleWillDisable: false,
       registerAllowed: context.registerAllowed,
+      plannedWillDisableByTarget: context.plannedWillDisableByTarget,
     });
     return;
   }
@@ -601,6 +622,7 @@ function appendRequirementConflictDeclaration(
     matched,
     allowMultipleWillDisable: false,
     registerAllowed: context.registerAllowed,
+    plannedWillDisableByTarget: context.plannedWillDisableByTarget,
   });
 }
 
@@ -659,6 +681,7 @@ function appendEntryRelationConflict(
       matched,
       allowMultipleWillDisable,
       registerAllowed: context.registerAllowed,
+      plannedWillDisableByTarget: context.plannedWillDisableByTarget,
     });
     return;
   }
@@ -707,6 +730,7 @@ function appendEntryRelationConflict(
     matched,
     allowMultipleWillDisable,
     registerAllowed: context.registerAllowed,
+    plannedWillDisableByTarget: context.plannedWillDisableByTarget,
   });
 }
 
@@ -778,6 +802,7 @@ export async function prepareConflictPlan(
     scannedWorldbookRows,
     scannedRegexRows,
     registerAllowed,
+    plannedWillDisableByTarget: new Map<string, number>(),
   };
 
   const plan: InstallConflictPlanItem[] = [];

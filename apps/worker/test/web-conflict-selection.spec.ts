@@ -2,6 +2,7 @@ import type { InstallConflictCandidate, InstallConflictPlanItem, InstallPreview 
 import { describe, expect, it } from "vitest";
 import {
   CONFLICT_AUTO_SELECT_LIMIT,
+  countDistinctAutoTargets,
   countDistinctSelectedTargets,
   filterConflictCandidates,
   formatConflictCompletionToast,
@@ -74,6 +75,22 @@ describe("conflict selection state and option A safety guard", () => {
     const allMixed = setAllAutoConflictSelections(mixedOver, initialMixed, true);
     expect(countDistinctSelectedTargets(allMixed)).toBe(11);
     expect(countDistinctSelectedTargets(setAllAutoConflictSelections(mixedOver, allMixed, false))).toBe(0);
+  });
+
+  it("counts distinct physical targets rather than duplicate rule rows against CONFLICT_AUTO_SELECT_LIMIT", () => {
+    // 12 rule rows pointing to only 6 distinct physical targets (<= 10) must still auto-select
+    const duplicateRulesWithinLimit = makePreview(
+      Array.from({ length: CONFLICT_AUTO_SELECT_LIMIT + 2 }, (_, i) => makeAutoItem(i, 500 + (i % 6))),
+    );
+    expect(countDistinctAutoTargets(duplicateRulesWithinLimit)).toBe(6);
+    expect(countDistinctSelectedTargets(initialConflictSelection(duplicateRulesWithinLimit))).toBe(6);
+
+    // 11 distinct physical targets (> 10) must stay unselected initially
+    const distinctOverLimit = makePreview(
+      Array.from({ length: CONFLICT_AUTO_SELECT_LIMIT + 1 }, (_, i) => makeAutoItem(i, 600 + i)),
+    );
+    expect(countDistinctAutoTargets(distinctOverLimit)).toBe(CONFLICT_AUTO_SELECT_LIMIT + 1);
+    expect(countDistinctSelectedTargets(initialConflictSelection(distinctOverLimit))).toBe(0);
   });
 
   it("supports mixed worldbook and regex selections, linked unchecking, and preserves ruleIndex", () => {

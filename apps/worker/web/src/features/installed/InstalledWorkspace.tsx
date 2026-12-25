@@ -18,6 +18,81 @@ export interface InstalledWorkspaceCommand {
   nonce: number;
 }
 
+export function useInstalledWorkspaceCommands({
+  setView,
+  clearSavedScroll,
+  setSelected,
+  setInstallTarget,
+  prepareInstallInspection,
+}: {
+  setView: (view: "installed") => Promise<boolean>;
+  clearSavedScroll: () => void;
+  setSelected: (project: null) => void;
+  setInstallTarget: (target: null) => void;
+  prepareInstallInspection: () => void;
+}) {
+  const [installedCommand, setInstalledCommand] = useState<InstalledWorkspaceCommand | null>(null);
+  const installedCommandNonceRef = useRef(0);
+  const issueInstalledCommand = useCallback(
+    (tab: InstalledWorkspaceTab, projectFilter?: Omit<WorldbookInitialProjectFilter, "nonce">) => {
+      installedCommandNonceRef.current += 1;
+      const nonce = installedCommandNonceRef.current;
+      setInstalledCommand({
+        tab,
+        ...(projectFilter ? { projectFilter: { ...projectFilter, nonce } } : {}),
+        nonce,
+      });
+    },
+    [],
+  );
+  const clearInstalledCommand = useCallback(() => {
+    setInstalledCommand(null);
+  }, []);
+  const inspectInstall = () => {
+    void setView("installed").then((moved) => {
+      if (!moved) return;
+      clearSavedScroll();
+      setSelected(null);
+      setInstallTarget(null);
+      prepareInstallInspection();
+      issueInstalledCommand("mods");
+    });
+  };
+  const openWorldbookManager = useCallback(() => {
+    void setView("installed").then((moved) => {
+      if (!moved) return;
+      clearSavedScroll();
+      setSelected(null);
+      issueInstalledCommand("worldbooks");
+    });
+  }, [clearSavedScroll, issueInstalledCommand, setSelected, setView]);
+  const openWorldbookEntriesForItem = useCallback(
+    (item: {
+      instance: { projectId: string; location: { worldbook: string | null } };
+      project?: { title?: string } | null;
+    }) => {
+      void setView("installed").then((moved) => {
+        if (!moved) return;
+        clearSavedScroll();
+        setSelected(null);
+        issueInstalledCommand("worldbooks", {
+          projectId: item.instance.projectId,
+          projectTitle: item.project?.title,
+          worldbook: item.instance.location.worldbook,
+        });
+      });
+    },
+    [clearSavedScroll, issueInstalledCommand, setSelected, setView],
+  );
+  return {
+    installedCommand,
+    clearInstalledCommand,
+    inspectInstall,
+    openWorldbookManager,
+    openWorldbookEntriesForItem,
+  };
+}
+
 const INSTALLED_SUB_TABS: ReadonlyArray<{ id: InstalledWorkspaceTab; label: string }> = [
   { id: "mods", label: "工坊模组" },
   { id: "worldbooks", label: "世界书条目" },

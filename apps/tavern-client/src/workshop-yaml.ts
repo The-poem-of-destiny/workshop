@@ -201,7 +201,8 @@ export function writeEntry(row: Row, id: Identity): Row {
   return result;
 }
 export function isIndex(row: Row) {
-  const name = String(row.name ?? row.comment ?? "");
+  const name =
+    (typeof row.comment === "string" && row.comment.trim()) || (typeof row.name === "string" && row.name.trim()) || "";
   if (name !== INDEX_NAME && name !== LEGACY_INDEX_NAME) return false;
   try {
     return documentFor(String(row.content ?? ""), "workshop_index") !== null;

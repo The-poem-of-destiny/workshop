@@ -594,7 +594,7 @@ function reportItemsForPlanRule(
   if (item.status === "will_disable") {
     const match = item.matches?.[0];
     const existingOutcome = match ? outcomesByTarget.get(conflictTargetKey(match)) : undefined;
-    if (existingOutcome && (existingOutcome.status === "disabled" || existingOutcome.status === "already_disabled")) {
+    if (existingOutcome) {
       return [
         {
           label: item.label,
@@ -603,6 +603,7 @@ function reportItemsForPlanRule(
           status: existingOutcome.status,
           location: existingOutcome.location,
           entryName: existingOutcome.entryName,
+          ...(existingOutcome.status === "not_disabled" ? { reason: existingOutcome.reason } : {}),
         },
       ];
     }

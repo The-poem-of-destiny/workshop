@@ -308,7 +308,7 @@ function InstallSession({
 
   useEffect(() => {
     if (!completed) return;
-    if ((completed.conflictReport?.length ?? 0) > 0) return;
+    if ((completed.conflictReport?.length ?? 0) > 0 || showUninstallOverrideHint) return;
     const reducedMotion =
       typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     const timer = window.setTimeout(
@@ -318,7 +318,7 @@ function InstallSession({
       reducedMotion ? 900 : 1400,
     );
     return () => window.clearTimeout(timer);
-  }, [completed, finishCompleted]);
+  }, [completed, finishCompleted, showUninstallOverrideHint]);
 
   async function prepare() {
     if (lock.current || installBlock) return;
@@ -553,6 +553,15 @@ function InstallSession({
         {completed ? (
           <>
             <InstallSuccessView label={label} subtitle={successSubtitle} />
+            {showUninstallOverrideHint ? (
+              <div
+                role="status"
+                className="rounded-lg border border-accent/35 bg-accent/10 px-3 py-2 text-left text-xs leading-relaxed text-accent-strong"
+              >
+                本作品曾标注替代部分本体条目或正则，卸载后不会自动恢复开启；如需重新启用，可前往「已安装 →
+                世界书条目」或「角色正则」手动开启。
+              </div>
+            ) : null}
             <InstallConflictReportSection report={completed.conflictReport} />
           </>
         ) : (
