@@ -1,5 +1,10 @@
 /* SillyTavern script: Creative Workshop host, installer and bridge. */
-import { INSTALL_WRITE_PROTOCOL, type InstallIntent, MANUAL_ASSOCIATION_PROTOCOL } from "@workshop/contracts/install";
+import {
+  INSTALL_WRITE_PROTOCOL,
+  type InstallConfirmOptions,
+  type InstallIntent,
+  MANUAL_ASSOCIATION_PROTOCOL,
+} from "@workshop/contracts/install";
 import { createComparisonCache } from "./comparison-cache.js";
 import { describeWindowSizeFailure, logHelp, logProblem, setClientLabel, setWebRevision } from "./diagnostics.js";
 import {
@@ -922,6 +927,7 @@ function onMessage(
     manualAssociationProtocol?: unknown;
     manual?: unknown;
     previewId?: string;
+    conflictOptions?: InstallConfirmOptions;
     worldbooks?: unknown;
     repairIds?: unknown;
     requestId?: string;
@@ -1033,7 +1039,7 @@ function onMessage(
     "cw:convert-legacy": () => installations.convertLegacy(data.worldbooks),
     "cw:repair-ambiguous": () => installations.repairAmbiguous(data.worldbooks, data.repairIds),
     "cw:preview-install": () => installations.preview(data.intent),
-    "cw:confirm-install": () => installations.confirm(String(data.previewId ?? "")),
+    "cw:confirm-install": () => installations.confirm(String(data.previewId ?? ""), data.conflictOptions),
     "cw:cancel-install": () => installations.cancel(String(data.previewId ?? "")),
     "cw:open-external-url": () => openExternalUrlInHost(hostWindow(), data.url, workshopOrigin()),
   };

@@ -1,8 +1,16 @@
-import type { InstallDiff, InstallInstance, InstallIntent, InstallPreview } from "@workshop/contracts";
+import type {
+  InstallConflictSelection,
+  InstallDiff,
+  InstallInstance,
+  InstallIntent,
+  InstallPreview,
+} from "@workshop/contracts";
 import { clsx } from "clsx";
 import { Alert } from "../../components/ui/alert";
 import { Badge } from "../../components/ui/badge";
 import { Input } from "../../components/ui/input";
+import { type ConflictSelectionMap, countDistinctSelectedTargets } from "./conflictSelection";
+import { InstallConflictPreviewSection } from "./InstallConflictSection";
 import { changedTargets, installedCopyLabel, type localChangeRisk } from "./installReview";
 import type { HostWorldbooks } from "./scanScope";
 import { isInstalledVersionUnknown, normalizeVersionLabel } from "./version-match";
@@ -327,6 +335,9 @@ export function InstallPreviewStep({
   worldbookTarget,
   create,
   isTargetAlreadyBound,
+  conflictSelection,
+  onToggleConflict,
+  onSetAllAutoConflicts,
 }: {
   label: string;
   stale: boolean;
@@ -336,15 +347,19 @@ export function InstallPreviewStep({
   worldbookTarget: boolean;
   create: boolean;
   isTargetAlreadyBound: boolean;
+  conflictSelection: ConflictSelectionMap;
+  onToggleConflict: (target: InstallConflictSelection) => void;
+  onSetAllAutoConflicts: (checked: boolean) => void;
 }) {
   const visibleChanges = preview.changes.filter((change) => !isInternalRegistryDiff(change));
   const visiblePlayerChanges = preview.instance?.state === "baselineUnknown" ? [] : preview.playerChanges;
   const overwriteCount = visibleChanges.filter((change) => change.before !== null).length;
   const addCount = visibleChanges.filter((change) => change.before === null).length;
+  const selectedConflictCount = countDistinctSelectedTargets(conflictSelection);
   const isUninstall = intent.action === "uninstall";
   const showsWorldbookSwitchReset =
     intent.action === "update" && visibleChanges.some((change) => change.kind === "worldbook");
-  const bannerText = risk
+  const baseBannerText = risk
     ? (risk === "unknown" ? "无法核对原始内容，可能有本地修改。" : "检测到本地修改。") +
       (isUninstall ? "卸载会删除此处的作品内容和修改。" : "更新会按新版本覆盖或移除旧内容，不会合并修改。")
     : isUninstall
@@ -354,6 +369,8 @@ export function InstallPreviewStep({
         : addCount
           ? `仅新增 ${addCount} 项内容`
           : "无条目变更";
+  const bannerText =
+    selectedConflictCount > 0 ? `${baseBannerText}，并将停用 ${selectedConflictCount} 条原卡条目` : baseBannerText;
   const bindText = isTargetAlreadyBound ? "已绑定到当前角色卡" : "不新增角色卡绑定";
 
   return (
@@ -416,6 +433,15 @@ export function InstallPreviewStep({
           {create ? "新建目标世界书" : "写入现有世界书"} · {bindText}
         </p>
       ) : null}
+      <InstallConflictPreviewSection
+        key={preview.previewId}
+        intent={intent}
+        preview={preview}
+        selection={conflictSelection}
+        disabled={stale}
+        onToggle={onToggleConflict}
+        onSetAllAuto={onSetAllAutoConflicts}
+      />
       {visiblePlayerChanges.length > 0 ? (
         <>
           <h4 className="mt-5 mb-2 text-sm font-semibold text-ink">
