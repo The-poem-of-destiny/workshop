@@ -102,7 +102,9 @@ function Cover({ project, thumb }: { project: ProjectSummary; thumb?: boolean })
     <span
       className={clsx(
         "discovery-cover relative grid grid-cols-1 grid-rows-1 place-items-center overflow-hidden bg-surface-muted text-muted",
-        thumb ? "aspect-[4/3] w-12 flex-none rounded @max-[560px]/discovery:w-10" : "aspect-video w-full",
+        thumb
+          ? "aspect-[4/3] w-12 flex-none rounded @max-[560px]/discovery:w-10"
+          : "aspect-video w-full @max-[560px]/discovery:aspect-[4/3]",
       )}
     >
       {hasImage ? (
@@ -391,7 +393,7 @@ function DiscoveryBrowser({
           <div className="relative flex min-h-0 min-w-0 items-center justify-center self-center">
             <button
               type="button"
-              className="discovery-main-image relative block aspect-video w-full cursor-pointer overflow-hidden rounded-lg border border-border-strong bg-surface-muted p-0 shadow-[0_10px_26px_rgba(0,0,0,0.34)] @max-[560px]/discovery:max-w-[480px]"
+              className="discovery-main-image relative block aspect-video w-full cursor-pointer overflow-hidden rounded-lg border border-border-strong bg-surface-muted p-0 shadow-[0_10px_26px_rgba(0,0,0,0.34)] @max-[560px]/discovery:aspect-[4/3] @max-[560px]/discovery:max-w-[480px]"
               onClick={(event) => onOpen(project, event.currentTarget)}
               aria-label={`查看 ${project.title} 详情`}
             >
