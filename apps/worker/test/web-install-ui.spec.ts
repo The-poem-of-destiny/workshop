@@ -244,6 +244,8 @@ describe("selecting among historical copies", () => {
         })),
         project,
       );
+    const emptyBook = installedCopyChoices([{ instance: makeInstance({ entryCount: 0, regexCount: 1 }) }], project)[0];
+    expect(emptyBook?.label).toMatch(/主世界书.*无条目/);
     const known = choices(["v1", "v2"]);
     expect(known[0]?.label).toContain("v1");
     expect(known[1]?.label).toContain("v2");

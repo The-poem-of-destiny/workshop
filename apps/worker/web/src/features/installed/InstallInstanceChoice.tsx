@@ -58,7 +58,7 @@ export function InstallInstanceChoice({
             <Button
               key={item.instance.instanceId}
               variant="secondary"
-              className="h-auto min-h-10 justify-start whitespace-normal py-2 text-left [overflow-wrap:anywhere]"
+              className="h-auto! min-h-10 shrink-0 justify-start! py-2 text-left"
               disabled={installing || Boolean(installBlock)}
               onClick={() => {
                 if (!instanceChoice) return;
@@ -66,12 +66,14 @@ export function InstallInstanceChoice({
                 else void prepareInstall(instanceChoice.project, "update", item.instance.instanceId);
               }}
             >
-              {instanceChoice?.action === "uninstall"
-                ? "卸载"
-                : isInstalledVersionUnknown(item.instance)
-                  ? "应用当前版"
-                  : "更新"}
-              ：{label}
+              <span className="min-w-0 whitespace-normal [overflow-wrap:anywhere]">
+                {instanceChoice?.action === "uninstall"
+                  ? "卸载"
+                  : isInstalledVersionUnknown(item.instance)
+                    ? "应用当前版"
+                    : "更新"}
+                ：{label}
+              </span>
             </Button>
           ))}
         </DialogBody>

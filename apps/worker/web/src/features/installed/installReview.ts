@@ -41,7 +41,8 @@ function targetLabel(kind: Kind, location: InstallLocation) {
 
 export function installedCopyLabel({ location, entryCount, regexCount, startCount }: InstallInstance): string {
   const parts: string[] = [];
-  if (entryCount || location.worldbook) parts.push(targetLabel("worldbook", location));
+  if (entryCount) parts.push(targetLabel("worldbook", location));
+  else if (location.worldbook) parts.push(`原世界书「${location.worldbook}」（现无条目）`);
   if (regexCount) parts.push(targetLabel("regex", location));
   if (startCount) parts.push(targetLabel("start", location));
   return parts.join(" · ") || "未识别到具体内容";
