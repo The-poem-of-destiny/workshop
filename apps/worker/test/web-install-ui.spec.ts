@@ -12,8 +12,9 @@ import {
 const installDialogStepsPath = "../web/src/features/installed/InstallDialogSteps.tsx";
 const projectDetailPath = "../web/src/features/projects/ProjectDetail.tsx";
 
-const { diffEntryTitle } = (await import(installDialogStepsPath)) as {
+const { diffEntryTitle, InstallPreviewStep } = (await import(installDialogStepsPath)) as {
   diffEntryTitle: (change: InstallDiff, fallbackIndex: number) => string;
+  InstallPreviewStep: ComponentType<Record<string, unknown>>;
 };
 const { DetailInstallCard } = (await import(projectDetailPath)) as {
   DetailInstallCard: ComponentType<Record<string, unknown>>;
@@ -169,5 +170,62 @@ describe("DetailInstallCard & canInstallToNewLocation", () => {
     const notInstalledRegexMarkup = renderInstallCard({ worldbook: 0, regex: 1, start: 0 }, "notInstalled", null);
     expect(notInstalledRegexMarkup).toContain("安装到角色卡 / 世界书");
     expect(notInstalledRegexMarkup).not.toContain("卸载");
+  });
+});
+
+describe("InstallPreviewStep worldbook switch reset notice", () => {
+  function renderPreview(action: "install" | "update" | "uninstall" | "migrate", changes: InstallDiff[]): string {
+    return renderToStaticMarkup(
+      createElement(InstallPreviewStep, {
+        label: action === "update" ? "更新" : action === "install" ? "安装" : action === "migrate" ? "迁移" : "卸载",
+        stale: false,
+        preview: {
+          previewId: "preview-1",
+          instanceId: "inst-1",
+          action,
+          instance: action === "install" ? null : makeInstance(),
+          target: { worldbook: "主世界书", character: null },
+          playerChanges: [],
+          changes,
+        },
+        risk: null,
+        intent: {
+          action,
+          project: { id: "proj-1", version: "v2", versionLabel: "2.0.0" },
+          files: { worldbook: "{}" },
+        },
+        worldbookTarget: false,
+        create: false,
+        isTargetAlreadyBound: true,
+        conflictSelection: {},
+        onToggleConflict: () => {},
+        onSetAllAutoConflicts: () => {},
+      }),
+    );
+  }
+
+  it("shows the switch reset reminder when updating worldbook entries and omits it for install or regex-only updates", () => {
+    const wbChange: InstallDiff = {
+      kind: "worldbook",
+      key: "object:0",
+      before: JSON.stringify({ name: "[工坊][DLC][玩法机制][星海物语]可选开关", enabled: true }),
+      after: JSON.stringify({ name: "[工坊][DLC][玩法机制][星海物语]可选开关", enabled: false }),
+    };
+    const regexChange: InstallDiff = {
+      kind: "regex",
+      key: "cw2_proj-1_0123456789abcdef0123456789abcdef_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      before: null,
+      after: JSON.stringify({ script_name: "[工坊][星海物语]状态栏美化" }),
+    };
+
+    const updateWbMarkup = renderPreview("update", [wbChange]);
+    expect(updateWbMarkup).toContain("世界书条目开关提示");
+    expect(updateWbMarkup).toContain("重置为作者默认设置");
+
+    const updateRegexOnlyMarkup = renderPreview("update", [regexChange]);
+    expect(updateRegexOnlyMarkup).not.toContain("世界书条目开关提示");
+
+    const freshInstallMarkup = renderPreview("install", [wbChange]);
+    expect(freshInstallMarkup).not.toContain("世界书条目开关提示");
   });
 });

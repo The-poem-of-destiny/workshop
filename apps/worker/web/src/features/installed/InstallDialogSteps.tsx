@@ -1,5 +1,6 @@
 import type { InstallConflictSelection, InstallDiff, InstallIntent, InstallPreview } from "@workshop/contracts";
 import { clsx } from "clsx";
+import { Alert } from "../../components/ui/alert";
 import { Badge } from "../../components/ui/badge";
 import { Input } from "../../components/ui/input";
 import { type ConflictSelectionMap, countDistinctSelectedTargets } from "./conflictSelection";
@@ -337,6 +338,8 @@ export function InstallPreviewStep({
   const addCount = visibleChanges.filter((change) => change.before === null).length;
   const selectedConflictCount = countDistinctSelectedTargets(conflictSelection);
   const isUninstall = intent.action === "uninstall";
+  const showsWorldbookSwitchReset =
+    intent.action === "update" && visibleChanges.some((change) => change.kind === "worldbook");
   const baseBannerText = risk
     ? (risk === "unknown" ? "无法核对原始内容，可能有本地修改。" : "检测到本地修改。") +
       (isUninstall ? "卸载会删除此处的作品内容和修改。" : "更新会按新版本覆盖或移除旧内容，不会合并修改。")
@@ -368,6 +371,12 @@ export function InstallPreviewStep({
         {bannerText}
         {visibleChanges.some((change) => change.kind === "start") ? " 开局设定的变更会影响整张角色卡。" : null}
       </div>
+      {showsWorldbookSwitchReset ? (
+        <Alert tone="info" className="mb-3 leading-relaxed">
+          <strong className="font-semibold text-ink">世界书条目开关提示：</strong>
+          更新后，世界书条目的启用/关闭状态会重置为作者默认设置。如果你手动调整过可选条目的开关，请在更新完成后自行重新调整。
+        </Alert>
+      ) : null}
       {preview.warnings?.length ? (
         <div className="mb-3 flex flex-col gap-2" role="alert">
           {preview.warnings.map((warning) => (
