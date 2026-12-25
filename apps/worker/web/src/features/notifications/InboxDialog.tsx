@@ -1,6 +1,5 @@
 import { clsx } from "clsx";
 import {
-  ArrowLeft,
   Bell,
   BellOff,
   Check,
@@ -15,7 +14,7 @@ import {
 import { useMemo, useState } from "react";
 import type { NotificationItem, UnreadNotificationsByKind, UserFacingError } from "../../api";
 import { Button } from "../../components/ui/button";
-import { DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
+import { DialogDescription, DialogHeader, DialogTitle, useSheetScrollBodyRef } from "../../components/ui/dialog";
 import { InlineErrorBanner, LoadErrorPanel } from "../../components/ui/error-state";
 import {
   countUnreadForCategory,
@@ -745,20 +744,13 @@ export function InboxDialogContent({
   };
 
   const markAllLabel = markingAll ? "处理中…" : category === "all" ? "全部已读" : "本类全部已读";
+  const registerScrollBody = useSheetScrollBodyRef();
 
   return (
     <>
-      <DialogHeader className="flex flex-none flex-col gap-1.5 max-sheet:px-4 max-sheet:pt-3.5 max-sheet:pb-3">
+      <DialogHeader className="flex flex-none flex-col gap-1.5 max-sheet:px-4 max-sheet:pt-1.5 max-sheet:pb-2.5">
         <div className="flex min-w-0 items-center gap-2.5">
-          <button
-            type="button"
-            className="mobile-sheet-back hidden min-h-10 flex-none items-center gap-1.5 rounded-md border border-border-strong bg-surface-raised px-2.5 py-1 text-sm text-ink max-sheet:inline-flex [&_svg]:size-4"
-            onClick={onClose}
-          >
-            <ArrowLeft aria-hidden="true" />
-            <span>返回</span>
-          </button>
-          <DialogTitle className="flex flex-wrap items-center gap-2">
+          <DialogTitle className="flex flex-wrap items-center gap-2 max-sheet:pr-0">
             <span>收件箱</span>
             {unreadLabel ? (
               <span className="rounded-full border border-accent/45 bg-accent/15 px-2 py-0.5 text-xs font-medium text-accent-strong">
@@ -878,7 +870,10 @@ export function InboxDialogContent({
         ) : null}
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-3 max-sheet:px-4">
+      <div
+        ref={registerScrollBody}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-5 py-3 max-sheet:px-4"
+      >
         {error && items.length > 0 ? (
           <InlineErrorBanner error={error} onRetry={onReload} retrying={loading} className="mb-3" />
         ) : null}
@@ -979,7 +974,7 @@ export function InboxDialogContent({
         <span>
           站内消息保留 90 天{mutedDotCategories.length > 0 ? ` · 已静默 ${mutedDotCategories.length} 类提示点` : ""}
         </span>
-        <Button type="button" size="sm" variant="ghost" onClick={onClose}>
+        <Button type="button" size="sm" variant="ghost" className="max-sheet:hidden" onClick={onClose}>
           关闭
         </Button>
       </div>

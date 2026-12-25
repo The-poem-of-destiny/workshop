@@ -8,6 +8,7 @@ import {
   checkDiscoveryFirstDrawOnBrowseReturn,
 } from "./browser-discovery-refresh.mjs";
 import { checkLazyDialogSplitting } from "./browser-lazy-dialogs.mjs";
+import { checkMobileDiscoveryAndDetailSheet } from "./browser-mobile-gestures.mjs";
 import { checkPrivateVersionNotes } from "./browser-version-notes.mjs";
 import { assert, closeContext, closePage, sleep, tokens } from "./harness.mjs";
 
@@ -160,6 +161,7 @@ async function checkAnonymousSearchAndDetail(ctx, state) {
   const fixture = batch.items.find((item) => item.id === project.project.id);
   assert(batch.batchId && fixture, "the real scheduled discovery batch includes the published fixture");
   await checkDiscoveryActions(ctx, fixture);
+  await checkMobileDiscoveryAndDetailSheet(ctx, fixture);
   await checkDiscoveryEndorsementReturn(ctx, fixture);
   await checkDiscoveryFirstDrawOnBrowseReturn(ctx, fixture);
   await check("browser anonymous search and detail", async () => {

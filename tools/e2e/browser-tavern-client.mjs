@@ -111,7 +111,21 @@ export async function runTavernClientCheck(
           const site = page.frameLocator("iframe");
           const detail = site.getByRole("dialog", { name: mixedProject.title, exact: true });
           const confirmExit = site.getByRole("dialog", { name: "放弃未保存的内容？", exact: true });
-          const closeDetail = detail.getByRole("button", { name: isMobile ? "返回" : "关闭", exact: true });
+          const dismissDetail = async () => {
+            if (!isMobile) {
+              await detail.getByRole("button", { name: "关闭", exact: true }).click();
+              return;
+            }
+            const handle = detail.getByRole("button", { name: "下滑退出", exact: true });
+            const box = await handle.boundingBox();
+            assert.ok(box, "mobile detail exposes the pull-to-dismiss handle");
+            const startX = box.x + box.width / 2;
+            const startY = box.y + box.height / 2;
+            await page.mouse.move(startX, startY);
+            await page.mouse.down();
+            await page.mouse.move(startX, startY + 180, { steps: 10 });
+            await page.mouse.up();
+          };
           const closeHost = page.getByRole("button", { name: "关闭创意工坊", exact: true });
           const confirmHost = page.getByRole("dialog", { name: "关闭创意工坊？", exact: true });
           const frameBox = await page.locator("iframe").boundingBox();
@@ -147,12 +161,20 @@ export async function runTavernClientCheck(
           const original = await note.inputValue();
           await star.click();
           await note.fill("未提交的测试游玩笔记");
-          await closeDetail.click();
+          await dismissDetail();
           await confirmExit.waitFor();
           await screenshot(page, isMobile ? "detail-exit-mobile" : "detail-exit-desktop");
           await confirmExit.getByRole("button", { name: "取消", exact: true }).click();
           assert.equal(await note.inputValue(), "未提交的测试游玩笔记");
           assert.equal(await star.getAttribute("aria-pressed"), "true");
+          if (isMobile) {
+            const detailHandle = await detail.elementHandle();
+            const detailFrame = await detailHandle?.ownerFrame();
+            assert.ok(detailHandle && detailFrame, "mobile detail remains mounted after vetoed exit");
+            await detailFrame.waitForFunction((el) => el.getBoundingClientRect().y <= 24, detailHandle, {
+              timeout: 2_000,
+            });
+          }
 
           await closeHost.click();
           await confirmHost.waitFor();
@@ -161,7 +183,7 @@ export async function runTavernClientCheck(
           await confirmHost.getByRole("button", { name: "留在工坊", exact: true }).click();
           assert.equal(await note.inputValue(), "未提交的测试游玩笔记");
 
-          await closeDetail.click();
+          await dismissDetail();
           await confirmExit.getByRole("button", { name: "放弃并返回", exact: true }).click();
           await detail.waitFor({ state: "hidden" });
           await openDetail();
