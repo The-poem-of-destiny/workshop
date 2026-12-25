@@ -270,7 +270,7 @@ type Target = Requirements["dependencies"][number];
 
 export function missingTargetHint(target: Target): string | null {
   if (target.kind === "project") return target.projectId.trim() ? null : "请选择站内作品";
-  if (target.kind === "original-entry") return target.key.trim() ? null : "请填写原卡条目名称或关键词";
+  if (target.kind === "original-entry") return target.key.trim() ? null : "请填写原卡条目标题";
   return target.text.trim() ? null : "请填写对象说明";
 }
 

@@ -1,10 +1,41 @@
-import type { AuthorTokenEstimateContract, WorldbookTokenEstimateContract } from "./catalog.js";
+import type { AuthorTokenEstimateContract, Requirements, WorldbookTokenEstimateContract } from "./catalog.js";
 
 // Negotiated independently of the published build token. Read-only requests stay compatible.
 export const INSTALL_WRITE_PROTOCOL = "workshop-release-v1";
 
 export type InstallWriteOutcome = "content_not_written" | "partial_write" | "worldbook_written_binding_unconfirmed";
 export type InstallFileSet = { worldbook?: string; regex?: string; start?: string };
+export type InstallConflictDeclaration = Requirements["conflicts"][number];
+export type InstallConflictEntryKind = "worldbook" | "regex";
+export type InstallConflictTargetRef =
+  | { entryKind?: "worldbook"; location: string; uid: number; entryName: string }
+  | { entryKind: "regex"; location: string; regexId: string; entryName: string };
+export type InstallConflictCandidate = InstallConflictTargetRef;
+export type InstallConflictPlanStatus = "will_disable" | "already_disabled" | "unmatched" | "unsupported";
+export type InstallConflictPlanItem = {
+  ruleIndex: number;
+  mode: "conflict" | "override";
+  targetKind: "original-entry" | "project" | "external";
+  entryKind?: InstallConflictEntryKind;
+  label: string;
+  status: InstallConflictPlanStatus;
+  matches?: InstallConflictTargetRef[];
+  reason?: string;
+};
+export type InstallConflictSelection =
+  | { entryKind?: "worldbook"; location: string; uid: number; ruleIndex?: number }
+  | { entryKind: "regex"; location: string; regexId: string; ruleIndex?: number };
+export type InstallConfirmOptions = { disableConflictTargets?: InstallConflictSelection[] };
+export type InstallConflictReportStatus = "disabled" | "already_disabled" | "not_disabled";
+export type InstallConflictReportItem = {
+  label: string;
+  mode: "conflict" | "override";
+  entryKind?: InstallConflictEntryKind;
+  status: InstallConflictReportStatus;
+  location?: string;
+  entryName?: string;
+  reason?: string;
+};
 export type InstallProject = {
   regexKeys?: string[];
   entries?: Record<keyof InstallFileSet, number>;
@@ -16,6 +47,7 @@ export type InstallProject = {
   version: string;
   versionLabel?: string | null;
   authorTokenEstimate?: AuthorTokenEstimateContract | null;
+  conflicts?: InstallConflictDeclaration[];
 };
 export type InstallLocation = { worldbook: string | null; character: string | null };
 export type InstallTokenSummary = {
@@ -103,6 +135,14 @@ export type InstallPreview = {
   playerChanges: InstallDiff[];
   changes: InstallDiff[];
   warnings?: string[];
+  conflictPlan?: InstallConflictPlanItem[];
+  conflictCandidates?: InstallConflictCandidate[];
+};
+export type InstallCompletion = {
+  instanceId: string;
+  action: InstallIntent["action"];
+  scan: InstallScan;
+  conflictReport?: InstallConflictReportItem[];
 };
 
 /** Experimental, separate from the content-write installation protocol. */

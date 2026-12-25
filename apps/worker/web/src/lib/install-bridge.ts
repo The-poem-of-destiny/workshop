@@ -1,5 +1,7 @@
 import type {
   InstallAmbiguousRepairKind,
+  InstallCompletion,
+  InstallConfirmOptions,
   InstallDiff,
   InstallInstance,
   InstallIntent,
@@ -69,7 +71,7 @@ export class UncertainInstallError extends DiagnosticError {
   }
 }
 
-export type InstallCompletion = { instanceId: string; action: InstallIntent["action"]; scan: InstallScan };
+export type { InstallCompletion };
 export interface InstallBridge {
   scan(worldbooks?: string[]): Promise<InstallScan>;
   findManual(
@@ -83,7 +85,7 @@ export interface InstallBridge {
   convertLegacy(worldbooks: string[]): Promise<{ converted: number; skipped: number }>;
   repairAmbiguous(worldbooks: string[], repairIds: string[]): Promise<{ repaired: number; skipped: number }>;
   preview(intent: InstallIntent): Promise<InstallPreview>;
-  confirm(previewId: string): Promise<InstallCompletion>;
+  confirm(previewId: string, options?: InstallConfirmOptions): Promise<InstallCompletion>;
   cancel(previewId: string): Promise<{ cancelled: boolean }>;
   openExternalUrl(url: string): Promise<{ opened: boolean }>;
   dispose(): void;
@@ -323,6 +325,69 @@ function isManualPage(value: unknown): value is ManualCandidatePage {
   );
 }
 
+function isConflictTargetRef(value: unknown): boolean {
+  if (
+    !isRecord(value) ||
+    typeof value.location !== "string" ||
+    !value.location ||
+    typeof value.entryName !== "string"
+  ) {
+    return false;
+  }
+  if (value.entryKind === "regex") {
+    return typeof value.regexId === "string" && value.regexId.length > 0;
+  }
+  return (
+    (value.entryKind === undefined || value.entryKind === "worldbook") &&
+    typeof value.uid === "number" &&
+    Number.isSafeInteger(value.uid)
+  );
+}
+
+function isConflictPlanList(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (item) =>
+        isRecord(item) &&
+        typeof item.ruleIndex === "number" &&
+        Number.isSafeInteger(item.ruleIndex) &&
+        item.ruleIndex >= 0 &&
+        (item.mode === "conflict" || item.mode === "override") &&
+        (item.targetKind === "original-entry" || item.targetKind === "project" || item.targetKind === "external") &&
+        (item.entryKind === undefined || item.entryKind === "worldbook" || item.entryKind === "regex") &&
+        typeof item.label === "string" &&
+        (item.status === "will_disable" ||
+          item.status === "already_disabled" ||
+          item.status === "unmatched" ||
+          item.status === "unsupported") &&
+        (item.matches === undefined || (Array.isArray(item.matches) && item.matches.every(isConflictTargetRef))) &&
+        (item.reason === undefined || typeof item.reason === "string"),
+    )
+  );
+}
+
+function isConflictCandidateList(value: unknown): boolean {
+  return Array.isArray(value) && value.every(isConflictTargetRef);
+}
+
+function isConflictReportList(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (item) =>
+        isRecord(item) &&
+        typeof item.label === "string" &&
+        (item.mode === "conflict" || item.mode === "override") &&
+        (item.entryKind === undefined || item.entryKind === "worldbook" || item.entryKind === "regex") &&
+        (item.status === "disabled" || item.status === "already_disabled" || item.status === "not_disabled") &&
+        (item.location === undefined || typeof item.location === "string") &&
+        (item.entryName === undefined || typeof item.entryName === "string") &&
+        (item.reason === undefined || typeof item.reason === "string"),
+    )
+  );
+}
+
 function isValidBridgeResult(type: string, result: unknown): boolean {
   switch (type) {
     case "cw:scan":
@@ -345,14 +410,17 @@ function isValidBridgeResult(type: string, result: unknown): boolean {
         Array.isArray(result.changes) &&
         result.changes.every(isInstallDiff) &&
         (result.warnings === undefined ||
-          (Array.isArray(result.warnings) && result.warnings.every((item) => typeof item === "string")))
+          (Array.isArray(result.warnings) && result.warnings.every((item) => typeof item === "string"))) &&
+        (result.conflictPlan === undefined || isConflictPlanList(result.conflictPlan)) &&
+        (result.conflictCandidates === undefined || isConflictCandidateList(result.conflictCandidates))
       );
     case "cw:confirm-install":
       return (
         isRecord(result) &&
         typeof result.instanceId === "string" &&
         isInstallAction(result.action) &&
-        isInstallScan(result.scan)
+        isInstallScan(result.scan) &&
+        (result.conflictReport === undefined || isConflictReportList(result.conflictReport))
       );
     case "cw:manual-find":
       return isManualPage(result);
@@ -512,7 +580,11 @@ export function createInstallBridge({
     repairAmbiguous: (worldbooks, repairIds) =>
       protectedRequest<{ repaired: number; skipped: number }>("cw:repair-ambiguous", { worldbooks, repairIds }),
     preview: (intent) => protectedRequest<InstallPreview>("cw:preview-install", { intent }),
-    confirm: (previewId) => protectedRequest<InstallCompletion>("cw:confirm-install", { previewId }),
+    confirm: (previewId, options) =>
+      protectedRequest<InstallCompletion>("cw:confirm-install", {
+        previewId,
+        ...(options !== undefined ? { conflictOptions: options } : {}),
+      }),
     cancel: (previewId) => request<{ cancelled: boolean }>("cw:cancel-install", { previewId }),
     openExternalUrl: (url) => request<{ opened: boolean }>("cw:open-external-url", { url }),
     dispose() {

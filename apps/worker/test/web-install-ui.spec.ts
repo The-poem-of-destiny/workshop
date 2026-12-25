@@ -197,6 +197,9 @@ describe("InstallPreviewStep worldbook switch reset notice", () => {
         worldbookTarget: false,
         create: false,
         isTargetAlreadyBound: true,
+        conflictSelection: {},
+        onToggleConflict: () => {},
+        onSetAllAutoConflicts: () => {},
       }),
     );
   }

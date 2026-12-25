@@ -776,6 +776,57 @@ describe("public read path", () => {
     expect(hidden.status).toBe(404);
   });
 
+  it("includes declared project conflicts in acquisition payload and omits them when requirements are absent", async () => {
+    await seed();
+    const clientHeaders = await seedClientChannel(bindings.DB, now);
+    const url = "https://workshop.test/api/v1/projects/p1/acquisitions";
+    const baseResponse = await SELF.fetch(url, {
+      method: "POST",
+      headers: { ...clientHeaders, authorization: "Bearer test-token", "Idempotency-Key": crypto.randomUUID() },
+    });
+    expect(baseResponse.status).toBe(201);
+    const basePayload = (await baseResponse.json()) as { project: { conflicts?: unknown } };
+    expect(basePayload.project.conflicts).toBeUndefined();
+
+    const requirements = JSON.stringify({
+      schemaVersion: 1,
+      dependencies: [],
+      conflicts: [{ mode: "override", target: { kind: "original-entry", entryKind: "worldbook", key: "核心数值表" } }],
+      notes: "",
+    });
+    await bindings.DB.prepare("UPDATE project_versions SET requirements = ? WHERE id = 'r1'").bind(requirements).run();
+
+    const withConflicts = await SELF.fetch(url, {
+      method: "POST",
+      headers: { ...clientHeaders, authorization: "Bearer test-token", "Idempotency-Key": crypto.randomUUID() },
+    });
+    expect(withConflicts.status).toBe(201);
+    const conflictPayload = (await withConflicts.json()) as {
+      project: { conflicts?: Array<{ mode: string; target: { kind: string; key?: string } }> };
+    };
+    expect(conflictPayload.project.conflicts).toEqual([
+      { mode: "override", target: { kind: "original-entry", entryKind: "worldbook", key: "核心数值表" } },
+    ]);
+
+    // Malformed requirements element that passes SQLite CHECK but fails schema validation must degrade without 500.
+    const malformedRequirements = JSON.stringify({
+      schemaVersion: 1,
+      dependencies: [],
+      conflicts: [{ mode: "broken", target: { kind: "unknown" } }],
+      notes: "",
+    });
+    await bindings.DB.prepare("UPDATE project_versions SET requirements = ? WHERE id = 'r1'")
+      .bind(malformedRequirements)
+      .run();
+    const degraded = await SELF.fetch(url, {
+      method: "POST",
+      headers: { ...clientHeaders, authorization: "Bearer test-token", "Idempotency-Key": crypto.randomUUID() },
+    });
+    expect(degraded.status).toBe(201);
+    const degradedPayload = (await degraded.json()) as { project: { conflicts?: unknown } };
+    expect(degradedPayload.project.conflicts).toBeUndefined();
+  });
+
   it("counts logical acquisitions once across retries and file reads", async () => {
     await seed();
     const clientHeaders = await seedClientChannel(bindings.DB, now);

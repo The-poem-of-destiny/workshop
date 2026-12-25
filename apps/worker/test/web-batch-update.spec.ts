@@ -317,4 +317,77 @@ describe("batch write boundary", () => {
     expect(stopped.cancel).toHaveBeenCalledWith("pending");
     expect(stopped.confirm).not.toHaveBeenCalled();
   });
+
+  it("skips batch install when conflictPlan contains will_disable or unmatched, and proceeds for already_disabled/unsupported", async () => {
+    const c1 = controls();
+    const needsReview = host({
+      ...newBookEntry,
+      conflictPlan: [
+        {
+          ruleIndex: 0,
+          mode: "override",
+          targetKind: "original-entry",
+          entryKind: "worldbook",
+          label: "核心数值",
+          status: "will_disable",
+          matches: [{ location: "主世界书", uid: 1, entryName: "核心数值" }],
+        },
+      ],
+    });
+    const skipped = await runBatchQueue(installJobs(pair().slice(0, 1), target, needsReview, c1.isCancelled), c1);
+    expect(skipped.skipped).toEqual([
+      expect.objectContaining({ id: "P", detail: expect.stringContaining("冲突条目") }),
+    ]);
+    expect(needsReview.cancel).toHaveBeenCalledWith("pending");
+    expect(needsReview.confirm).not.toHaveBeenCalled();
+
+    const cUnmatched = controls();
+    const unmatchedReview = host({
+      ...newBookEntry,
+      conflictPlan: [
+        {
+          ruleIndex: 0,
+          mode: "conflict",
+          targetKind: "original-entry",
+          entryKind: "worldbook",
+          label: "缺失条目",
+          status: "unmatched",
+          reason: "未找到",
+        },
+      ],
+    });
+    const skippedUnmatched = await runBatchQueue(
+      installJobs(pair().slice(0, 1), target, unmatchedReview, cUnmatched.isCancelled),
+      cUnmatched,
+    );
+    expect(skippedUnmatched.skipped).toEqual([
+      expect.objectContaining({ id: "P", detail: expect.stringContaining("冲突条目") }),
+    ]);
+    expect(unmatchedReview.confirm).not.toHaveBeenCalled();
+
+    const c2 = controls();
+    const safeConflicts = host({
+      ...newBookEntry,
+      conflictPlan: [
+        {
+          ruleIndex: 0,
+          mode: "conflict",
+          targetKind: "original-entry",
+          entryKind: "worldbook",
+          label: "已关条目",
+          status: "already_disabled",
+        },
+        {
+          ruleIndex: 1,
+          mode: "conflict",
+          targetKind: "external",
+          label: "外部提醒",
+          status: "unsupported",
+        },
+      ],
+    });
+    const ok = await runBatchQueue(installJobs(pair().slice(0, 1), target, safeConflicts, c2.isCancelled), c2);
+    expect(ok.succeeded.map((item) => item.id)).toEqual(["P"]);
+    expect(safeConflicts.confirm).toHaveBeenCalledWith("pending");
+  });
 });

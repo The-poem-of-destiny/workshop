@@ -7,6 +7,7 @@ import type {
 } from "@workshop/contracts/install";
 import { cloneValue, isRegExp } from "@workshop/domain";
 import { extractStartPackEntries, type PackKind, type StartContentPack } from "@workshop/domain/start-pack";
+import type { ConflictPlanState } from "./conflict-disable.js";
 import { entryIdentity, LEGACY_META_BLOCK, LEGACY_META_END, LEGACY_META_START } from "./workshop-yaml.js";
 export type Row = {
   [key: string]: unknown;
@@ -165,6 +166,7 @@ export type Plan = {
   start: StartContentPack | null;
   intent: InstallIntent;
   result: InstallPreview;
+  conflictPlanState?: ConflictPlanState;
 };
 export function isRow(value: unknown): value is Row {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;

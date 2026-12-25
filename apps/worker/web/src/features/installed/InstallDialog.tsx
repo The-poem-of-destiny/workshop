@@ -1,10 +1,19 @@
-import type { InstallIntent, InstallPreview, InstallScan } from "@workshop/contracts";
+import type { InstallConflictSelection, InstallIntent, InstallPreview, InstallScan } from "@workshop/contracts";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { formatUserErrorDetail, type UserFacingError } from "../../api";
 import { Button } from "../../components/ui/button";
 import { DiagnosticDetails } from "../../components/ui/diagnostic-details";
 import { DialogBody, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import { type InstallBridge, type InstallCompletion, UncertainInstallError } from "../../lib/install-bridge";
+import {
+  type ConflictSelectionMap,
+  initialConflictSelection,
+  setAllAutoConflictSelections,
+  summarizeConflictReport,
+  toConfirmConflictOptions,
+  toggleConflictSelection,
+} from "./conflictSelection";
+import { InstallConflictReportSection } from "./InstallConflictSection";
 import {
   buildWorldbookGroups,
   formatInstalledVersionStatus,
@@ -100,6 +109,10 @@ function InstallSession({
   );
   const [create, setCreate] = useState(intent.createWorldbook ?? false);
   const [preview, setPreview] = useState<InstallPreview | null>(null);
+  const [conflictSelectionState, setConflictSelectionState] = useState<{
+    previewId: string;
+    map: ConflictSelectionMap;
+  } | null>(null);
   const [completed, setCompleted] = useState<InstallCompletion | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<UserFacingError | null>(null);
@@ -112,6 +125,17 @@ function InstallSession({
   const label = actionLabels[intent.action];
   const risk = preview && !stale ? localChangeRisk(preview) : null;
   const decision = reviewActions(intent.action, risk);
+  const activeConflictSelection = useMemo(
+    () =>
+      preview && conflictSelectionState?.previewId === preview.previewId
+        ? conflictSelectionState.map
+        : initialConflictSelection(preview),
+    [conflictSelectionState, preview],
+  );
+  const conflictSummary = useMemo(
+    () => summarizeConflictReport(completed?.conflictReport),
+    [completed?.conflictReport],
+  );
 
   const trimmedTarget = target.trim();
   const isTargetAlreadyBound =
@@ -139,6 +163,7 @@ function InstallSession({
 
   useEffect(() => {
     if (!completed) return;
+    if ((completed.conflictReport?.length ?? 0) > 0) return;
     const reducedMotion =
       typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     const timer = window.setTimeout(
@@ -161,6 +186,7 @@ function InstallSession({
         previewId.current = null;
       }
       setPreview(null);
+      setConflictSelectionState(null);
       const next = await bridge.preview(
         worldbookTarget
           ? {
@@ -178,6 +204,7 @@ function InstallSession({
       }
       previewId.current = next.previewId;
       setPreview(next);
+      setConflictSelectionState({ previewId: next.previewId, map: initialConflictSelection(next) });
       setStale(false);
     } catch (reason) {
       if (active.current) setError(formatUserErrorDetail(reason));
@@ -215,10 +242,11 @@ function InstallSession({
     setBusy(true);
     setError(null);
     const id = preview.previewId;
+    const confirmOptions = toConfirmConflictOptions(preview, activeConflictSelection);
     // The host consumes a preview on every confirm attempt, including stale failures.
     previewId.current = null;
     try {
-      const result = await bridge.confirm(id);
+      const result = await bridge.confirm(id, confirmOptions);
       if (active.current) setCompleted(result);
     } catch (reason) {
       if (active.current) {
@@ -251,6 +279,7 @@ function InstallSession({
       if (previewId.current) await bridge.cancel(previewId.current);
       previewId.current = null;
       setPreview(null);
+      setConflictSelectionState(null);
       setError(null);
     } catch (reason) {
       if (active.current) setError(formatUserErrorDetail(reason));
@@ -283,6 +312,29 @@ function InstallSession({
     if (worldbookTarget || installBlock || uncertain) return;
     void prepareRef.current();
   }, [worldbookTarget, installBlock, uncertain]);
+
+  const handleToggleConflict = useCallback(
+    (selection: InstallConflictSelection) => {
+      if (!preview) return;
+      setConflictSelectionState((current) => {
+        const base =
+          current && current.previewId === preview.previewId ? current.map : initialConflictSelection(preview);
+        return { previewId: preview.previewId, map: toggleConflictSelection(base, selection) };
+      });
+    },
+    [preview],
+  );
+  const handleSetAllAutoConflicts = useCallback(
+    (checked: boolean) => {
+      if (!preview) return;
+      setConflictSelectionState((current) => {
+        const base =
+          current && current.previewId === preview.previewId ? current.map : initialConflictSelection(preview);
+        return { previewId: preview.previewId, map: setAllAutoConflictSelections(preview, base, checked) };
+      });
+    },
+    [preview],
+  );
 
   if (uncertain && preview) {
     const books = [...new Set([preview.instance?.location.worldbook, preview.target.worldbook].filter(Boolean))];
@@ -340,6 +392,9 @@ function InstallSession({
       worldbookTarget={worldbookTarget}
       create={create}
       isTargetAlreadyBound={isTargetAlreadyBound}
+      conflictSelection={activeConflictSelection}
+      onToggleConflict={handleToggleConflict}
+      onSetAllAutoConflicts={handleSetAllAutoConflicts}
     />
   );
   const reviewButton = risk ? null : preview ? (
@@ -370,7 +425,10 @@ function InstallSession({
       </DialogHeader>
       <DialogBody className={INSTALL_BODY_CLASS} role="region" aria-label="操作详情">
         {completed ? (
-          <InstallSuccessView label={label} subtitle={successSubtitle} />
+          <>
+            <InstallSuccessView label={label} subtitle={successSubtitle} />
+            <InstallConflictReportSection report={completed.conflictReport} />
+          </>
         ) : (
           <>
             {!preview && intent.instanceId && worldbookTarget ? (
@@ -398,7 +456,7 @@ function InstallSession({
       <DialogFooter className={INSTALL_ACTIONS_CLASS}>
         {completed ? (
           <Button type="button" onClick={() => finishCompleted(completed)}>
-            完成
+            {conflictSummary.hasActionableNotice ? "知道了，稍后核对" : "完成"}
           </Button>
         ) : (
           <>

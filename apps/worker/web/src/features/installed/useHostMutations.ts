@@ -12,6 +12,7 @@ import {
   runBatchQueue,
 } from "./batchQueue";
 import { updateBatchItem } from "./batchUpdate";
+import { formatConflictCompletionToast } from "./conflictSelection";
 import type { InstalledItem } from "./Installed";
 import { downloadRelease } from "./releaseFiles";
 
@@ -74,6 +75,7 @@ async function fetchProjectFiles(
       author: { id: project.author.id, name: project.author.name },
       versionLabel: project.versionLabel ?? null,
       authorTokenEstimate,
+      ...(payload.project.conflicts?.length ? { conflicts: payload.project.conflicts } : {}),
     },
     files,
   };
@@ -339,9 +341,10 @@ export function useHostMutations({
   function completeInstall(result: InstallCompletion): void {
     onCompleted(result);
     setInstallTarget(null);
+    const toast = formatConflictCompletionToast(completionNotices[result.action], result.conflictReport);
     pushToast({
-      tone: "success",
-      message: completionNotices[result.action],
+      tone: toast.tone,
+      message: toast.message,
       dedupeKey: COMPLETION_TOAST_KEY,
     });
     requestHostContext("cw:request-context");
