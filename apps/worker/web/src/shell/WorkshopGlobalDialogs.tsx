@@ -281,6 +281,8 @@ export function WorkshopGlobalDialogs({
   context,
   installBlock,
   completeInstall,
+  onHostMutated,
+  onOpenWorldbookManager,
   inspectInstall,
   instanceChoice,
   setInstanceChoice,
@@ -316,6 +318,8 @@ export function WorkshopGlobalDialogs({
   context: ReturnType<typeof useHostConnection>["context"];
   installBlock: string | null;
   completeInstall: ReturnType<typeof useHostConnection>["completeInstall"];
+  onHostMutated: () => void;
+  onOpenWorldbookManager?: () => void;
   inspectInstall: () => void;
   instanceChoice: ReturnType<typeof useHostConnection>["instanceChoice"];
   setInstanceChoice: ReturnType<typeof useHostConnection>["setInstanceChoice"];
@@ -573,10 +577,13 @@ export function WorkshopGlobalDialogs({
                 intent={installTarget.intent}
                 scan={context?.installationScan ?? null}
                 bridge={bridge}
+                projectRequirements={installTarget.requirements}
                 installBlock={installBlock}
                 worldbooks={context?.worldbooks ?? null}
                 characterName={context?.characterName ?? null}
                 onCompleted={completeInstall}
+                onHostMutated={onHostMutated}
+                onOpenWorldbookManager={onOpenWorldbookManager}
                 onInspect={inspectInstall}
                 onClose={() => setInstallTarget(null)}
                 dialogControlRef={installDialogControlRef}

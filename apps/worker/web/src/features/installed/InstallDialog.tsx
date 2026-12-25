@@ -1,6 +1,7 @@
 import type { InstallConflictSelection, InstallIntent, InstallPreview, InstallScan } from "@workshop/contracts";
+import type { ConflictProjectRequirements } from "@workshop/domain/conflict-detection";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { formatUserErrorDetail, type UserFacingError } from "../../api";
+import { api, formatUserErrorDetail, type UserFacingError } from "../../api";
 import { Button } from "../../components/ui/button";
 import { DiagnosticDetails } from "../../components/ui/diagnostic-details";
 import { DialogBody, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../../components/ui/dialog";
@@ -27,6 +28,7 @@ import {
   InstallSuccessView,
   InstallTargetStep,
 } from "./InstallDialogSteps";
+import { hasOverrideRelationInPreview } from "./installConflictHelper";
 import { formatLocationLabel, localChangeRisk, matchesInstallIntent } from "./installReview";
 
 interface InstallDialogContentProps {
@@ -34,10 +36,13 @@ interface InstallDialogContentProps {
   intent: InstallIntent;
   scan: InstallScan | null;
   bridge: InstallBridge;
+  projectRequirements?: ConflictProjectRequirements | null;
   installBlock: string | null;
   worldbooks?: InstallDialogWorldbooks | null;
   characterName?: string | null;
   onCompleted: (result: InstallCompletion) => void;
+  onHostMutated?: () => void;
+  onOpenWorldbookManager?: () => void;
   onClose: () => void;
   onInspect: () => void;
   dialogControlRef: { current: { busy: boolean; requestClose: (() => void) | null } };
@@ -83,15 +88,154 @@ function reviewActions(action: InstallIntent["action"], risk: ReturnType<typeof 
   } as const;
 }
 
+function useUninstallOverrideHint({
+  preview,
+  intent,
+  projectRequirements,
+}: {
+  preview: InstallPreview | null;
+  intent: InstallIntent;
+  projectRequirements: ConflictProjectRequirements | null | undefined;
+}): boolean {
+  const [resolvedRequirements, setResolvedRequirements] = useState<ConflictProjectRequirements | null>(
+    projectRequirements ?? null,
+  );
+  const previewIdentity = preview?.previewId ?? null;
+  const projectId = intent.project?.id ?? preview?.instance?.projectId ?? null;
+
+  useEffect(() => {
+    if (!previewIdentity || intent.action !== "uninstall") return;
+    if (projectRequirements !== undefined) {
+      setResolvedRequirements(projectRequirements);
+      return;
+    }
+    if (!projectId) {
+      setResolvedRequirements(null);
+      return;
+    }
+    let cancelled = false;
+    void api
+      .project(projectId)
+      .then((detail) => {
+        if (!cancelled) setResolvedRequirements(detail.requirements ?? null);
+      })
+      .catch(() => {
+        if (!cancelled) setResolvedRequirements(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [previewIdentity, intent.action, projectId, projectRequirements]);
+
+  return useMemo(
+    () =>
+      Boolean(preview && intent.action === "uninstall" && hasOverrideRelationInPreview(preview, resolvedRequirements)),
+    [preview, intent.action, resolvedRequirements],
+  );
+}
+
+function InstallUncertainView({
+  label,
+  projectTitle,
+  preview,
+  uncertain,
+  onClose,
+  onInspect,
+}: {
+  label: string;
+  projectTitle: string;
+  preview: InstallPreview;
+  uncertain: UncertainInstallError;
+  onClose: () => void;
+  onInspect: () => void;
+}) {
+  const books = [...new Set([preview.instance?.location.worldbook, preview.target.worldbook].filter(Boolean))];
+  return (
+    <>
+      <DialogHeader className={INSTALL_HEADER_CLASS}>
+        <DialogTitle>{label}结果待核对</DialogTitle>
+        <DialogDescription>「{projectTitle}」</DialogDescription>
+      </DialogHeader>
+      <DialogBody className={INSTALL_BODY_CLASS} role="region" aria-label="操作详情">
+        <div role="alert" className={INSTALL_WARNING_CLASS}>
+          <p className="m-0">{uncertain.message}</p>
+          <DiagnosticDetails detail={uncertain.diagnostic} tone="warning" />
+        </div>
+        <p className={INSTALLED_META_CLASS}>
+          {books.length
+            ? `在「已安装」勾选世界书「${books.join("」、「")}」后扫描。未绑定的书可能没有默认勾选。`
+            : "请在原角色卡中打开「已安装」并重新扫描。"}
+        </p>
+      </DialogBody>
+      <DialogFooter className={INSTALL_ACTIONS_CLASS}>
+        <Button type="button" variant="ghost" onClick={onClose}>
+          关闭
+        </Button>
+        <Button type="button" onClick={onInspect}>
+          前往已安装
+        </Button>
+      </DialogFooter>
+    </>
+  );
+}
+
+function renderReviewButton({
+  risk,
+  preview,
+  stale,
+  worldbookTarget,
+  error,
+  busy,
+  installBlock,
+  trimmedTarget,
+  label,
+  onRevise,
+  onPrepare,
+}: {
+  risk: ReturnType<typeof localChangeRisk>;
+  preview: InstallPreview | null;
+  stale: boolean;
+  worldbookTarget: boolean;
+  error: UserFacingError | null;
+  busy: boolean;
+  installBlock: string | null;
+  trimmedTarget: string;
+  label: string;
+  onRevise: () => void;
+  onPrepare: () => void;
+}) {
+  if (risk) return null;
+  if (preview) {
+    return (
+      <Button type="button" variant="secondary" disabled={busy || (stale && Boolean(installBlock))} onClick={onRevise}>
+        {stale ? "重新预览当前状态" : worldbookTarget ? "返回修改目标" : "重新核对"}
+      </Button>
+    );
+  }
+  if (!worldbookTarget && !error) return null;
+  return (
+    <Button
+      type="button"
+      disabled={busy || Boolean(installBlock) || (worldbookTarget && !trimmedTarget)}
+      onClick={onPrepare}
+    >
+      {worldbookTarget ? label : "重试"}
+    </Button>
+  );
+}
+
 function InstallSession({
   projectTitle,
   intent,
   scan,
   bridge,
+  projectRequirements,
   installBlock,
   worldbooks,
   characterName,
   onCompleted,
+  onHostMutated,
+  onOpenWorldbookManager,
   onClose,
   onInspect,
   dialogControlRef,
@@ -118,6 +262,7 @@ function InstallSession({
   const [error, setError] = useState<UserFacingError | null>(null);
   const [stale, setStale] = useState(false);
   const [uncertain, setUncertain] = useState<UncertainInstallError | null>(null);
+  const showUninstallOverrideHint = useUninstallOverrideHint({ preview, intent, projectRequirements });
   const active = useRef(true);
   const lock = useRef(false);
   const previewId = useRef<string | null>(null);
@@ -247,6 +392,9 @@ function InstallSession({
     previewId.current = null;
     try {
       const result = await bridge.confirm(id, confirmOptions);
+      if (result.conflictReport?.some((item) => item.status === "disabled")) {
+        onHostMutated?.();
+      }
       if (active.current) setCompleted(result);
     } catch (reason) {
       if (active.current) {
@@ -337,33 +485,15 @@ function InstallSession({
   );
 
   if (uncertain && preview) {
-    const books = [...new Set([preview.instance?.location.worldbook, preview.target.worldbook].filter(Boolean))];
     return (
-      <>
-        <DialogHeader className={INSTALL_HEADER_CLASS}>
-          <DialogTitle>{label}结果待核对</DialogTitle>
-          <DialogDescription>「{projectTitle}」</DialogDescription>
-        </DialogHeader>
-        <DialogBody className={INSTALL_BODY_CLASS} role="region" aria-label="操作详情">
-          <div role="alert" className={INSTALL_WARNING_CLASS}>
-            <p className="m-0">{uncertain.message}</p>
-            <DiagnosticDetails detail={uncertain.diagnostic} tone="warning" />
-          </div>
-          <p className={INSTALLED_META_CLASS}>
-            {books.length
-              ? `在「已安装」勾选世界书「${books.join("」、「")}」后扫描。未绑定的书可能没有默认勾选。`
-              : "请在原角色卡中打开「已安装」并重新扫描。"}
-          </p>
-        </DialogBody>
-        <DialogFooter className={INSTALL_ACTIONS_CLASS}>
-          <Button type="button" variant="ghost" onClick={onClose}>
-            关闭
-          </Button>
-          <Button type="button" onClick={onInspect}>
-            前往已安装
-          </Button>
-        </DialogFooter>
-      </>
+      <InstallUncertainView
+        label={label}
+        projectTitle={projectTitle}
+        preview={preview}
+        uncertain={uncertain}
+        onClose={onClose}
+        onInspect={onInspect}
+      />
     );
   }
 
@@ -395,26 +525,22 @@ function InstallSession({
       conflictSelection={activeConflictSelection}
       onToggleConflict={handleToggleConflict}
       onSetAllAutoConflicts={handleSetAllAutoConflicts}
+      showUninstallOverrideHint={showUninstallOverrideHint}
     />
   );
-  const reviewButton = risk ? null : preview ? (
-    <Button
-      type="button"
-      variant="secondary"
-      disabled={busy || (stale && Boolean(installBlock))}
-      onClick={() => void revise()}
-    >
-      {stale ? "重新预览当前状态" : worldbookTarget ? "返回修改目标" : "重新核对"}
-    </Button>
-  ) : worldbookTarget || error ? (
-    <Button
-      type="button"
-      disabled={busy || Boolean(installBlock) || (worldbookTarget && !trimmedTarget)}
-      onClick={() => void prepare()}
-    >
-      {worldbookTarget ? label : "重试"}
-    </Button>
-  ) : null;
+  const reviewButton = renderReviewButton({
+    risk,
+    preview,
+    stale,
+    worldbookTarget,
+    error,
+    busy,
+    installBlock,
+    trimmedTarget,
+    label,
+    onRevise: () => void revise(),
+    onPrepare: () => void prepare(),
+  });
   const successSubtitle = `「${projectTitle}」已${label}。`;
 
   return (
@@ -455,9 +581,23 @@ function InstallSession({
       </DialogBody>
       <DialogFooter className={INSTALL_ACTIONS_CLASS}>
         {completed ? (
-          <Button type="button" onClick={() => finishCompleted(completed)}>
-            {conflictSummary.hasActionableNotice ? "知道了，稍后核对" : "完成"}
-          </Button>
+          <>
+            {onOpenWorldbookManager && (conflictSummary.hasActionableNotice || showUninstallOverrideHint) ? (
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => {
+                  finishCompleted(completed);
+                  onOpenWorldbookManager();
+                }}
+              >
+                前往查看世界书条目
+              </Button>
+            ) : null}
+            <Button type="button" onClick={() => finishCompleted(completed)}>
+              {conflictSummary.hasActionableNotice ? "知道了，稍后核对" : "完成"}
+            </Button>
+          </>
         ) : (
           <>
             <Button type="button" variant={decision.keepStyle} disabled={busy} onClick={() => void close()}>

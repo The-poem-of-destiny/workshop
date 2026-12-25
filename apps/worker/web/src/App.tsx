@@ -20,6 +20,7 @@ import { RequestIdBadge } from "./components/ui/error-state";
 import { ToastViewport, useToastQueue } from "./components/ui/toast";
 import { useCatalogue } from "./features/catalogue/useCatalogue";
 import { WorkshopCatalogue } from "./features/catalogue/WorkshopCatalogue";
+import type { InstalledWorkspaceCommand, InstalledWorkspaceTab } from "./features/installed/InstalledWorkspace";
 import { ManualContentProvider } from "./features/installed/ManualContent";
 import { type HostContext, useHostConnection } from "./features/installed/useHostConnection";
 import { useInstalledProjects } from "./features/installed/useInstalledProjects";
@@ -37,6 +38,7 @@ import { type DetailExitState, useDetailExitState } from "./features/projects/us
 import { useDiscoveryPresentationTime } from "./features/projects/useDiscoveryPresentationTime";
 import { useProjectInteractions } from "./features/projects/useProjectInteractions";
 import { usePublishedDetail } from "./features/projects/usePublishedDetail";
+import type { WorldbookInitialProjectFilter } from "./features/worldbook-manager/WorldbookManager";
 import { type ExternalUrlOpenResult, type InstallBridge, isTauriHostOrigin } from "./lib/install-bridge";
 import { ExternalUrlContext } from "./lib/WorkshopLink";
 import { webBuildHostOrigin } from "./lib/web-build";
@@ -583,6 +585,8 @@ function WorkshopApp() {
     tab: EditorTabId;
     nonce: number;
   } | null>(null);
+  const [installedCommand, setInstalledCommand] = useState<InstalledWorkspaceCommand | null>(null);
+  const installedCommandNonceRef = useRef(0);
   const [helpDialog, setHelpDialog] = useState<"faq" | "migration" | null>(null);
   const changelog = useSiteChangelogUnread();
   const [discordPrompt, setDiscordPrompt] = useState<DiscordPromptTarget | null>(null);
@@ -679,6 +683,21 @@ function WorkshopApp() {
   );
   useHomeErrorSync(home, setError);
   const { discoveryPoolById, discoveryNow } = useDiscoveryPoolById(discoverySnapshot.discovery);
+  const issueInstalledCommand = useCallback(
+    (tab: InstalledWorkspaceTab, projectFilter?: Omit<WorldbookInitialProjectFilter, "nonce">) => {
+      installedCommandNonceRef.current += 1;
+      const nonce = installedCommandNonceRef.current;
+      setInstalledCommand({
+        tab,
+        ...(projectFilter ? { projectFilter: { ...projectFilter, nonce } } : {}),
+        nonce,
+      });
+    },
+    [],
+  );
+  const clearInstalledCommand = useCallback(() => {
+    setInstalledCommand(null);
+  }, []);
   const inspectInstall = () => {
     void setView("installed").then((moved) => {
       if (!moved) return;
@@ -686,8 +705,32 @@ function WorkshopApp() {
       setSelected(null);
       host.setInstallTarget(null);
       host.prepareInstallInspection();
+      issueInstalledCommand("mods");
     });
   };
+  const openWorldbookManager = useCallback(() => {
+    void setView("installed").then((moved) => {
+      if (!moved) return;
+      clearSavedScroll();
+      setSelected(null);
+      issueInstalledCommand("worldbooks");
+    });
+  }, [clearSavedScroll, issueInstalledCommand, setSelected, setView]);
+  const openWorldbookEntriesForItem = useCallback(
+    (item: (typeof installedItems)[number]) => {
+      void setView("installed").then((moved) => {
+        if (!moved) return;
+        clearSavedScroll();
+        setSelected(null);
+        issueInstalledCommand("worldbooks", {
+          projectId: item.instance.projectId,
+          projectTitle: item.project?.title,
+          worldbook: item.instance.location.worldbook,
+        });
+      });
+    },
+    [clearSavedScroll, issueInstalledCommand, setSelected, setView],
+  );
 
   const installedAvailable = embedded || Boolean(host.context?.connected);
   const reviewer = me?.role === "reviewer" || me?.role === "owner";
@@ -869,6 +912,13 @@ function WorkshopApp() {
             installedAvailable={installedAvailable}
             installedItems={installedItems}
             context={host.context}
+            worldbookBridge={host.worldbookBridge}
+            worldbookManagerSupported={host.worldbookManagerSupported}
+            installedCommand={installedCommand}
+            onClearInstalledCommand={clearInstalledCommand}
+            onOpenWorldbookEntries={openWorldbookEntriesForItem}
+            onHostMutated={host.markHostMutated}
+            isMobile={isMobile}
             installBlock={host.installBlock}
             installedLoading={installedLoading}
             installedPending={installedPending}
@@ -978,6 +1028,8 @@ function WorkshopApp() {
         context={host.context}
         installBlock={host.installBlock}
         completeInstall={host.completeInstall}
+        onHostMutated={host.markHostMutated}
+        onOpenWorldbookManager={host.worldbookManagerSupported ? openWorldbookManager : undefined}
         inspectInstall={inspectInstall}
         instanceChoice={host.instanceChoice}
         setInstanceChoice={host.setInstanceChoice}

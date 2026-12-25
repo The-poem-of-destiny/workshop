@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import vm from "node:vm";
 import { INSTALL_WRITE_PROTOCOL, MANUAL_ASSOCIATION_PROTOCOL } from "@workshop/contracts/install";
+import { WORLDBOOK_MANAGER_PROTOCOL } from "@workshop/contracts/worldbook-manager";
 import { build } from "esbuild";
 import { worldbook as persistBook } from "./host-fixture.mjs";
 import { loadClient } from "./load-client.mjs";
@@ -421,6 +422,10 @@ async function createHostHarness(options = {}) {
     updateTavernRegexesWith: async () => [],
     getWorldbookNames: () => [...books.keys()],
     getCharWorldbookNames: () => ({ primary: "BookA", additional: [] }),
+    ...(options.globalWorldbooks ? { getGlobalWorldbookNames: () => [...options.globalWorldbooks] } : {}),
+    ...(options.characterRegexEnabled !== undefined
+      ? { isCharacterTavernRegexesEnabled: () => options.characterRegexEnabled }
+      : {}),
     getWorldbook: async (name) => structuredClone(books.get(name) ?? []),
     createWorldbook: async (name, entries = []) => {
       books.set(
@@ -1412,4 +1417,64 @@ test("manualStorage verifies same-origin /api/users/me with CSRF headers and rej
     assert.equal(h.getHostFetchCalls().length, 0, `${label}: must not fetch /api/users/me`);
     restore();
   }
+});
+
+test("worldbook manager protocol advertises in cw:context, enforces protocol and duplicate guards, and runs locally without compat fetch", async () => {
+  const h = await createHostHarness({
+    books: {
+      BookA: [{ uid: 1, name: "[DLC][测试]条目一", enabled: true, content: "内容一" }],
+      GlobalB: [{ uid: 2, name: "[全局]条目二", enabled: false, content: "内容二" }],
+    },
+    globalWorldbooks: ["GlobalB"],
+    characterRegexEnabled: true,
+    compatHandler: async () => {
+      throw new Error("offline");
+    },
+  });
+  h.openOverlay();
+
+  const ctx = await h.sendFromFrame({ type: "cw:request-context" });
+  assert.equal(ctx.connected, true);
+  assert.equal(ctx.worldbookManagerProtocol, WORLDBOOK_MANAGER_PROTOCOL);
+  assert.deepEqual(ctx.worldbooks.global, ["GlobalB"]);
+
+  const compatBefore = h.getCompatCalls();
+
+  // Wrong protocol is rejected.
+  const badProto = await h.sendFromFrame({
+    type: "cw:wb-snapshot",
+    worldbookManagerProtocol: "wrong-protocol",
+  });
+  assert.equal(badProto.ok, false);
+  assert.match(badProto.message, /协议不匹配/);
+
+  // Valid snapshot works even when online compatibility endpoint is offline (no extra compat call).
+  const snap = await h.sendFromFrame({
+    type: "cw:wb-snapshot",
+    worldbookManagerProtocol: WORLDBOOK_MANAGER_PROTOCOL,
+  });
+  assert.equal(snap.ok, true);
+  assert.deepEqual(
+    snap.result.books.map((b) => b.name),
+    ["BookA", "GlobalB"],
+  );
+  assert.equal("content" in snap.result.entries[0], false);
+
+  const detail = await h.sendFromFrame({
+    type: "cw:wb-read-entry",
+    worldbookManagerProtocol: WORLDBOOK_MANAGER_PROTOCOL,
+    bookName: "BookA",
+    uid: 1,
+  });
+  assert.equal(detail.ok, true);
+  assert.equal(detail.result.content, "内容一");
+
+  const regexSnap = await h.sendFromFrame({
+    type: "cw:regex-snapshot",
+    worldbookManagerProtocol: WORLDBOOK_MANAGER_PROTOCOL,
+  });
+  assert.equal(regexSnap.ok, true);
+  assert.equal(regexSnap.result.character, "hero.png");
+  assert.equal(regexSnap.result.characterRegexEnabled, true);
+  assert.equal(h.getCompatCalls(), compatBefore);
 });

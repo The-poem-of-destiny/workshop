@@ -1,9 +1,9 @@
 ---
 id: workshop-rules
-title: 工坊投稿与过检手册：分类边界、世界书命名与外链白名单
+title: 工坊投稿与过检手册：分类边界、世界书命名、destined_meta 与外链白名单
 targetCardVersion: "命定之诗与黄昏之歌 v4.3.4"
 hostBaseline: "SillyTavern 1.19.0 / 酒馆助手 4.11.3 / EJS 1.17.9"
-updatedAt: "2026-12-20"
+updatedAt: "2026-12-23"
 ---
 
 # 工坊投稿与过检手册
@@ -27,10 +27,52 @@ updatedAt: "2026-12-20"
 
 - **工坊自动规范化**：上传保存时工坊自动规范为 `[工坊][DLC][类别][组名]...`（供「创意工坊」Tab 按组开关）；含 `[命定系统]` 的核心条目仅加 `[工坊]` 前缀；`开局设定` 配套世界书默认归入 `[其他]`。
 - **同组打包**：`[DLC][类别][组名]` 三段完全相同的条目自动归为一组，一键启用/禁用。
-- **关系标记**：
+- **关系标记（旧写法，仍兼容）**：
   - `[!互斥目标]`：不可与目标同时启用；
   - `[>被替换条目名]`：替换本体或其他条目（**禁止把未改动的本体条目整份打包进自己的世界书**，只导出修改后的条目并标 `[>原条目名]`）；
   - `[<前置条目名]`：依赖的前置条目。
+
+### `destined_meta` v1 条目级元信息与关系声明（100% 可选）
+
+世界书条目可在纯 EJS 注释 `<%# ... %>`（也支持 `<%# ... -%>`）中声明顶层 `destined_meta:` YAML（可选搭配单行顶格 `---` 分隔的 Markdown 正文说明），用于向本体 DLC 面板与工坊「世界书管理」提供作者署名、条目介绍以及结构化的条目级依赖、互斥与覆盖替代关系。普通条目**完全不需要**写，不写无任何影响。
+
+```yaml
+<%#
+destined_meta:
+  version: 1
+  author: "作者名"          # 可选，非空字符串或非空字符串数组（如 ["作者A", "作者B"]）
+  relations:
+    dependencies:
+      - kind: worldbook        # worldbook | regex，省略默认 worldbook
+        target: "[种族-东方龙裔]"
+        match: tag             # exact | prefix | tag | id，省略自动推断
+        reason: "可选说明"
+    conflicts:
+      - mode: conflict         # conflict（互斥）| override（覆盖替代），必填
+        kind: worldbook        # worldbook | regex，省略默认 worldbook
+        target: "[DLC][玩法机制][命运抽卡阿比核心]"
+        match: prefix          # 可选
+        reason: "可选说明"
+---
+这里写给玩家/作者看的条目 Markdown 介绍（可选；若不使用 --- 正文，也可改在 YAML 中写 description: "单行/多行介绍"）。
+%>
+```
+
+- **Frontmatter 容器与 `description` 二选一规则**：
+  - **推荐写法**：省略开头 `---`，直接写顶层 `destined_meta:`，末尾用单个零缩进 `---` 分隔后接 Markdown 介绍正文（正文内的空行与 `---` 分隔线会原样保留）；也兼容标准 YAML Frontmatter 的开头 `---`（可选开头 `---` 须为首个非空行且零缩进，解析时会自动跳过）。
+  - **`author`**：可选，须为非空字符串或非空字符串数组。
+  - **`description` 与 `---` 正文二选一**：若在 YAML 中填写 `description`（须为非空字符串），请勿在同一注释块再写非空 `---` 正文，否则检查器会报 `DESTINED-META` 警告；另外，包含缩进 `---` 的 `description: |-` 多行块标量不会被拆分为正文。
+  - **容器隔离与 `@@private`**：不要在注释块前后加自定义起止标记；纯 YAML `<%# ... %>` 块可与 `workshop_entry:` 等平级命名空间共存并保留未知扩展字段，但**含 `---` 分隔符的 Frontmatter 块不得混写 `workshop_entry` 或 `workshop_index`**（请拆成独立 `<%# ... %>` 块）。若条目首行有 `@@private` 等 decorator，仍须把 decorator 写在最前面（`L7`），`<%# destined_meta: ... %>` 放在其后。
+- **仅用于 `worldbook` / `regex` 关系（不含工坊 `projectId`）**：
+  - `kind` 仅支持 `worldbook`（默认）与 `regex`；**不要写 `project`**，也不要往正则 `replaceString` 里写 `destined_meta`。
+  - **与工坊 `requirements` 的分工**：站内**作品级**依赖与冲突（按工坊 `projectId` 关联，或纯正则作品的冲突声明）继续写在项目元数据的 `requirements`（见 `schema project-metadata`）；`destined_meta` 面向本体、离线扩展与工坊共用，专门声明单条世界书条目对其他条目或正则的关系。
+- **`conflicts[].mode` 必填语义**：
+  - `conflict`：互斥冲突，不可与目标同时启用；
+  - `override`：覆盖替代，本条目用于替换/改写目标条目（同样禁止把未改动本体条目整份打包进来）。
+- **`target` 与 `match` 规则**：
+  - `target` 为必填非空字符串；**若以 `[` 开头（如 `"[种族-东方龙裔]"`），在 YAML 中务必用引号包裹**，否则会被解析为数组而触发检查器告警。
+  - `match` 可选：`exact`、`prefix`、`tag`、`id`。省略时，世界书对单 `[标签]` 推断为 `tag`、多段 `[...][...]` 推断为 `prefix`、其余为 `exact`；正则默认 `exact`（匹配 `id` 或 `scriptName`）。
+  - 与旧条目名标记 `[!]`/`[>]`/`[<]` 共存时，优先以 `destined_meta` 为准并按目标合并去重。检查器会对语法或字段有误的 `destined_meta` 给出 `DESTINED-META` 警告。
 
 ## 3. EJS 过检红线与信任图床
 

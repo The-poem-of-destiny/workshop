@@ -5,6 +5,7 @@ import {
   type InstallIntent,
   MANUAL_ASSOCIATION_PROTOCOL,
 } from "@workshop/contracts/install";
+import { WORLDBOOK_MANAGER_PROTOCOL } from "@workshop/contracts/worldbook-manager";
 import { createComparisonCache } from "./comparison-cache.js";
 import { describeWindowSizeFailure, logHelp, logProblem, setClientLabel, setWebRevision } from "./diagnostics.js";
 import {
@@ -30,6 +31,7 @@ import { readCharacterPacks } from "./pack-host.js";
 import { characterRegexHost, characterRegexRewriteWarning, legacyPromptWarning } from "./regex-host.js";
 import { monitorStartup, reportStartupBlocked } from "./startup.js";
 import { createWorldbookUpdater, verifyWorldbookSave } from "./worldbook-host.js";
+import { createWorldbookManager } from "./worldbook-manager.js";
 
 const CLIENT_VERSION = __CW_CLIENT_VERSION__;
 const CLIENT_BUILD_TOKEN = __CW_CLIENT_BUILD_TOKEN__;
@@ -472,6 +474,49 @@ async function manualStorage() {
 
 const manualAssociations = createManualAssociations(installationHost, manualStorage);
 
+function resolveGlobalWorldbookNames(): string[] {
+  try {
+    if (typeof getGlobalWorldbookNames === "function") {
+      const names = getGlobalWorldbookNames();
+      if (Array.isArray(names)) {
+        return names.filter((name): name is string => typeof name === "string" && name.trim().length > 0);
+      }
+    }
+  } catch {
+    // Ignore when TavernHelper does not expose global worldbook names.
+  }
+  return [];
+}
+
+function resolveCharacterRegexEnabled(): boolean | null {
+  try {
+    if (typeof isCharacterTavernRegexesEnabled === "function") {
+      const enabled = isCharacterTavernRegexesEnabled();
+      if (typeof enabled === "boolean") return enabled;
+    }
+  } catch {
+    // Ignore when TavernHelper does not expose character regex enable state.
+  }
+  return null;
+}
+
+const worldbookManager = createWorldbookManager({
+  getContext: getSillyTavernContext,
+  getCharWorldbookNames: () => getCharWorldbookNames("current"),
+  getChatWorldbookName: resolveChatWorldbookName,
+  getGlobalWorldbookNames: resolveGlobalWorldbookNames,
+  getWorldbookNames: () => getWorldbookNames(),
+  getWorldbook: (name) => getWorldbook(name),
+  updateWorldbookWith: installationHost.updateBook,
+  verifyWorldbookSave: (name) => installationHost.verifyBookSave!(name),
+  isCharacterTavernRegexesEnabled: resolveCharacterRegexEnabled,
+  getTavernRegexes,
+  preflightRegex: installationHost.preflightRegex!,
+  updateRegex: installationHost.updateRegex,
+  regexRewriteWarning: (character, rows) => installationHost.regexRewriteWarning?.(character, rows) ?? null,
+  withInstallLock: installationHost.withInstallLock!,
+});
+
 function sanitizeCompatDiagnosticToken(value: unknown, maxLength = 80): string {
   if (typeof value !== "string") return "";
   const trimmed = value.trim().slice(0, maxLength);
@@ -590,10 +635,12 @@ async function contextPayload() {
       primary: bindings.primary,
       additional: bindings.additional || [],
       chat: resolveChatWorldbookName(),
+      global: resolveGlobalWorldbookNames(),
       available: getWorldbookNames(),
     },
     installationScan: null,
     installWriteProtocol: INSTALL_WRITE_PROTOCOL,
+    worldbookManagerProtocol: WORLDBOOK_MANAGER_PROTOCOL,
     ...(manualBrowserStorage() ? { manualAssociationProtocol: MANUAL_ASSOCIATION_PROTOCOL } : {}),
     clientVersion: CLIENT_VERSION,
     clientChannel: SCRIPT_CHANNEL,
@@ -925,10 +972,15 @@ function onMessage(
     intent: InstallIntent;
     installWriteProtocol?: unknown;
     manualAssociationProtocol?: unknown;
+    worldbookManagerProtocol?: unknown;
     manual?: unknown;
     previewId?: string;
     conflictOptions?: InstallConfirmOptions;
     worldbooks?: unknown;
+    bookName?: unknown;
+    uid?: unknown;
+    changes?: unknown;
+    expectedCharacter?: unknown;
     repairIds?: unknown;
     requestId?: string;
     dirty?: unknown;
@@ -1030,11 +1082,28 @@ function onMessage(
     if (liveOfficialInstanceCount() > 1) throw new Error(DUPLICATE_CLIENT_ERROR);
     return operation();
   }
+  function localWorldbookManager<T>(operation: () => T) {
+    if (data?.worldbookManagerProtocol !== WORLDBOOK_MANAGER_PROTOCOL)
+      throw new Error("网页与工坊脚本的世界书管理协议不匹配，请刷新网页并更新脚本。");
+    if (liveOfficialInstanceCount() > 1) throw new Error(DUPLICATE_CLIENT_ERROR);
+    return operation();
+  }
   const handlers: Record<string, () => unknown> = {
     "cw:manual-find": () => localManual(() => manualAssociations.find(data.manual)),
     "cw:manual-list": () => localManual(() => manualAssociations.list()),
     "cw:manual-associate": () => localManual(() => manualAssociations.associate(data.manual)),
     "cw:manual-unlink": () => localManual(() => manualAssociations.unlink(data.manual)),
+    "cw:wb-snapshot": () => localWorldbookManager(() => worldbookManager.snapshotWorldbooks(data.worldbooks)),
+    "cw:wb-read-entry": () =>
+      localWorldbookManager(() =>
+        worldbookManager.readEntry(String(data.bookName ?? ""), typeof data.uid === "number" ? data.uid : Number.NaN),
+      ),
+    "cw:wb-toggle": () => localWorldbookManager(() => worldbookManager.toggleWorldbooks(data.changes)),
+    "cw:regex-snapshot": () => localWorldbookManager(() => worldbookManager.snapshotRegexes()),
+    "cw:regex-toggle": () =>
+      localWorldbookManager(() =>
+        worldbookManager.toggleCharacterRegexes(String(data.expectedCharacter ?? ""), data.changes),
+      ),
     "cw:scan": () => installations.scan(data.worldbooks),
     "cw:convert-legacy": () => installations.convertLegacy(data.worldbooks),
     "cw:repair-ambiguous": () => installations.repairAmbiguous(data.worldbooks, data.repairIds),

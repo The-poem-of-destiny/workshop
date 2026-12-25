@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { resolveScanScope } from "../web/src/features/installed/scanScope";
+import { resolveEffectiveWorldbooks, resolveScanScope } from "../web/src/features/installed/scanScope";
 
 const character = { primary: "main", additional: ["extra", "main", "missing"], chat: "chat" };
 const host = { ...character, available: ["chat", "extra", "main", "other"] };
@@ -18,4 +18,16 @@ it("preserves saved choices while the host list is empty and prunes only after i
   });
   expect(resolveScanScope(host, saved)).toMatchObject({ selectedWorldbooks: ["other"], prunedSelection: ["other"] });
   expect(resolveScanScope(host, ["missing"]).prunedSelection).toEqual([]);
+});
+
+it("resolves effective worldbooks in priority order including global books while deduplicating and filtering unavailable books", () => {
+  expect(
+    resolveEffectiveWorldbooks({
+      primary: "main",
+      additional: ["extra", "main", "missing"],
+      chat: "chat",
+      global: ["global-book", "extra", "missing-global"],
+      available: ["main", "extra", "chat", "global-book", "other"],
+    }),
+  ).toEqual(["main", "extra", "chat", "global-book"]);
 });

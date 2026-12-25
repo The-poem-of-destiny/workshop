@@ -1,12 +1,13 @@
 import type { InstallProject } from "@workshop/contracts/install";
 import { cloneValue } from "@workshop/domain";
+import { hasTopLevelDestinedMetaKey, splitDestinedMetaFrontmatter } from "@workshop/domain/destined-meta";
 import { Document, isMap, isNode, isScalar, parseDocument, visit } from "yaml";
 import { projectWorldbook } from "./host-projection.js";
 import type { Identity, Row } from "./install-model.js";
 
 const INDEX_NAME = "[工坊]创意工坊项目注册表";
 const LEGACY_INDEX_NAME = "[WS]创意工坊项目注册表";
-const BLOCK = /<%#([\s\S]*?)%>/g;
+const BLOCK = /<%#([\s\S]*?)-?%>/g;
 export const LEGACY_META_START = /<%#[ \t]*poem-workshop-meta:v1-start[ \t]*\r?\n/g;
 export const LEGACY_META_END = /\r?\n[ \t]*poem-workshop-meta:v1-end[ \t]*%>/g;
 export const LEGACY_META_BLOCK =
@@ -42,7 +43,8 @@ export function cleanIncomingLegacy(content: string) {
     } catch {
       // Keep damaged payloads and unrelated notes inside their original comment.
     }
-    return "<%#" + rest + "%>";
+    const close = block.endsWith("-%>") ? "-%>" : "%>";
+    return "<%#" + rest + close;
   });
 }
 
@@ -61,16 +63,21 @@ function yamlErrorDetail(doc: Document): string {
   return detail ? `（${detail}）` : "";
 }
 function documentFor(content: string, namespace: string) {
+  if (!content.includes(namespace)) return null;
   let found: { start: number; end: number; doc: Document } | null = null;
   for (const match of content.matchAll(BLOCK)) {
     const raw = match[1]!;
+    if (!raw.includes(namespace)) continue;
+    const { yamlPart, markdownBody } = splitDestinedMetaFrontmatter(raw);
+    if (markdownBody !== undefined && hasTopLevelDestinedMetaKey(yamlPart) && !yamlPart.includes(namespace)) {
+      continue;
+    }
     const doc = parseDocument(raw, { uniqueKeys: true });
-    if (doc.errors.length > 0 && raw.includes(namespace)) {
+    if (doc.errors.length > 0) {
       throw new Error(`${namespace} YAML 损坏或重复${yamlErrorDetail(doc)}`);
     }
     if (!isMap(doc.contents) || !doc.contents.items.some((pair) => isScalar(pair.key) && pair.key.value === namespace))
       continue;
-    if (doc.errors.length) throw new Error(`${namespace} YAML 损坏或重复${yamlErrorDetail(doc)}`);
     if (found) throw new Error(`${namespace} YAML 损坏或重复（存在多个 ${namespace} 块）`);
     found = { start: match.index!, end: match.index! + match[0].length, doc };
   }
@@ -86,9 +93,9 @@ function encode(doc: Document) {
   });
   return `<%#\n${doc.toString().replace(/%>/g, "%\\u003e")}%>`;
 }
-function detachIndex(doc: Document) {
+function detachNamespace(doc: Document, namespace: string) {
   if (!isMap(doc.contents)) return;
-  const pair = doc.contents.items.find((item) => isScalar(item.key) && item.key.value === "workshop_index");
+  const pair = doc.contents.items.find((item) => isScalar(item.key) && item.key.value === namespace);
   if (!pair) return;
   // YAML may attach player comments to the key or to any child of its value.
   const comments: (string | null | undefined)[] = [doc.commentBefore];
@@ -99,13 +106,13 @@ function detachIndex(doc: Document) {
     });
   }
   doc.commentBefore = comments.filter(Boolean).join("\n") || null;
-  doc.delete("workshop_index");
+  doc.delete(namespace);
   doc.toJS(); // Reject dangling aliases to the removed namespace.
 }
 function setNamespace(content: string, namespace: string, value: unknown) {
   const existing = documentFor(content, namespace);
   const doc = existing?.doc ?? new Document({});
-  if (existing && namespace === "workshop_index") detachIndex(doc);
+  if (existing && namespace === "workshop_index") detachNamespace(doc, "workshop_index");
   if (isMap(doc.contents)) doc.contents.flow = false;
   doc.set(namespace, doc.createNode(value));
   const block = encode(doc);
@@ -154,20 +161,29 @@ export function entryIdentity(content: string): Identity | null {
       : {}),
   };
 }
-export function stripEntryIdentity(content: string): string {
-  const withoutLegacy = content.replace(LEGACY_META_BLOCK, "");
+export function stripEntryIdentity(content: string, options?: { keepLegacy?: boolean }): string {
+  const base = options?.keepLegacy ? content : content.replace(LEGACY_META_BLOCK, "");
   let block: ReturnType<typeof documentFor> = null;
   try {
-    block = documentFor(withoutLegacy, "workshop_entry");
+    block = documentFor(base, "workshop_entry");
   } catch {
-    return withoutLegacy;
+    return base;
   }
-  if (!block) return withoutLegacy;
+  if (!block) return base;
   const doc = block.doc;
   if (isMap(doc.contents) && doc.contents.items.length === 1) {
-    return `${withoutLegacy.slice(0, block.start)}${withoutLegacy.slice(block.end)}`;
+    return `${base.slice(0, block.start)}${base.slice(block.end)}`;
   }
-  return withoutLegacy;
+  if (isMap(doc.contents)) {
+    try {
+      detachNamespace(doc, "workshop_entry");
+      const replacement = !doc.contents.items.length && !doc.comment && !doc.commentBefore ? "" : encode(doc);
+      return `${base.slice(0, block.start)}${replacement}${base.slice(block.end)}`;
+    } catch {
+      return base;
+    }
+  }
+  return base;
 }
 export function writeEntry(row: Row, id: Identity): Row {
   const result = cloneValue(row);
@@ -287,6 +303,7 @@ function harvestIndexMetadata(rows: Row[]): Map<string, IndexProject> {
 function withoutIndex(row: Row): Row[] {
   if (!isIndex(row)) return [row];
   const content = String(row.content ?? "").replace(BLOCK, (block, raw: string) => {
+    if (!raw.includes("workshop_index")) return block;
     const doc = parseDocument(raw);
     if (!isMap(doc.contents) || !doc.has("workshop_index")) return block;
     if (doc.errors.length) {
@@ -294,7 +311,7 @@ function withoutIndex(row: Row): Row[] {
       if (/^workshop_index:[^\r\n#:]*$/.test(raw.trim())) return "";
       throw new Error("工坊安装记录损坏，无法安全保留其他内容，请先备份并手动核对");
     }
-    detachIndex(doc);
+    detachNamespace(doc, "workshop_index");
     if (!doc.contents.items.length && !doc.comment && !doc.commentBefore) return "";
     return encode(doc);
   });

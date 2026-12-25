@@ -276,3 +276,62 @@ test("scriptVariables fallback isolates host objects from caller mutation, marks
   assert.equal(persisted.records.legacy.scriptSnapshot, true);
   assert.equal(persisted.records.legacy.instance.version, "2");
 });
+
+test("withInstallLock strictly serializes concurrent operations in-process even without navigator.locks (non-HTTPS LAN)", async () => {
+  const registry = loadRegistry({ navigator: {} });
+  const events = [];
+  let active = 0;
+  let maxConcurrent = 0;
+
+  let releaseFirst;
+  const firstGate = new Promise((resolve) => {
+    releaseFirst = resolve;
+  });
+
+  const op1 = registry.withInstallLock(async () => {
+    active += 1;
+    maxConcurrent = Math.max(maxConcurrent, active);
+    events.push("op1:start");
+    await firstGate;
+    events.push("op1:end");
+    active -= 1;
+    return "one";
+  });
+
+  const op2 = registry.withInstallLock(async () => {
+    active += 1;
+    maxConcurrent = Math.max(maxConcurrent, active);
+    events.push("op2:start");
+    await Promise.resolve();
+    events.push("op2:fail");
+    active -= 1;
+    throw new Error("boom");
+  });
+
+  const op3 = registry.withInstallLock(async () => {
+    active += 1;
+    maxConcurrent = Math.max(maxConcurrent, active);
+    events.push("op3:start");
+    await Promise.resolve();
+    events.push("op3:end");
+    active -= 1;
+    return "three";
+  });
+
+  // Yield microtasks while op1 is still holding the lock: op2 and op3 must not start yet.
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.deepEqual(events, ["op1:start"]);
+
+  releaseFirst();
+
+  const [r1, r2, r3] = await Promise.allSettled([op1, op2, op3]);
+  assert.equal(r1.status, "fulfilled");
+  assert.equal(r1.value, "one");
+  assert.equal(r2.status, "rejected");
+  assert.match(r2.reason.message, /boom/);
+  assert.equal(r3.status, "fulfilled");
+  assert.equal(r3.value, "three");
+  assert.equal(maxConcurrent, 1);
+  assert.deepEqual(events, ["op1:start", "op1:end", "op2:start", "op2:fail", "op3:start", "op3:end"]);
+});

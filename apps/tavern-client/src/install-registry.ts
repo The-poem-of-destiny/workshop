@@ -8,15 +8,31 @@ const INSTALL_RECORDS_STORAGE_PREFIX = "cw_install_instances_v1";
 // Host worldbooks and regexes can be shared by different Workshop script IDs on this origin.
 const INSTALL_LOCK = "creative-workshop:install-host";
 
+let inProcessInstallQueue: Promise<void> = Promise.resolve();
+
 function installLocks(): LockManager | undefined {
   return typeof navigator === "undefined" ? undefined : navigator.locks;
 }
 
-export async function withInstallLock<T>(operation: () => Promise<T>): Promise<T> {
-  // Older embedded hosts may lack Web Locks. The manager still serializes within its own
-  // instance and validates affected records, but concurrent writes from other tabs aren't safe.
-  const locks = installLocks();
-  return locks ? locks.request(INSTALL_LOCK, operation) : operation();
+export function withInstallLock<T>(operation: () => Promise<T>): Promise<T> {
+  // Always serialize same-tab writes in-process (e.g. non-HTTPS LAN SillyTavern where
+  // navigator.locks is unavailable), then layer Web Locks for cross-tab coordination when present.
+  const run = async (): Promise<T> => {
+    const locks = installLocks();
+    return locks ? locks.request(INSTALL_LOCK, operation) : operation();
+  };
+  const previous = inProcessInstallQueue;
+  let release!: () => void;
+  inProcessInstallQueue = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return previous.then(async () => {
+    try {
+      return await run();
+    } finally {
+      release();
+    }
+  });
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
