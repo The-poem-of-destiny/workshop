@@ -97,23 +97,35 @@ function DiscoveryBackdrop({ coverUrl }: { coverUrl: string | null }) {
 
 function Cover({ project, thumb }: { project: ProjectSummary; thumb?: boolean }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const coverImage =
+    project.coverUrl && project.coverUrl !== failedUrl ? (
+      <img
+        src={project.coverUrl}
+        alt=""
+        loading="lazy"
+        decoding="async"
+        className="block size-full object-cover"
+        onError={() => setFailedUrl(project.coverUrl)}
+        style={projectCoverStyle(project)}
+      />
+    ) : null;
   return (
     <span
       className={clsx(
-        "discovery-cover relative grid aspect-video grid-cols-1 grid-rows-1 place-items-center overflow-hidden bg-surface-muted text-muted",
-        thumb ? "w-14 flex-none rounded @max-[560px]/discovery:w-10.5" : "w-full",
+        "discovery-cover relative grid grid-cols-1 grid-rows-1 place-items-center overflow-hidden bg-surface-muted text-muted",
+        thumb
+          ? "aspect-[4/3] w-12 flex-none rounded @max-[560px]/discovery:w-10"
+          : "aspect-video w-full @max-[560px]/discovery:aspect-[4/3]",
       )}
     >
-      {project.coverUrl && project.coverUrl !== failedUrl ? (
-        <img
-          src={project.coverUrl}
-          alt=""
-          loading="lazy"
-          decoding="async"
-          className="block size-full object-cover"
-          onError={() => setFailedUrl(project.coverUrl)}
-          style={projectCoverStyle(project)}
-        />
+      {coverImage ? (
+        thumb ? (
+          coverImage
+        ) : (
+          <span className="absolute left-0 top-1/2 block aspect-[4/3] w-full -translate-y-1/2 overflow-hidden">
+            {coverImage}
+          </span>
+        )
       ) : (
         <BookOpen className={thumb ? "size-4 opacity-55" : "size-6 opacity-55"} aria-hidden="true" />
       )}
@@ -376,7 +388,7 @@ function DiscoveryBrowser({
           <div className="relative flex min-h-0 min-w-0 items-center justify-center self-center">
             <button
               type="button"
-              className="discovery-main-image relative block aspect-video w-full cursor-pointer overflow-hidden rounded-lg border border-border-strong bg-surface-muted p-0 shadow-[0_10px_26px_rgba(0,0,0,0.34)] @max-[560px]/discovery:max-w-[480px]"
+              className="discovery-main-image relative block aspect-video w-full cursor-pointer overflow-hidden rounded-lg border border-border-strong bg-surface-muted p-0 shadow-[0_10px_26px_rgba(0,0,0,0.34)] @max-[560px]/discovery:aspect-[4/3] @max-[560px]/discovery:max-w-[480px]"
               onClick={(event) => onOpen(project, event.currentTarget)}
               aria-label={`查看 ${project.title} 详情`}
             >

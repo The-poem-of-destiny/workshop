@@ -10,6 +10,7 @@ Standalone Creative Workshop for the card project: the SillyTavern client bundle
 - Before exploring `apps/`, `packages/` or `tools/`, read that directory's `README.md`; read a child README when entering its subtree. Load only the branch relevant to the task, not all READMEs up front.
 - Read the relevant skill in `.agents/skills/` before starting matching work; do not rely on memory of it.
 - Use [ai-native-architecture](.agents/skills/ai-native-architecture/SKILL.md) when choosing where feature logic belongs, changing state or cross-runtime boundaries, or reviewing architecture.
+- Use [test-maintenance](.agents/skills/test-maintenance/SKILL.md) before adding, editing, or deleting tests, handling test failures, or designing verification (including in plans and subagent briefs).
 
 ## Canonical refs & worktrees
 
