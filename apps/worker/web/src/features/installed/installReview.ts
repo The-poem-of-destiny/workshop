@@ -1,4 +1,18 @@
-import type { InstallDiff, InstallInstance, InstallIntent, InstallLocation, InstallPreview } from "@workshop/contracts";
+import type {
+  InstallDiff,
+  InstallInstance,
+  InstallIntent,
+  InstallLocation,
+  InstallPreview,
+  ProjectSummary,
+} from "@workshop/contracts";
+
+import {
+  hasPublishedUpdate,
+  isInstalledVersionCurrent,
+  isInstalledVersionUnknown,
+  normalizeVersionLabel,
+} from "./version-match";
 
 export function matchesInstallIntent(intent: InstallIntent, preview: InstallPreview): boolean {
   if (preview.bindingCharacter !== undefined || intent.action !== preview.action) return false;
@@ -44,4 +58,59 @@ export function changedTargets(preview: InstallPreview, changes: InstallDiff[]):
       ),
     ].join(" · ") || "没有内容变更"
   );
+}
+
+function repeatedValues(values: string[]) {
+  const seen = new Set<string>();
+  const repeated = new Set<string>();
+  for (const value of values) {
+    if (seen.has(value)) repeated.add(value);
+    seen.add(value);
+  }
+  return repeated;
+}
+
+// A scan has counts and identity, not rule names. Keep identifiers out of the normal path;
+// only add a stable, unique reference when readable location, version and counts still collide.
+export function installedCopyChoices<T extends { instance: InstallInstance }>(
+  items: T[],
+  project: Pick<ProjectSummary, "publishedVersionId" | "versionLabel">,
+) {
+  const current = project.versionLabel ? `v${project.versionLabel.replace(/^v/i, "")}` : "当前线上版本";
+  const choices = items.map((item) => {
+    const { instance } = item;
+    const local = normalizeVersionLabel(instance.version);
+    const version = isInstalledVersionCurrent(instance, project)
+      ? current
+      : isInstalledVersionUnknown(instance)
+        ? "本地版本未知"
+        : local && /^\d+(?:[.\-+][\w.-]+)*$/.test(local)
+          ? `已装 v${local}`
+          : hasPublishedUpdate(instance, project)
+            ? `待更新（线上最新 ${current}）`
+            : "本地已装版本";
+    return { item, label: `${installedCopyLabel(instance)} · ${version}` };
+  });
+  let duplicates = repeatedValues(choices.map(({ label }) => label));
+  if (!duplicates.size) return choices;
+  for (const choice of choices) {
+    if (!duplicates.has(choice.label)) continue;
+    const { entryCount, regexCount, startCount } = choice.item.instance;
+    const counts = [
+      entryCount && `${entryCount} 条世界书条目`,
+      regexCount && `${regexCount} 条正则`,
+      startCount && `${startCount} 项开局`,
+    ].filter(Boolean);
+    if (counts.length) choice.label += ` · ${counts.join("、")}`;
+  }
+  duplicates = repeatedValues(choices.map(({ label }) => label));
+  if (!duplicates.size) return choices;
+  const ties = choices.filter((c) => duplicates.has(c.label));
+  const sharedTails = repeatedValues(ties.map((c) => c.item.instance.instanceId.slice(-8)));
+  for (const choice of ties) {
+    const id = choice.item.instance.instanceId;
+    const tail = id.slice(-8);
+    choice.label += ` · 副本编号 ${sharedTails.has(tail) ? id : tail}`;
+  }
+  return choices;
 }
