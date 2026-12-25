@@ -4,16 +4,17 @@ import {
   extractDestinedMeta,
   extractLegacyTitleRelations,
   findEjsCommentBlocks,
+  hasDestinedMetaOverride,
   hasTopLevelDestinedMetaKey,
   inferDestinedMetaMatchMode,
   matchesRegexRelationTarget,
   matchesWorldbookRelationTarget,
   normalizeConflictEntryName,
-  parseSimpleDestinedMetaYaml,
   resolveEffectiveRelations,
   resolveSourcedRelations,
   splitDestinedMetaFrontmatter,
 } from "../src/destined-meta.js";
+import { parseSimpleDestinedMetaYaml } from "./simple-yaml-helper.js";
 
 describe("destined-meta parser and relation matching", () => {
   it("prunes entries and unrelated EJS comments before invoking parseYaml and supports -%> endings", () => {
@@ -614,5 +615,262 @@ describe("destined-meta parser and relation matching", () => {
     expect(matchesRegexRelationTarget({ id: "rx-3", scriptName: "「A」与「B」" }, "A」与「B")).toBe(false);
     expect(matchesRegexRelationTarget({ id: "rx-4", scriptName: "[美化]状态栏" }, "[美化]", "prefix")).toBe(true);
     expect(matchesRegexRelationTarget({ id: "rx-4", scriptName: "[美化]状态栏" }, "[美化]", "tag")).toBe(true);
+  });
+
+  it("hasDestinedMetaOverride detects override across block and flow YAML forms without false positives", () => {
+    // Positive: standard block YAML (- mode: override as first key or subsequent key, plain or quoted)
+    expect(
+      hasDestinedMetaOverride(
+        [
+          "<%#",
+          "workshop_entry:",
+          "  projectId: p1",
+          "destined_meta:",
+          "  version: 1",
+          "  relations:",
+          "    conflicts:",
+          "      - mode: override",
+          '        target: "[旧系统]"',
+          "%>",
+        ].join("\n"),
+      ),
+    ).toBe(true);
+
+    expect(
+      hasDestinedMetaOverride(
+        [
+          "<%#",
+          "---",
+          "destined_meta:",
+          "  relations:",
+          "    conflicts:",
+          '      - kind: "regex"',
+          '        target: "[美化]"',
+          '        "mode": "override" # comment',
+          "---",
+          "正文内容",
+          "-%>",
+        ].join("\n"),
+      ),
+    ).toBe(true);
+
+    expect(
+      hasDestinedMetaOverride(
+        [
+          "<%#",
+          "destined_meta:",
+          "  relations:",
+          "    conflicts:",
+          "    - kind: worldbook",
+          "      mode: 'override'",
+          '      target: "[A]"',
+          "%>",
+        ].join("\n"),
+      ),
+    ).toBe(true);
+
+    // Positive: bare '-' followed by mapping, and inline/multi-line flow items inside conflicts
+    expect(
+      hasDestinedMetaOverride(
+        ["<%#", "destined_meta:", "  relations:", "    conflicts:", "      -", "        mode: override", "%>"].join(
+          "\n",
+        ),
+      ),
+    ).toBe(true);
+
+    expect(
+      hasDestinedMetaOverride(
+        [
+          "<%#",
+          "destined_meta:",
+          "  relations:",
+          "    conflicts:",
+          '      - { kind: worldbook, mode: conflict, target: "[A]" }',
+          '      - { kind: worldbook, mode: override, target: "[B]" }',
+          "%>",
+        ].join("\n"),
+      ),
+    ).toBe(true);
+
+    expect(
+      hasDestinedMetaOverride(
+        [
+          "<%#",
+          "destined_meta:",
+          "  relations:",
+          "    conflicts: [",
+          '      { target: "[B]", mode: "override" }',
+          "    ]",
+          "%>",
+        ].join("\n"),
+      ),
+    ).toBe(true);
+
+    // Positive: single-line & multi-line flow destined_meta / root flow object
+    expect(
+      hasDestinedMetaOverride(
+        '<%# destined_meta: { version: 1, relations: { conflicts: [ { mode: override, target: "[A]" } ] } } %>',
+      ),
+    ).toBe(true);
+
+    expect(
+      hasDestinedMetaOverride(
+        [
+          "<%#",
+          "{",
+          "  workshop_entry: { projectId: p1 },",
+          "  destined_meta: {",
+          "    relations: {",
+          "      conflicts: [{ mode: 'override', target: '[A]' }]",
+          "    }",
+          "  }",
+          "}",
+          "%>",
+        ].join("\n"),
+      ),
+    ).toBe(true);
+
+    // Negative: mode: conflict only
+    expect(
+      hasDestinedMetaOverride(
+        [
+          "<%#",
+          "destined_meta:",
+          "  version: 1",
+          "  relations:",
+          "    conflicts:",
+          "      - mode: conflict",
+          '        target: "[A]"',
+          "%>",
+        ].join("\n"),
+      ),
+    ).toBe(false);
+
+    // Negative: mode: override inside description: |- or > or reason: |- block scalars
+    expect(
+      hasDestinedMetaOverride(
+        [
+          "<%#",
+          "destined_meta:",
+          "  version: 1",
+          "  description: |-",
+          "    relations:",
+          "      conflicts:",
+          "        - mode: override",
+          "  relations:",
+          "    conflicts:",
+          "      - target: '[A]'",
+          "        reason: >-",
+          "          mode: override",
+          "        mode: conflict",
+          "%>",
+        ].join("\n"),
+      ),
+    ).toBe(false);
+
+    // Negative: mode: override inside # comments
+    expect(
+      hasDestinedMetaOverride(
+        [
+          "<%#",
+          "destined_meta:",
+          "  relations:",
+          "    conflicts:",
+          "      # - mode: override",
+          "      - mode: conflict # mode: override",
+          '        target: "[A]"',
+          "%>",
+        ].join("\n"),
+      ),
+    ).toBe(false);
+
+    // Negative: mode: override in Markdown body after column-0 ---
+    expect(
+      hasDestinedMetaOverride(
+        [
+          "<%#",
+          "---",
+          "destined_meta:",
+          "  version: 1",
+          "---",
+          "relations:",
+          "  conflicts:",
+          "    - mode: override",
+          "%>",
+        ].join("\n"),
+      ),
+    ).toBe(false);
+
+    // Negative: mode: override outside destined_meta (e.g. under workshop_entry, sibling relations, or dependencies)
+    expect(
+      hasDestinedMetaOverride(
+        [
+          "<%#",
+          "workshop_entry:",
+          "  relations:",
+          "    conflicts:",
+          "      - mode: override",
+          "destined_meta:",
+          "  version: 1",
+          "  other_section:",
+          "    relations:",
+          "      conflicts:",
+          "        - mode: override",
+          "  relations:",
+          "    dependencies:",
+          "      - target: '[A]'",
+          "        mode: override",
+          "    conflicts:",
+          "      - mode: conflict",
+          "        extra:",
+          "          mode: override",
+          "%>",
+        ].join("\n"),
+      ),
+    ).toBe(false);
+
+    // Negative: relations: null / empty block / empty conflicts followed by dependencies
+    expect(
+      hasDestinedMetaOverride(["<%#", "destined_meta:", "  version: 1", "  relations: null", "%>"].join("\n")),
+    ).toBe(false);
+
+    expect(
+      hasDestinedMetaOverride(
+        [
+          "<%#",
+          "destined_meta:",
+          "  version: 1",
+          "  relations:",
+          "    conflicts:",
+          "    dependencies:",
+          "      - mode: override",
+          "%>",
+        ].join("\n"),
+      ),
+    ).toBe(false);
+
+    // Negative: flow syntax strings / nested extra / empty conflicts
+    expect(
+      hasDestinedMetaOverride(
+        '<%# destined_meta: { description: "conflicts: [{ mode: override }]", relations: { conflicts: [ { mode: conflict, reason: "mode: override", extra: { mode: override } } ] } } %>',
+      ),
+    ).toBe(false);
+
+    // Negative: plain prose or content after YAML '...' end marker
+    expect(hasDestinedMetaOverride("<%# 这里提到 destined_meta 和 mode: override %>")).toBe(false);
+    expect(
+      hasDestinedMetaOverride(
+        [
+          "<%#",
+          "destined_meta:",
+          "  version: 1",
+          "...",
+          "  relations:",
+          "    conflicts:",
+          "      - mode: override",
+          "%>",
+        ].join("\n"),
+      ),
+    ).toBe(false);
   });
 });

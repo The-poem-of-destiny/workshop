@@ -394,7 +394,7 @@ describe("installConflictHelper", () => {
     };
     expect(hasOverrideRelationInPreview(preview, null)).toBe(true);
 
-    // Also verifies explicit parseSimpleDestinedMetaYaml parsing inside hasOverrideRelationInPreview.
+    // Also verifies destined_meta override detection via hasDestinedMetaOverride inside hasOverrideRelationInPreview.
     const yamlOverridePreview: InstallPreview = {
       ...preview,
       changes: [

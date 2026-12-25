@@ -75,27 +75,12 @@ const VALID_CONFLICT_MODES = new Set<string>(["conflict", "override"]);
 const SINGLE_TAG_TARGET_RE = /^\[[^[\]]+\]$/;
 const MULTI_BRACKET_PREFIX_RE = /^(?:\[[^[\]]+\]){2,}$/;
 const LEGACY_RELATION_TAG_RE = /\[([!><])([^\]]+)\]/g;
-const YAML_NUMBER_RE = /^[+-]?(?:0|[1-9]\d*)(?:\.\d+)?$/;
 const BLOCK_SCALAR_HEADER_RE = /^([|>])([+-])?$/;
 const TOP_LEVEL_META_KEY_RE = /^(?:destined_meta|"destined_meta"|'destined_meta')\s*:(?:\s|$)/;
 const FLOW_META_KEY_RE = /(?:^|[{,\s])(?:destined_meta|"destined_meta"|'destined_meta')\s*:/;
 const FRONTMATTER_DELIMITER_RE = /^---[ \t]*$/;
 
-interface YamlLine {
-  idx: number;
-  indent: number;
-  text: string;
-}
-
-interface YamlCtx {
-  rawLines: readonly string[];
-  docBaseIndent: number;
-}
-
-interface ParseRes {
-  value: unknown;
-  nextIdx: number;
-}
+type FlowOverrideStage = "root" | "destined_meta" | "relations" | "conflicts" | "conflict_item" | "skip";
 
 function countLeadingSpaces(line: string): number {
   let indent = 0;
@@ -218,157 +203,28 @@ export function hasTopLevelDestinedMetaKey(yamlPart: string): boolean {
   return isFlowRoot && FLOW_META_KEY_RE.test(flowLines.join(" "));
 }
 
-function parseQuotedString(input: string, start: number): { value: string; next: number } {
-  const quote = input[start]!;
-  let out = "";
-  for (let i = start + 1; i < input.length; i += 1) {
-    const ch = input[i]!;
-    if (quote === '"') {
-      if (ch === '"') return { value: out, next: i + 1 };
-      if (ch === "\\") {
-        const esc = input[++i];
-        if (esc === undefined) throw new Error("双引号字符串转义未结束");
-        if (esc === "n") out += "\n";
-        else if (esc === "r") out += "\r";
-        else if (esc === "t") out += "\t";
-        else if (esc === "u") {
-          const hex = input.slice(i + 1, i + 5);
-          if (!/^[0-9a-fA-F]{4}$/.test(hex)) throw new Error("无效的 Unicode 转义序列");
-          out += String.fromCharCode(Number.parseInt(hex, 16));
-          i += 4;
-        } else out += esc;
-        continue;
-      }
-    } else if (ch === "'") {
-      if (input[i + 1] === "'") {
-        out += "'";
-        i += 1;
-        continue;
-      }
-      return { value: out, next: i + 1 };
-    }
-    out += ch;
-  }
-  throw new Error(quote === '"' ? "双引号字符串未闭合" : "单引号字符串未闭合");
-}
-
-function parsePlainScalar(raw: string): unknown {
-  const s = raw.trim();
-  if (!s || s === "null" || s === "~") return null;
-  if (s === "true") return true;
-  if (s === "false") return false;
-  return YAML_NUMBER_RE.test(s) ? Number(s) : s;
-}
-
-function skipFlowSpaces(input: string, pos: number): number {
-  let p = pos;
-  while (p < input.length && (input[p] === " " || input[p] === "\t")) p += 1;
-  return p;
-}
-
-function parseFlowArray(input: string, start: number): { value: unknown[]; next: number } {
-  const items: unknown[] = [];
-  let p = skipFlowSpaces(input, start + 1);
-  if (input[p] === "]") return { value: items, next: p + 1 };
-  while (p < input.length) {
-    const item = parseFlowValueAt(input, p, true);
-    items.push(item.value);
-    p = skipFlowSpaces(input, item.next);
-    if (input[p] === ",") {
-      p = skipFlowSpaces(input, p + 1);
-      if (input[p] === "]") return { value: items, next: p + 1 };
-      continue;
-    }
-    if (input[p] === "]") return { value: items, next: p + 1 };
-    throw new Error("YAML flow 数组语法错误或未闭合");
-  }
-  throw new Error("YAML flow 数组未闭合");
-}
-
-function parseFlowObject(input: string, start: number): { value: Record<string, unknown>; next: number } {
-  const obj: Record<string, unknown> = {};
-  let p = skipFlowSpaces(input, start + 1);
-  if (input[p] === "}") return { value: obj, next: p + 1 };
-  while (p < input.length) {
-    let key: string;
-    if (input[p] === '"' || input[p] === "'") {
-      const k = parseQuotedString(input, p);
-      key = k.value;
-      p = k.next;
-    } else {
-      let kEnd = p;
-      while (kEnd < input.length && !":,}]".includes(input[kEnd]!)) kEnd += 1;
-      key = input.slice(p, kEnd).trim();
-      if (!key) throw new Error("YAML flow 对象键为空");
-      p = kEnd;
-    }
-    p = skipFlowSpaces(input, p);
-    if (input[p] !== ":") throw new Error("YAML flow 对象缺少冒号");
-    const val = parseFlowValueAt(input, p + 1, true);
-    if (hasOwn(obj, key)) throw new Error(`YAML flow 对象存在重复键：${key}`);
-    obj[key] = val.value;
-    p = skipFlowSpaces(input, val.next);
-    if (input[p] === ",") {
-      p = skipFlowSpaces(input, p + 1);
-      if (input[p] === "}") return { value: obj, next: p + 1 };
-      continue;
-    }
-    if (input[p] === "}") return { value: obj, next: p + 1 };
-    throw new Error("YAML flow 对象语法错误或未闭合");
-  }
-  throw new Error("YAML flow 对象未闭合");
-}
-
-function parseFlowValueAt(input: string, start: number, insideFlow: boolean): { value: unknown; next: number } {
-  const pos = skipFlowSpaces(input, start);
-  const ch = input[pos];
-  if (ch === '"' || ch === "'") return parseQuotedString(input, pos);
-  if (ch === "[") return parseFlowArray(input, pos);
-  if (ch === "{") return parseFlowObject(input, pos);
-  let end = pos;
-  while (end < input.length && (!insideFlow || !",]}".includes(input[end]!))) end += 1;
-  return { value: parsePlainScalar(input.slice(pos, end)), next: end };
-}
-
-function parseInlineYamlValue(text: string): unknown {
-  const s = text.trim();
-  if (!s) return null;
-  if ("{[\"'".includes(s[0]!)) {
-    const parsed = parseFlowValueAt(s, 0, false);
-    const trailing = s.slice(parsed.next).trim();
-    if (trailing) throw new Error(`YAML 值后存在多余内容：${trailing}`);
-    return parsed.value;
-  }
-  return parsePlainScalar(s);
+interface OverrideScanState {
+  docBaseIndent: number;
+  blockScalarParentIndent: number | null;
+  metaIndent: number | null;
+  metaChildIndent: number | null;
+  relationsIndent: number | null;
+  relationsChildIndent: number | null;
+  conflictsIndent: number | null;
+  conflictsSeqIndent: number | null;
+  conflictItemIndent: number | null;
 }
 
 function findUnquotedMappingColon(text: string): number {
   let depth = 0;
   for (let i = 0; i < text.length; i += 1) {
     const ch = text[i]!;
-    if (ch === '"' || ch === "'") {
-      i = scanQuotedEnd(text, i);
-      continue;
-    }
-    if (ch === "{" || ch === "[") depth += 1;
+    if (ch === '"' || ch === "'") i = scanQuotedEnd(text, i);
+    else if (ch === "{" || ch === "[") depth += 1;
     else if ((ch === "}" || ch === "]") && depth > 0) depth -= 1;
-    else if (ch === ":" && depth === 0) {
-      const next = text[i + 1];
-      if (next === undefined || next === " " || next === "\t") return i;
-    }
+    else if (ch === ":" && depth === 0 && (!text[i + 1] || text[i + 1] === " " || text[i + 1] === "\t")) return i;
   }
   return -1;
-}
-
-function parseMappingKey(rawKey: string): string {
-  const s = rawKey.trim();
-  if (!s) throw new Error("YAML 映射键不能为空");
-  if (s[0] === '"' || s[0] === "'") {
-    const parsed = parseQuotedString(s, 0);
-    if (s.slice(parsed.next).trim()) throw new Error("YAML 映射键语法错误");
-    return parsed.value;
-  }
-  return s;
 }
 
 function isFlowCollectionClosed(input: string): boolean {
@@ -379,9 +235,7 @@ function isFlowCollectionClosed(input: string): boolean {
       const end = scanQuotedEnd(input, i);
       if (end >= input.length) return false;
       i = end;
-      continue;
-    }
-    if (ch === "{" || ch === "[") depth += 1;
+    } else if (ch === "{" || ch === "[") depth += 1;
     else if (ch === "}" || ch === "]") depth -= 1;
   }
   return depth <= 0;
@@ -391,169 +245,320 @@ function isSequenceMarker(text: string): boolean {
   return text === "-" || text.startsWith("- ") || text.startsWith("-\t");
 }
 
-function nextStructuralLine(ctx: YamlCtx, fromIdx: number): YamlLine | null {
-  for (let i = fromIdx; i < ctx.rawLines.length; i += 1) {
-    const stripped = stripYamlInlineComment(ctx.rawLines[i]!);
-    const trimmed = stripped.trim();
-    if (!trimmed) continue;
-    const indent = countLeadingSpaces(stripped);
-    if (stripped[indent] === "\t") throw new Error(`YAML 第 ${i + 1} 行不支持使用 Tab 缩进`);
-    if (trimmed === "..." && indent <= ctx.docBaseIndent) return null;
-    return { idx: i, indent, text: trimmed };
-  }
-  return null;
+function stripSimpleQuotes(raw: string): string {
+  const s = raw.trim();
+  return s.length >= 2 && ((s[0] === '"' && s[s.length - 1] === '"') || (s[0] === "'" && s[s.length - 1] === "'"))
+    ? s.slice(1, -1)
+    : s;
 }
 
-function consumeFlowValue(ctx: YamlCtx, startIdx: number, initial: string): ParseRes {
-  let combined = initial;
-  let nextIdx = startIdx + 1;
-  while (!isFlowCollectionClosed(combined) && nextIdx < ctx.rawLines.length) {
-    const stripped = stripYamlInlineComment(ctx.rawLines[nextIdx]!);
-    const trimmed = stripped.trim();
-    if (trimmed === "..." && countLeadingSpaces(stripped) <= ctx.docBaseIndent) break;
-    if (trimmed) combined = `${combined} ${trimmed}`;
-    nextIdx += 1;
-  }
-  return { value: parseInlineYamlValue(combined), nextIdx };
+function skipFlowSpaces(input: string, pos: number): number {
+  let p = pos;
+  while (p < input.length && (input[p] === " " || input[p] === "\t")) p += 1;
+  return p;
 }
 
-function parseBlockScalar(
-  ctx: YamlCtx,
-  headerIdx: number,
-  parentIndent: number,
-  style: string,
-  chomp: string,
-): ParseRes {
-  const collected: string[] = [];
-  let contentIndent: number | null = null;
-  let r = headerIdx + 1;
-  for (; r < ctx.rawLines.length; r += 1) {
-    const rawLine = ctx.rawLines[r]!;
-    if (!rawLine.trim()) {
-      collected.push("");
-      continue;
+function scanFlowValueEnd(input: string, start: number): number {
+  let p = skipFlowSpaces(input, start);
+  const ch = input[p];
+  if (ch === '"' || ch === "'") return Math.min(scanQuotedEnd(input, p) + 1, input.length);
+  if (ch === "{" || ch === "[") {
+    let depth = 0;
+    for (; p < input.length; p += 1) {
+      const c = input[p]!;
+      if (c === '"' || c === "'") p = Math.min(scanQuotedEnd(input, p), input.length);
+      else if (c === "{" || c === "[") depth += 1;
+      else if (c === "}" || c === "]") {
+        depth -= 1;
+        if (depth === 0) return p + 1;
+      }
     }
-    const indent = countLeadingSpaces(rawLine);
-    if (indent <= parentIndent) break;
-    if (contentIndent === null) contentIndent = indent;
-    collected.push(rawLine.slice(Math.min(contentIndent, rawLine.length)));
+    return input.length;
   }
-  let end = collected.length;
-  while (end > 0 && collected[end - 1] === "") end -= 1;
-  const body = chomp === "+" ? collected : collected.slice(0, end);
-  const text =
-    style === "|"
-      ? body.join("\n")
-      : body.map((line, k) => (k === 0 ? line : line === "" ? "\n" : body[k - 1] === "" ? line : ` ${line}`)).join("");
-  return { value: chomp !== "-" && body.length > 0 ? `${text}\n` : text, nextIdx: r };
+  while (p < input.length && input[p] !== "," && input[p] !== "}" && input[p] !== "]") p += 1;
+  return p;
 }
 
-function parseEntryValue(ctx: YamlCtx, lineIdx: number, parentIndent: number, rest: string): ParseRes {
-  if (rest) {
-    const blockMatch = BLOCK_SCALAR_HEADER_RE.exec(rest);
-    if (blockMatch) return parseBlockScalar(ctx, lineIdx, parentIndent, blockMatch[1]!, blockMatch[2] ?? "");
-    if (rest[0] === "[" || rest[0] === "{") return consumeFlowValue(ctx, lineIdx, rest);
-    return { value: parseInlineYamlValue(rest), nextIdx: lineIdx + 1 };
+function scanFlowForOverride(
+  input: string,
+  start: number,
+  stage: FlowOverrideStage,
+): { matched: boolean; next: number } {
+  let p = skipFlowSpaces(input, start);
+  const ch = input[p];
+  if (stage === "skip" || (ch !== "{" && ch !== "[")) return { matched: false, next: scanFlowValueEnd(input, p) };
+  if (ch === "[") {
+    const itemStage: FlowOverrideStage = stage === "conflicts" ? "conflict_item" : "skip";
+    p = skipFlowSpaces(input, p + 1);
+    while (p < input.length && input[p] !== "]") {
+      const item = scanFlowForOverride(input, p, itemStage);
+      if (item.matched) return { matched: true, next: item.next };
+      p = skipFlowSpaces(input, item.next);
+      if (input[p] !== ",") break;
+      p = skipFlowSpaces(input, p + 1);
+    }
+    return { matched: false, next: input[p] === "]" ? p + 1 : p };
   }
-  const next = nextStructuralLine(ctx, lineIdx + 1);
-  if (!next) return { value: null, nextIdx: ctx.rawLines.length };
-  if (next.indent > parentIndent) return parseYamlBlock(ctx, next);
-  if (next.indent === parentIndent && isSequenceMarker(next.text)) return parseYamlSequence(ctx, next);
-  return { value: null, nextIdx: next.idx };
+  return scanFlowObjectForOverride(input, p, stage);
 }
 
-function parseYamlMappingInto(
-  ctx: YamlCtx,
-  startLine: YamlLine,
-  mapIndent: number,
-  target: Record<string, unknown>,
+function scanFlowObjectForOverride(
+  input: string,
+  start: number,
+  stage: FlowOverrideStage,
+): { matched: boolean; next: number } {
+  let p = skipFlowSpaces(input, start + 1);
+  while (p < input.length && input[p] !== "}") {
+    let key: string;
+    if (input[p] === '"' || input[p] === "'") {
+      const end = scanQuotedEnd(input, p);
+      if (end >= input.length) return { matched: false, next: input.length };
+      key = input.slice(p + 1, end);
+      p = end + 1;
+    } else {
+      let kEnd = p;
+      while (kEnd < input.length && !":,}]".includes(input[kEnd]!)) kEnd += 1;
+      key = input.slice(p, kEnd).trim();
+      p = kEnd;
+    }
+    p = skipFlowSpaces(input, p);
+    if (input[p] !== ":") return { matched: false, next: scanFlowValueEnd(input, p) };
+    const valStart = skipFlowSpaces(input, p + 1);
+    if (stage === "conflict_item" && key === "mode") {
+      const valEnd = scanFlowValueEnd(input, valStart);
+      if (stripSimpleQuotes(input.slice(valStart, valEnd)) === "override") return { matched: true, next: valEnd };
+      p = valEnd;
+    } else {
+      let nextStage: FlowOverrideStage = "skip";
+      if (stage === "root" && key === "destined_meta") nextStage = "destined_meta";
+      else if (stage === "destined_meta" && key === "relations") nextStage = "relations";
+      else if (stage === "relations" && key === "conflicts") nextStage = "conflicts";
+      const val = scanFlowForOverride(input, valStart, nextStage);
+      if (val.matched) return { matched: true, next: val.next };
+      p = val.next;
+    }
+    p = skipFlowSpaces(input, p);
+    if (input[p] !== ",") break;
+    p = skipFlowSpaces(input, p + 1);
+  }
+  return { matched: false, next: input[p] === "}" ? p + 1 : p };
+}
+
+function collectFlowFromLines(rawLines: readonly string[], startIdx: number, initial: string, docBaseIndent: number) {
+  let combined = initial;
+  let idx = startIdx + 1;
+  for (; !isFlowCollectionClosed(combined) && idx < rawLines.length; idx += 1) {
+    const stripped = stripYamlInlineComment(rawLines[idx]!);
+    const trimmed = stripped.trim();
+    if (trimmed === "..." && countLeadingSpaces(stripped) <= docBaseIndent) break;
+    if (trimmed) combined = `${combined} ${trimmed}`;
+  }
+  return { text: combined, nextIdx: idx };
+}
+
+function syncOverrideScanScope(s: OverrideScanState, indent: number, trimmed: string): void {
+  if (s.metaIndent !== null && indent <= s.metaIndent) s.metaIndent = s.metaChildIndent = null;
+  if (s.metaIndent === null || (s.relationsIndent !== null && indent <= s.relationsIndent)) {
+    s.relationsIndent = s.relationsChildIndent = null;
+  }
+  const exitsConflicts =
+    s.relationsIndent === null ||
+    (s.conflictsIndent !== null &&
+      (indent < s.conflictsIndent ||
+        (indent === s.conflictsIndent && !isSequenceMarker(trimmed)) ||
+        (s.conflictsSeqIndent !== null && indent < s.conflictsSeqIndent)));
+  if (exitsConflicts) s.conflictsIndent = s.conflictsSeqIndent = s.conflictItemIndent = null;
+}
+
+function advanceBlockOrFlowValue(
+  state: OverrideScanState,
+  rawLines: readonly string[],
+  i: number,
+  val: string,
+  parentIndent: number,
 ): number {
-  let cursor: YamlLine | null = startLine;
-  while (cursor) {
-    if (cursor.indent < mapIndent || isSequenceMarker(cursor.text)) return cursor.idx;
-    if (cursor.indent > mapIndent) throw new Error(`YAML 第 ${cursor.idx + 1} 行缩进异常`);
-    const colonIdx = findUnquotedMappingColon(cursor.text);
-    if (colonIdx === -1) throw new Error(`YAML 第 ${cursor.idx + 1} 行缺少冒号`);
-    const key = parseMappingKey(cursor.text.slice(0, colonIdx));
-    if (hasOwn(target, key)) throw new Error(`YAML 第 ${cursor.idx + 1} 行存在重复键：${key}`);
-    const parsed = parseEntryValue(ctx, cursor.idx, mapIndent, cursor.text.slice(colonIdx + 1).trim());
-    target[key] = parsed.value;
-    cursor = nextStructuralLine(ctx, parsed.nextIdx);
+  if (BLOCK_SCALAR_HEADER_RE.test(val)) {
+    state.blockScalarParentIndent = parentIndent;
+    return i + 1;
   }
-  return ctx.rawLines.length;
+  return val[0] === "{" || val[0] === "[" ? collectFlowFromLines(rawLines, i, val, state.docBaseIndent).nextIdx : i + 1;
 }
 
-function parseYamlSequenceItem(ctx: YamlCtx, line: YamlLine, seqIndent: number): ParseRes {
-  const afterDash = line.text.slice(1);
-  const rest = afterDash.trim();
-  if (!rest) {
-    const next = nextStructuralLine(ctx, line.idx + 1);
-    return next && next.indent > seqIndent
-      ? parseYamlBlock(ctx, next)
-      : { value: null, nextIdx: next ? next.idx : ctx.rawLines.length };
+function handleOverrideFlowLine(
+  s: OverrideScanState,
+  rawLines: readonly string[],
+  i: number,
+  indent: number,
+  trimmed: string,
+): { matched: boolean; nextIdx: number } {
+  const flow = collectFlowFromLines(rawLines, i, trimmed, s.docBaseIndent);
+  const first = trimmed[0];
+  let stage: FlowOverrideStage = "skip";
+  if (s.conflictsIndent !== null) {
+    if (s.conflictsSeqIndent === null && first === "[") stage = "conflicts";
+    else if (s.conflictsSeqIndent !== null && indent > s.conflictsSeqIndent && first === "{") stage = "conflict_item";
+  } else if (first === "{") {
+    if (s.relationsIndent !== null && s.relationsChildIndent === null) stage = "relations";
+    else if (s.metaIndent !== null && s.metaChildIndent === null) stage = "destined_meta";
   }
-  if (BLOCK_SCALAR_HEADER_RE.test(rest) || rest[0] === "[" || rest[0] === "{") {
-    return parseEntryValue(ctx, line.idx, seqIndent, rest);
+  return { matched: stage !== "skip" && scanFlowForOverride(flow.text, 0, stage).matched, nextIdx: flow.nextIdx };
+}
+
+function handleOverrideSequenceLine(
+  s: OverrideScanState,
+  rawLines: readonly string[],
+  i: number,
+  indent: number,
+  trimmed: string,
+): { matched: boolean; nextIdx: number } {
+  const afterDash = trimmed.slice(1);
+  const rest = afterDash.trim();
+  const isDirectConflict =
+    s.conflictsIndent !== null && (s.conflictsSeqIndent === null || indent === s.conflictsSeqIndent);
+  if (isDirectConflict) {
+    s.conflictsSeqIndent = indent;
+    s.conflictItemIndent = null;
+  }
+  if (!rest) return { matched: false, nextIdx: i + 1 };
+  if (rest[0] === "{" || rest[0] === "[") {
+    const flow = collectFlowFromLines(rawLines, i, rest, s.docBaseIndent);
+    const matched = isDirectConflict && rest[0] === "{" && scanFlowForOverride(flow.text, 0, "conflict_item").matched;
+    return { matched, nextIdx: flow.nextIdx };
+  }
+  if (BLOCK_SCALAR_HEADER_RE.test(rest)) {
+    s.blockScalarParentIndent = indent;
+    return { matched: false, nextIdx: i + 1 };
   }
   const colonIdx = findUnquotedMappingColon(rest);
-  if (colonIdx === -1) return { value: parseInlineYamlValue(rest), nextIdx: line.idx + 1 };
-
-  const obj: Record<string, unknown> = {};
-  const itemIndent = seqIndent + 1 + (afterDash.length - afterDash.trimStart().length);
-  const key = parseMappingKey(rest.slice(0, colonIdx));
-  const firstVal = parseEntryValue(ctx, line.idx, itemIndent, rest.slice(colonIdx + 1).trim());
-  obj[key] = firstVal.value;
-  let nextIdx = firstVal.nextIdx;
-  const next = nextStructuralLine(ctx, nextIdx);
-  if (next && next.indent > seqIndent) {
-    if (next.indent !== itemIndent) throw new Error(`YAML 第 ${next.idx + 1} 行缩进异常`);
-    nextIdx = parseYamlMappingInto(ctx, next, itemIndent, obj);
+  if (colonIdx === -1) return { matched: false, nextIdx: i + 1 };
+  const itemIndent = indent + 1 + (afterDash.length - afterDash.trimStart().length);
+  const val = rest.slice(colonIdx + 1).trim();
+  if (isDirectConflict) {
+    s.conflictItemIndent = itemIndent;
+    if (stripSimpleQuotes(rest.slice(0, colonIdx)) === "mode" && stripSimpleQuotes(val) === "override") {
+      return { matched: true, nextIdx: i + 1 };
+    }
   }
-  return { value: obj, nextIdx };
+  return { matched: false, nextIdx: advanceBlockOrFlowValue(s, rawLines, i, val, itemIndent) };
 }
 
-function parseYamlSequence(ctx: YamlCtx, startLine: YamlLine): ParseRes {
-  const items: unknown[] = [];
-  const seqIndent = startLine.indent;
-  let cursor: YamlLine | null = startLine;
-  while (cursor) {
-    if (cursor.indent < seqIndent || !isSequenceMarker(cursor.text)) return { value: items, nextIdx: cursor.idx };
-    if (cursor.indent > seqIndent) throw new Error(`YAML 第 ${cursor.idx + 1} 行列表缩进异常`);
-    const parsed = parseYamlSequenceItem(ctx, cursor, seqIndent);
-    items.push(parsed.value);
-    cursor = nextStructuralLine(ctx, parsed.nextIdx);
+function enterNestedSection(s: OverrideScanState, indent: number, key: string): FlowOverrideStage | null {
+  if (s.relationsIndent !== null && indent > s.relationsIndent && s.conflictsIndent === null) {
+    if (s.relationsChildIndent === null) s.relationsChildIndent = indent;
+    return indent === s.relationsChildIndent && key === "conflicts" ? "conflicts" : null;
   }
-  return { value: items, nextIdx: ctx.rawLines.length };
+  if (s.metaIndent !== null && indent > s.metaIndent && s.relationsIndent === null) {
+    if (s.metaChildIndent === null) s.metaChildIndent = indent;
+    return indent === s.metaChildIndent && key === "relations" ? "relations" : null;
+  }
+  return s.metaIndent === null && indent === s.docBaseIndent && key === "destined_meta" ? "destined_meta" : null;
 }
 
-function parseYamlBlock(ctx: YamlCtx, first: YamlLine): ParseRes {
-  if (isSequenceMarker(first.text)) return parseYamlSequence(ctx, first);
-  if (first.text[0] === "{" || first.text[0] === "[") return consumeFlowValue(ctx, first.idx, first.text);
-  if (findUnquotedMappingColon(first.text) !== -1) {
-    const obj: Record<string, unknown> = {};
-    return { value: obj, nextIdx: parseYamlMappingInto(ctx, first, first.indent, obj) };
+function handleOverrideMappingLine(
+  s: OverrideScanState,
+  rawLines: readonly string[],
+  i: number,
+  indent: number,
+  trimmed: string,
+): { matched: boolean; nextIdx: number } {
+  const colonIdx = findUnquotedMappingColon(trimmed);
+  if (colonIdx === -1) return { matched: false, nextIdx: i + 1 };
+  const key = stripSimpleQuotes(trimmed.slice(0, colonIdx));
+  const val = trimmed.slice(colonIdx + 1).trim();
+  if (s.conflictsSeqIndent !== null && indent > s.conflictsSeqIndent) {
+    if (s.conflictItemIndent === null) s.conflictItemIndent = indent;
+    if (indent === s.conflictItemIndent && key === "mode" && stripSimpleQuotes(val) === "override") {
+      return { matched: true, nextIdx: i + 1 };
+    }
+    return { matched: false, nextIdx: advanceBlockOrFlowValue(s, rawLines, i, val, indent) };
   }
-  return { value: parseInlineYamlValue(first.text), nextIdx: first.idx + 1 };
+  const section = enterNestedSection(s, indent, key);
+  if (section !== null && !val) {
+    if (section === "conflicts") s.conflictsIndent = indent;
+    else if (section === "relations") s.relationsIndent = indent;
+    else s.metaIndent = indent;
+    return { matched: false, nextIdx: i + 1 };
+  }
+  if (section !== null && val[0] === (section === "conflicts" ? "[" : "{")) {
+    const flow = collectFlowFromLines(rawLines, i, val, s.docBaseIndent);
+    return { matched: scanFlowForOverride(flow.text, 0, section).matched, nextIdx: flow.nextIdx };
+  }
+  return { matched: false, nextIdx: advanceBlockOrFlowValue(s, rawLines, i, val, indent) };
+}
+
+function yamlPartHasOverride(yamlPart: string): boolean {
+  const rawLines = yamlPart.replace(/\r\n?/g, "\n").split("\n");
+  const state: OverrideScanState = {
+    docBaseIndent: -1,
+    blockScalarParentIndent: null,
+    metaIndent: null,
+    metaChildIndent: null,
+    relationsIndent: null,
+    relationsChildIndent: null,
+    conflictsIndent: null,
+    conflictsSeqIndent: null,
+    conflictItemIndent: null,
+  };
+  let i = 0;
+  while (i < rawLines.length) {
+    const rawLine = rawLines[i]!;
+    if (
+      state.blockScalarParentIndent !== null &&
+      (!rawLine.trim() || countLeadingSpaces(rawLine) > state.blockScalarParentIndent)
+    ) {
+      i += 1;
+      continue;
+    }
+    state.blockScalarParentIndent = null;
+    const stripped = stripYamlInlineComment(rawLine);
+    const trimmed = stripped.trim();
+    if (!trimmed) {
+      i += 1;
+      continue;
+    }
+    const indent = countLeadingSpaces(stripped);
+    if (stripped[indent] === "\t") return false;
+    if (state.docBaseIndent === -1) {
+      if (indent === 0 && trimmed === "---") {
+        i += 1;
+        continue;
+      }
+      state.docBaseIndent = indent;
+      if (trimmed[0] === "{")
+        return scanFlowForOverride(collectFlowFromLines(rawLines, i, trimmed, indent).text, 0, "root").matched;
+      if (trimmed[0] === "[") return false;
+    } else if (trimmed === "..." && indent <= state.docBaseIndent) break;
+
+    syncOverrideScanScope(state, indent, trimmed);
+    const step =
+      trimmed[0] === "{" || trimmed[0] === "["
+        ? handleOverrideFlowLine(state, rawLines, i, indent, trimmed)
+        : isSequenceMarker(trimmed)
+          ? handleOverrideSequenceLine(state, rawLines, i, indent, trimmed)
+          : handleOverrideMappingLine(state, rawLines, i, indent, trimmed);
+    if (step.matched) return true;
+    i = step.nextIdx;
+  }
+  return false;
 }
 
 /**
- * Zero-dependency ES2020 lightweight YAML parser for `destined_meta` comment blocks.
- * Supports document markers (`---`/`...`), indented mappings/sequences, block scalars (`|`/`>`),
- * quoted & unquoted scalars, booleans/numbers/null, `#` comments, and single/multi-line flow collections.
+ * Lightweight production-safe check for whether an entry's `destined_meta`
+ * declares any `relations.conflicts` item with `mode: override`, without pulling
+ * the full YAML parser into client bundles.
  */
-export function parseSimpleDestinedMetaYaml(raw: string): unknown {
-  const ctx: YamlCtx = { rawLines: raw.replace(/\r\n?/g, "\n").split("\n"), docBaseIndent: Number.POSITIVE_INFINITY };
-  let first = nextStructuralLine(ctx, 0);
-  if (!first) return null;
-  if (first.indent === 0 && first.text === "---") {
-    first = nextStructuralLine(ctx, first.idx + 1);
-    if (!first) return null;
+export function hasDestinedMetaOverride(content: string): boolean {
+  if (!content || !content.includes("destined_meta") || !content.includes("override")) return false;
+  const blocks = findEjsCommentBlocks(content);
+  for (let i = 0; i < blocks.length; i += 1) {
+    const raw = blocks[i]!.raw;
+    if (!raw.includes("destined_meta") || !raw.includes("override")) continue;
+    const { yamlPart } = splitDestinedMetaFrontmatter(raw);
+    if (yamlPart.includes("override") && hasTopLevelDestinedMetaKey(yamlPart) && yamlPartHasOverride(yamlPart)) {
+      return true;
+    }
   }
-  ctx.docBaseIndent = first.indent;
-  const parsed = parseYamlBlock(ctx, first);
-  const trailing = nextStructuralLine(ctx, parsed.nextIdx);
-  if (trailing) throw new Error(`YAML 第 ${trailing.idx + 1} 行存在未解析的内容`);
-  return parsed.value;
+  return false;
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

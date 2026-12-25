@@ -1,10 +1,6 @@
 import type { InstallPreview } from "@workshop/contracts";
 import type { ConflictProjectRequirements } from "@workshop/domain/conflict-detection";
-import {
-  extractDestinedMeta,
-  extractLegacyTitleRelations,
-  parseSimpleDestinedMetaYaml,
-} from "@workshop/domain/destined-meta";
+import { extractLegacyTitleRelations, hasDestinedMetaOverride } from "@workshop/domain/destined-meta";
 import { stripWorkshopEntryWrapper } from "@workshop/domain/worldbook-format";
 
 function firstNonEmptyString(...values: unknown[]): string {
@@ -35,8 +31,7 @@ export function hasOverrideRelationInPreview(
       const parsed = JSON.parse(trimmed) as Record<string, unknown>;
       const name = firstNonEmptyString(parsed.comment, parsed.name);
       const content = typeof parsed.content === "string" ? parsed.content : "";
-      const meta = extractDestinedMeta(content, parseSimpleDestinedMetaYaml).meta;
-      if (meta?.relations?.conflicts.some((item) => item.mode === "override")) {
+      if (hasDestinedMetaOverride(content)) {
         return true;
       }
       if (
