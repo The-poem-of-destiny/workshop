@@ -54,8 +54,22 @@ test("accepts historical stored JSON records while flagging structurally corrupt
         constant: { min: 1_500_000, max: 2_000_000 },
         legacyField: true,
       }),
-      JSON.stringify({ schemaVersion: 1, entries: [] }),
+      JSON.stringify({
+        schemaVersion: 1,
+        entries: [{ kind: "worldbook", entryKey: "uid:1", name: "Old", contentHash: "a".repeat(64), contentLength: 4 }],
+      }),
       JSON.stringify(["a".repeat(32)]),
+    );
+    db.prepare(`
+      INSERT INTO project_versions (
+        id, project_id, version_no, title, project_type, included_types, tags,
+        entry_index, created_by
+      ) VALUES ('v-current', 'p1', 2, 'Current', '角色', '[]', '[]', ?, 'u1')
+    `).run(
+      JSON.stringify({
+        schemaVersion: 1,
+        entries: [{ kind: "worldbook", entryKey: "uid:1", name: "New", contentLength: 4 }],
+      }),
     );
     db.prepare(`
       INSERT INTO user_notifications (id, user_id, kind, dedupe_key, project_id, payload, created_at)
@@ -100,6 +114,40 @@ test("accepts historical stored JSON records while flagging structurally corrupt
         ],
       }),
     );
+    db.prepare(`
+      INSERT INTO recommendation_batches (
+        id, kind, status, scheduled_at, display_start_at, display_end_at, source_start_at, source_end_at, result
+      ) VALUES (
+        'b-current', 'discovery', 'complete',
+        '2026-01-02T00:00:00.000Z', '2026-01-02T00:00:00.000Z', '2026-01-02T06:00:00.000Z',
+        '2025-12-26T00:00:00.000Z', '2026-01-02T00:00:00.000Z', ?
+      )
+    `).run(
+      JSON.stringify({
+        schemaVersion: 1,
+        scoringVersion: "five-pool-v2",
+        items: [
+          {
+            project_id: "p1",
+            project_version_id: "v-current",
+            rank: 1,
+            score: 1.5,
+            pool: "hot",
+            contributions: {
+              downloads: 1,
+              likes: 0.5,
+              trend: 0,
+              freshness: 0,
+              endorsements: 0,
+              exposurePressure: null,
+              categoryConfidence: 0,
+              categoryScarcity: 0,
+            },
+            recommendations: [],
+          },
+        ],
+      }),
+    );
   } finally {
     db.close();
   }
@@ -107,7 +155,7 @@ test("accepts historical stored JSON records while flagging structurally corrupt
   const clean = verifyStoredJsonDatabase(dbPath);
   assert.equal(clean.ok, true);
   assert.deepEqual(clean.failures, []);
-  assert.equal(clean.scanned.project_versions, 1);
+  assert.equal(clean.scanned.project_versions, 2);
 
   // Inject structurally corrupt rows (bypassing CHECK constraints on audit/notifications & bad variable_usage entry)
   const mutate = new DatabaseSync(dbPath);

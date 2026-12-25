@@ -1,4 +1,3 @@
-import { normalizeUploadedProjectContent } from "@workshop/domain";
 import { ApiError, type AuthorProject, api, getSessionGeneration } from "../../../api";
 import { type ProjectForm, projectForm } from "../projectMetadata";
 
@@ -103,7 +102,11 @@ export async function readBack(
   if (JSON.stringify(form) !== JSON.stringify(saved)) return "changed";
   // Compare the content the Worker actually stores (including name and start-pack
   // normalization), not file names, lengths, entry counts or the increment alone.
-  const [raw, stored] = await Promise.all([command.file.text(), api.authorAsset(id, versionId, command.kind)]);
+  const [raw, stored, { normalizeUploadedProjectContent }] = await Promise.all([
+    command.file.text(),
+    api.authorAsset(id, versionId, command.kind),
+    import("@workshop/domain/upload-normalize"),
+  ]);
   const expected = normalizeUploadedProjectContent(JSON.parse(raw), command.kind, {
     projectId: id,
     projectType: saved.projectType,

@@ -82,7 +82,6 @@ type IndexEntry = {
   kind: "worldbook" | "regex" | "start";
   entryKey: string;
   name: string;
-  contentHash: string;
   contentLength: number;
 };
 
@@ -112,7 +111,6 @@ function buildEntryIndex(projectId: string, kinds: readonly ("worldbook" | "rege
         kind,
         entryKey: ref.entryKey,
         name,
-        contentHash: sha256(content),
         contentLength: Array.from(content).length,
       });
     }

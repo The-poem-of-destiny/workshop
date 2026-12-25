@@ -106,8 +106,6 @@ Workers Cache 在所有环境停用；使用 Cache API 的缓存按 PoP 独立�
 | GET、PUT `/projects/:id/versions/:versionId/files/:kind` | 读取或上传修订文件 |
 | DELETE `/projects/:id/versions/:versionId/entries/:kind/:entryKey` | 删除修订条目 |
 | POST `/projects/:id/versions/:versionId/submit` | 提交修订审核 |
-| GET `/projects/:id/versions/:versionId/change-evidence` | 获取当前工作版与上一发布版的不可变条目目录证据（`no-store`） |
-| POST `/recommendations/changes` | 作者提交版本内容变化统计（`no-store`） |
 | POST `/projects/:id/submissions/:submissionId/withdraw` | 撤回投稿 |
 | PUT `/projects/:id/collections` | 更新项目所属合集 |
 | POST `/collections`、PATCH `/collections/:id`、DELETE `/collections/:id` | 创建、编辑或软删除作者合集 |

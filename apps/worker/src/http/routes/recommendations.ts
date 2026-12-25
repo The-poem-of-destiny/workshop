@@ -1,34 +1,10 @@
 import { adminRecommendationUpdateSchema } from "@workshop/contracts";
 import { Hono } from "hono";
-import { z } from "zod";
 import { dataClient } from "../../data-client.js";
 import type { Env } from "../../env";
 import { ACCOUNT_BANNED_MESSAGE, jsonError, sessionToken } from "../helpers.js";
 
 export const recommendationRoutes = new Hono<{ Bindings: Env }>();
-
-const changeSchema = z
-  .object({
-    projectId: z.string().min(1).max(200),
-    projectVersionId: z.string().min(1).max(200),
-    previousVersionId: z.string().min(1).max(200),
-    previousManifestHash: z.string().regex(/^[a-f0-9]{64}$/),
-    currentManifestHash: z.string().regex(/^[a-f0-9]{64}$/),
-    changedEntries: z.number().int().min(1).max(20000),
-    totalEntries: z.number().int().min(1).max(20000),
-  })
-  .strict()
-  .refine((v) => v.changedEntries <= v.totalEntries);
-recommendationRoutes.post("/changes", async (c) => {
-  const input = changeSchema.safeParse(await c.req.json().catch(() => null));
-  if (!input.success) return jsonError(c, "bad_request", "Invalid content change signal");
-  const result = await dataClient(c.executionCtx).projectChangeSignal(sessionToken(c), input.data);
-  if (result.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
-  if (result.kind === "banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
-  if (result.kind === "policy_required") return jsonError(c, "forbidden", "请先阅读并同意工坊使用政策并完成准入问答");
-  if (result.kind === "not_found") return jsonError(c, "not_found", "Content change evidence unavailable");
-  return c.json(result);
-});
 
 for (const method of ["put", "delete"] as const) {
   recommendationRoutes[method]("/:projectId", async (c) => {

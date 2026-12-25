@@ -441,7 +441,7 @@ const contributionSchema = z
     trend: z.number().finite(),
     freshness: z.number().finite(),
     endorsements: z.number().finite(),
-    contentChange: z.number().finite(),
+    contentChange: z.number().finite().optional(),
     exposurePressure: z.number().finite().nullable(),
     categoryConfidence: z.number().finite(),
     categoryScarcity: z.number().finite(),

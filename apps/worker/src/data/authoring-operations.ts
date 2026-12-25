@@ -2,7 +2,6 @@ import {
   type AuthorTokenEstimateContract,
   type CreateCollection,
   type PatchCollection,
-  projectEntryIndexDocumentSchema,
   projectTaxonomySchema,
 } from "@workshop/contracts";
 import { inspectProjectMetadata, invalidTokenPeakField, TOKEN_PEAK_BOUND_ERROR } from "@workshop/domain";
@@ -28,8 +27,6 @@ import { submitVersion, withdrawSubmission } from "../storage/authoring-submissi
 import {
   countRecentMetadataMutations,
   createVersion,
-  getSubmissionBaselineForVersion,
-  listVersionsChangeEvidenceRows,
   patchProject,
   WorldbookMetadataSyncError,
 } from "../storage/authoring-versions.js";
@@ -43,7 +40,7 @@ import {
 } from "../storage/collections.js";
 import { loadBaselineReviewMeta } from "../storage/content-reviews.js";
 import { deleteGalleryImage, getAuthorGallery } from "../storage/project-gallery.js";
-import { parseStoredJson, type StoredJsonContext } from "../storage/stored-json.js";
+import type { StoredJsonContext } from "../storage/stored-json.js";
 import { requireAuthorWriteSession, requirePolicySession } from "./auth-guard.js";
 import {
   replicatePublicCover,
@@ -554,44 +551,6 @@ export async function authorPrepareSubmission(
   if (project.working_version_frozen)
     return { kind: "conflict" as const, message: "Revision is already submitted; create a new revision" };
   return { kind: "ok" as const };
-}
-
-export async function authorChangeEvidence(
-  env: DataEnv,
-  authorization: string | undefined,
-  projectId: string,
-  versionId: string,
-) {
-  const auth = await requirePolicySession(env, authorization, { allowSubmissionToken: true });
-  if (auth.kind !== "ok") return auth;
-  const { session } = auth;
-  const project = await getAuthoringProject(env.DB, projectId, session);
-  if (
-    !project ||
-    project.author_id !== session.userId ||
-    (project.working_version_id !== versionId && project.published_version_id !== versionId)
-  )
-    return { kind: "not_found" as const };
-  const baselineVersionId = await getSubmissionBaselineForVersion(env.DB, projectId, versionId);
-  if (!baselineVersionId || baselineVersionId === versionId) return { kind: "not_found" as const };
-  const rows = await listVersionsChangeEvidenceRows(env.DB, projectId, [versionId, baselineVersionId]);
-  const evidence = rows.map((row) => ({
-    versionId: row.id,
-    manifestHash: row.manifest_hash,
-    index: row.entry_index
-      ? parseStoredJson(row.entry_index, projectEntryIndexDocumentSchema, {
-          table: "project_versions",
-          column: "entry_index",
-          rowId: row.id,
-          versionId: row.id,
-        })
-      : null,
-  }));
-  const current = evidence.find((row) => row.versionId === versionId);
-  const previous = evidence.find((row) => row.versionId === baselineVersionId);
-  if (!current?.manifestHash || !previous?.manifestHash || !current.index || !previous.index)
-    return { kind: "not_found" as const };
-  return { kind: "ok" as const, data: { current, previous } };
 }
 
 export async function authorListCollections(env: DataEnv, authorization: string | undefined) {

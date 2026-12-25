@@ -1,12 +1,11 @@
 import { JSONParser } from "@streamparser/json";
 import {
-  normalizeUploadedProjectContent,
   type ProjectContentValidation,
   type ProjectEntryKind,
-  type ProjectUploadContext,
   validateProjectContent,
   WORKSHOP_LIMITS,
 } from "@workshop/domain";
+import { normalizeUploadedProjectContent, type ProjectUploadContext } from "@workshop/domain/upload-normalize";
 
 const MAX_NESTING_DEPTH = 64;
 const MAX_CONTAINER_ITEMS = 2_500;

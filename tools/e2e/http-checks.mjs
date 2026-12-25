@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { acquisitionHeaders, assert, hash, sleep, taxonomyTags, tokens } from "./harness.mjs";
+import { acquisitionHeaders, assert, sleep, taxonomyTags, tokens } from "./harness.mjs";
 
 async function createPendingProject(api, title, key) {
   const created = await api(
@@ -224,7 +224,7 @@ async function checkPrimaryProjectLifecycle(ctx, state) {
       index.versionId === project.workingVersionId &&
         index.entries.length === 1 &&
         index.entries[0].entryKey === "uid:1" &&
-        index.entries[0].contentHash === hash("hello") &&
+        !("contentHash" in index.entries[0]) &&
         index.entries[0].contentLength === 5 &&
         !("content" in index.entries[0]),
       "published index must match frozen content without returning bytes",

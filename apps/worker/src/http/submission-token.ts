@@ -28,7 +28,6 @@ export function isSubmissionTokenRouteAllowed(method: string, pathname: string):
     if (/^\/api\/v1\/projects\/[^/]+\/versions\/[^/]+\/files\/(worldbook|regex|start|cover)$/.test(normalized)) {
       return true;
     }
-    if (/^\/api\/v1\/projects\/[^/]+\/versions\/[^/]+\/change-evidence$/.test(normalized)) return true;
     return false;
   }
 

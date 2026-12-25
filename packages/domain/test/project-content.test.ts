@@ -4,7 +4,6 @@ import {
   formatWorldbookEntryName,
   markWorldbookNames,
   normalizeStartContentPack,
-  normalizeUploadedProjectContent,
   orderedPresetTagGroups,
   PRESET_TAG_GROUPS,
   PROJECT_TYPES,
@@ -16,6 +15,8 @@ import {
   validateProjectContentPresence,
   WORLDBOOK_DLC_CATEGORIES,
 } from "../src/index.js";
+import { normalizeUploadedProjectContent } from "../src/upload-normalize.js";
+import { stripWorkshopEntryMetadata } from "../src/workshop-entry-metadata.js";
 
 describe("project content presence", () => {
   it.each([
@@ -424,5 +425,105 @@ describe("project entry identity and validation", () => {
         "start",
       ).valid,
     ).toBe(false);
+  });
+});
+
+describe("stripWorkshopEntryMetadata and worldbook upload normalization", () => {
+  it("strips block and flow workshop_entry YAML with clean newline collapsing and preserves idempotency", () => {
+    const blockOnly = "workshop_entry:\n  version: 1\n  project_id: p\n  entry_key: k\n  version_id: v";
+    const cases: Array<[string, string]> = [
+      [`hello\n<%#\n${blockOnly}\n%>`, "hello"],
+      [`<%#\n${blockOnly}\n%>\nhello`, "hello"],
+      [`<%#\n${blockOnly}\n%>`, ""],
+      [`line1\n<%#\n${blockOnly}\n%>\nline2`, "line1\nline2"],
+      [`foo<%#\n${blockOnly}\n%>bar`, "foobar"],
+      ['hello\n<%# { workshop_entry: { version: 1, project_id: "p", entry_key: "k", version_id: "v" } } %>', "hello"],
+      [
+        `<%#\n${blockOnly}\n%>\nmid\n<%# { workshop_entry: { version: 1, project_id: "p2", entry_key: "k2", version_id: "v2" } } %>`,
+        "mid",
+      ],
+    ];
+    for (const [input, expected] of cases) {
+      const stripped = stripWorkshopEntryMetadata(input);
+      expect(stripped).toBe(expected);
+      expect(stripWorkshopEntryMetadata(stripped)).toBe(expected);
+    }
+  });
+
+  it("preserves co-located keys, YAML comments, and safe %> escaping while leaving broken/non-root/prose untouched", () => {
+    const colocated =
+      '正文\n<%#\n# 作者注释\ndestined_meta:\n  tag: keep\n  code: "a%\\u003eb"\nworkshop_entry:\n  version: 1\n  project_id: p\n  entry_key: k\n  version_id: v\n%>';
+    const cleanedColocated = stripWorkshopEntryMetadata(colocated);
+    expect(cleanedColocated).not.toContain("workshop_entry");
+    expect(cleanedColocated).toContain("# 作者注释");
+    expect(cleanedColocated).toContain("destined_meta:");
+    expect(cleanedColocated).toContain("tag: keep");
+    expect(cleanedColocated).toContain('code: "a%\\u003eb"');
+    expect(cleanedColocated.indexOf("%>")).toBe(cleanedColocated.length - 2);
+    expect(stripWorkshopEntryMetadata(cleanedColocated)).toBe(cleanedColocated);
+
+    // Raw unescaped %> inside a string prematurely closes <%# ... %> and leaves broken YAML untouched
+    const rawClosingInEjs =
+      '正文\n<%#\ndestined_meta:\n  code: "a%>b"\nworkshop_entry:\n  version: 1\n  project_id: p\n%>';
+    expect(stripWorkshopEntryMetadata(rawClosingInEjs)).toBe(rawClosingInEjs);
+
+    // Preserves YAML comment even when workshop_entry was the only key
+    const commentWithEntry = "<%#\n# keep note\nworkshop_entry:\n  version: 1\n  project_id: p\n%>";
+    const cleanedCommentOnly = stripWorkshopEntryMetadata(commentWithEntry);
+    expect(cleanedCommentOnly).not.toContain("workshop_entry");
+    expect(cleanedCommentOnly).toContain("# keep note");
+
+    // Leaves literal prose, non-root keys, broken EJS/YAML, dangling aliases, and comment containing %> untouched
+    const untouchedCases = [
+      "普通正文提及 workshop_entry: 和 poem-workshop-meta: 不应被删改",
+      "<%# 普通注释 mentioning workshop_entry: version 1 %>",
+      "<%#\nother:\n  workshop_entry:\n    version: 1\n%>",
+      "<%#\nworkshop_entry: [broken\n%>",
+      "<%#\nworkshop_entry:\n  a: &ref 1\ndestined_meta:\n  b: *ref\n%>",
+      "<%#\n# unsafe %> comment\ndestined_meta:\n  a: 1\nworkshop_entry:\n  version: 1\n%>",
+      "<%# poem-workshop-meta: 这里只是示例说明 %>",
+    ];
+    for (const sample of untouchedCases) {
+      expect(stripWorkshopEntryMetadata(sample)).toBe(sample);
+    }
+  });
+
+  it("handles legacy v1 markers inside single closed comments without spanning body text", () => {
+    const pureLegacy =
+      '正文\n<%# poem-workshop-meta:v1-start\n{"cw_project_id":"p1","cw_entry_key":"k1","cw_name_format_version":4}\npoem-workshop-meta:v1-end %>';
+    expect(stripWorkshopEntryMetadata(pureLegacy)).toBe("正文");
+
+    const legacyWithExtraKey =
+      '<%# poem-workshop-meta:v1-start\n{"cw_project_id":"p1","custom_note":"keep"}\npoem-workshop-meta:v1-end %>\n正文';
+    const cleaned = stripWorkshopEntryMetadata(legacyWithExtraKey);
+    expect(cleaned).not.toContain("poem-workshop-meta:v1-start");
+    expect(cleaned).not.toContain("poem-workshop-meta:v1-end");
+    expect(cleaned).toContain("custom_note");
+    expect(cleaned).toContain("正文");
+
+    const splitAcrossBody = "<%# poem-workshop-meta:v1-start\n{} %>KEEP\n<%# note\npoem-workshop-meta:v1-end %>";
+    const cleanedSplit = stripWorkshopEntryMetadata(splitAcrossBody);
+    expect(cleanedSplit).toContain("KEEP");
+    expect(cleanedSplit).toContain("note");
+    expect(cleanedSplit).not.toContain("poem-workshop-meta:v1-start");
+    expect(cleanedSplit).not.toContain("poem-workshop-meta:v1-end");
+  });
+
+  it("strips workshop_entry from worldbook entries during normalizeUploadedProjectContent", () => {
+    const raw = {
+      entries: {
+        "0": {
+          uid: 0,
+          comment: "核心设定",
+          content: "规则正文\n<%#\nworkshop_entry:\n  version: 1\n  project_id: p\n  entry_key: k\n  version_id: v\n%>",
+        },
+      },
+    };
+    const normalized = normalizeUploadedProjectContent(raw, "worldbook", {
+      projectType: "角色",
+      projectTitle: "测试卡",
+    }) as typeof raw;
+    expect(normalized.entries["0"].comment).toBe("[工坊][DLC][角色][测试卡]核心设定");
+    expect(normalized.entries["0"].content).toBe("规则正文");
   });
 });

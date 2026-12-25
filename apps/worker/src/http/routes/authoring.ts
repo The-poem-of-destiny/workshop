@@ -46,19 +46,6 @@ export async function sessionOrError(
 
 export const authoringRoutes = new Hono<{ Bindings: Env }>();
 
-authoringRoutes.get("/:id/versions/:versionId/change-evidence", async (c) => {
-  const result = await dataClient(c.executionCtx).authorAdminChangeEvidence(
-    c.req.header("authorization"),
-    c.req.param("id"),
-    c.req.param("versionId"),
-  );
-  if (result.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
-  if (result.kind === "banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
-  if (result.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
-  if (result.kind === "not_found") return jsonError(c, "not_found", "Change evidence unavailable");
-  return c.json(result.data);
-});
-
 async function bodyJson(c: Context<{ Bindings: Env }>): Promise<unknown> {
   try {
     return await c.req.json();

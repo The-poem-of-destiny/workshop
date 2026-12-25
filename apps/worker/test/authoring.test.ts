@@ -107,7 +107,6 @@ beforeEach(async () => {
     DELETE FROM automated_reviews;
     DELETE FROM download_daily_stats;
     DELETE FROM site_settings WHERE key = 'client_channels';
-    DELETE FROM project_change_signals;
     DELETE FROM project_likes;
     DELETE FROM project_subscriptions;
     DELETE FROM project_experience_notes;
@@ -1093,145 +1092,46 @@ describe("authoring write paths", () => {
     ).toEqual({ worldbook_count: 0, regex_count: 1 });
   });
 
-  it("records content change signals against submission baseline even after auto-publish and rejects throwaway baselines", async () => {
+  it("strips workshop_entry metadata on worldbook upload while preserving destined_meta and entry text", async () => {
     const created = await request("/", {
       method: "POST",
-      body: JSON.stringify({ title: "Change signal", projectType: "角色" }),
+      body: JSON.stringify({ title: "CleanMeta", projectType: "角色" }),
     });
-    const first = (await created.json()) as { project: { id: string }; workingVersionId: string };
-    const v1Wb = JSON.stringify({ entries: [{ uid: 1, name: "Entry", content: "v1" }] });
-    const up1 = await request(`/${first.project.id}/versions/${first.workingVersionId}/files/worldbook`, {
+    const draft = (await created.json()) as { project: { id: string }; workingVersionId: string };
+    const source = JSON.stringify({
+      entries: {
+        pure: {
+          comment: "纯条目",
+          content:
+            "正文内容\n<%#\nworkshop_entry:\n  version: 1\n  project_id: old\n  entry_key: k1\n  version_id: v1\n%>",
+        },
+        shared: {
+          comment: "共享块",
+          content:
+            "共享正文\n<%#\n# keep comment\ndestined_meta:\n  tag: keep\nworkshop_entry:\n  version: 1\n  project_id: old\n  entry_key: k2\n  version_id: v1\n%>",
+        },
+      },
+    });
+    const path = `/${draft.project.id}/versions/${draft.workingVersionId}/files/worldbook`;
+    const uploaded = await request(path, {
       method: "PUT",
-      body: v1Wb,
+      body: source,
       headers: {
         "content-type": "application/json",
-        "content-length": String(new TextEncoder().encode(v1Wb).byteLength),
+        "content-length": String(new TextEncoder().encode(source).byteLength),
         "if-match": "1",
       },
     });
-    const up1Body = (await up1.json()) as { rowVersion: number };
-    const sub1 = await request(`/${first.project.id}/versions/${first.workingVersionId}/submit`, {
-      method: "POST",
-      headers: { "if-match": String(up1Body.rowVersion) },
-      body: JSON.stringify({ gate: "block" }),
-    });
-    expect(sub1.status).toBe(201);
-    const sub1Body = (await sub1.json()) as { submissionId: string; rowVersion: number };
-    await bindings.DB.prepare(
-      "UPDATE projects SET published_version_id = ?, visibility = 'public', published_at = ? WHERE id = ?",
-    )
-      .bind(first.workingVersionId, now, first.project.id)
-      .run();
-    await bindings.DB.prepare("UPDATE submissions SET status = 'approved', resolved_at = ? WHERE id = ?")
-      .bind(now, sub1Body.submissionId)
-      .run();
-
-    // Create throwaway unapproved revision v2, then supersede it with v3
-    const rev2 = await request(`/${first.project.id}/versions`, {
-      method: "POST",
-      headers: { "if-match": String(sub1Body.rowVersion) },
-      body: JSON.stringify({ title: "Throwaway v2" }),
-    });
-    const v2 = (await rev2.json()) as { versionId: string; rowVersion: number };
-    const v2Wb = JSON.stringify({
-      entries: [
-        { uid: 1, name: "Entry", content: "throwaway" },
-        { uid: 2, name: "Extra", content: "throwaway2" },
-      ],
-    });
-    const up2 = await request(`/${first.project.id}/versions/${v2.versionId}/files/worldbook`, {
-      method: "PUT",
-      body: v2Wb,
-      headers: {
-        "content-type": "application/json",
-        "content-length": String(new TextEncoder().encode(v2Wb).byteLength),
-        "if-match": String(v2.rowVersion),
-      },
-    });
-    const up2Body = (await up2.json()) as { rowVersion: number };
-    const sub2 = await request(`/${first.project.id}/versions/${v2.versionId}/submit`, {
-      method: "POST",
-      headers: { "if-match": String(up2Body.rowVersion) },
-      body: JSON.stringify({ gate: "block" }),
-    });
-    const sub2Body = (await sub2.json()) as { rowVersion: number };
-
-    const rev3 = await request(`/${first.project.id}/versions`, {
-      method: "POST",
-      headers: { "if-match": String(sub2Body.rowVersion) },
-      body: JSON.stringify({ title: "Published v3" }),
-    });
-    const v3 = (await rev3.json()) as { versionId: string; rowVersion: number };
-    const v3Wb = JSON.stringify({ entries: [{ uid: 1, name: "Entry", content: "v3 updated" }] });
-    const up3 = await request(`/${first.project.id}/versions/${v3.versionId}/files/worldbook`, {
-      method: "PUT",
-      body: v3Wb,
-      headers: {
-        "content-type": "application/json",
-        "content-length": String(new TextEncoder().encode(v3Wb).byteLength),
-        "if-match": String(v3.rowVersion),
-      },
-    });
-    const up3Body = (await up3.json()) as { rowVersion: number };
-    const sub3 = await request(`/${first.project.id}/versions/${v3.versionId}/submit`, {
-      method: "POST",
-      headers: { "if-match": String(up3Body.rowVersion) },
-      body: JSON.stringify({ gate: "block" }),
-    });
-    expect(sub3.status).toBe(201);
-    const sub3Body = (await sub3.json()) as { submissionId: string };
-
-    // Simulate auto-publish completing BEFORE client fetches change-evidence!
-    await bindings.DB.prepare("UPDATE projects SET published_version_id = ?, published_updated_at = ? WHERE id = ?")
-      .bind(v3.versionId, now, first.project.id)
-      .run();
-    await bindings.DB.prepare("UPDATE submissions SET status = 'approved', resolved_at = ? WHERE id = ?")
-      .bind(now, sub3Body.submissionId)
-      .run();
-
-    const evidenceRes = await request(`/${first.project.id}/versions/${v3.versionId}/change-evidence`);
-    expect(evidenceRes.status).toBe(200);
-    const evidence = (await evidenceRes.json()) as {
-      current: { versionId: string; manifestHash: string };
-      previous: { versionId: string; manifestHash: string };
+    expect(uploaded.status).toBe(200);
+    const saved = (await (await request(path)).json()) as {
+      entries: Record<string, { content: string }>;
     };
-    expect(evidence.current.versionId).toBe(v3.versionId);
-    expect(evidence.previous.versionId).toBe(first.workingVersionId);
-
-    // Forged comparison against unapproved throwaway v2 must be rejected
-    const v2Meta = await bindings.DB.prepare("SELECT manifest_hash FROM project_versions WHERE id = ?")
-      .bind(v2.versionId)
-      .first<{ manifest_hash: string }>();
-    const forgedChange = await SELF.fetch("https://workshop.test/api/v1/recommendations/changes", {
-      method: "POST",
-      headers: { authorization: "Bearer author-token", "content-type": "application/json" },
-      body: JSON.stringify({
-        projectId: first.project.id,
-        projectVersionId: v3.versionId,
-        previousVersionId: v2.versionId,
-        previousManifestHash: v2Meta!.manifest_hash,
-        currentManifestHash: evidence.current.manifestHash,
-        changedEntries: 2,
-        totalEntries: 2,
-      }),
-    });
-    expect(forgedChange.status).toBe(404);
-
-    // Authoritative baseline (v1 -> v3) succeeds even after auto-publish
-    const validChange = await SELF.fetch("https://workshop.test/api/v1/recommendations/changes", {
-      method: "POST",
-      headers: { authorization: "Bearer author-token", "content-type": "application/json" },
-      body: JSON.stringify({
-        projectId: first.project.id,
-        projectVersionId: v3.versionId,
-        previousVersionId: evidence.previous.versionId,
-        previousManifestHash: evidence.previous.manifestHash,
-        currentManifestHash: evidence.current.manifestHash,
-        changedEntries: 1,
-        totalEntries: 1,
-      }),
-    });
-    expect(validChange.status).toBe(200);
+    expect(saved.entries.pure?.content).toBe("正文内容");
+    expect(saved.entries.shared?.content).toContain("共享正文");
+    expect(saved.entries.shared?.content).toContain("# keep comment");
+    expect(saved.entries.shared?.content).toContain("destined_meta:");
+    expect(saved.entries.shared?.content).toContain("tag: keep");
+    expect(saved.entries.shared?.content).not.toContain("workshop_entry");
   });
   it("keeps published bytes unchanged and blocks deletion from archived or single-entry drafts", async () => {
     const created = await request("/", {

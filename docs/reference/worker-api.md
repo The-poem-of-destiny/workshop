@@ -109,8 +109,6 @@
 
 离线工具保留源中的当前订阅行、计数及非目标字段，拒绝无法解释的源字段；不以下载、安装、评分或过去订阅的猜测补造关系。
 
-`POST /api/v1/recommendations/changes` 接受作者客户端计算的版本／清单哈希及 changedEntries、totalEntries；服务端对照两份不可变条目目录验证，元数据修改不贡献内容变化。此提示不是通用 diff 服务。
-
 可执行示例（设置 `BASE`，需 `curl` 和 `jq`）：
 
 ```sh
@@ -180,7 +178,6 @@ CURSOR=$(jq -r '.nextCursor // empty' /tmp/workshop-page.json)
 | PUT `/:id/versions/:versionId/files/:kind` | If-Match、原始文件字节；返回 `uploadResponseSchema`；无效内容 400，非工作版本或已冻结版本 404，前置查询后发生编辑状态竞态可返回 409。 |
 | DELETE `/:id/versions/:versionId/entries/:kind/:entryKey` | If-Match，kind 为 `worldbook`、`regex` 或 `start`，entryKey URL 编码；成功返回 `versionId`、`rowVersion` 和 `entryCount`，删除世界书条目时另返更新后 `authorTokenEstimate`（为 `null` 则该版本没有手填估算）。缺少字段代表旧响应，不能据此清空或重写估算。不能从该版本删除时 409。 |
 | POST `/:id/versions/:versionId/submit` | If-Match、`submitProjectSchema` JSON；201 返回 submissionId、status、checkStatus、rowVersion。仅工作版本可提交，冻结或状态冲突 409；验证服务不可用 500。 |
-| GET `/:id/versions/:versionId/change-evidence` | 作者会话、当前工作版本；返回当前／上一发布版不可变条目目录与 manifestHash，任一目录缺失或无上一版 404，不回退读取完整内容。 |
 | POST `/:id/submissions/:submissionId/withdraw` | If-Match；返回结果，已处理或状态变化 409。 |
 | PUT `/:id/collections` | JSON `projectCollectionsUpdateSchema`（`collectionIds`，可选 `expectedCollectionIds`）；项目作者或 owner 可整单替换项目所属合集，不消耗或递增项目 `rowVersion`。当前编辑器随保存提交原始归属集合 `expectedCollectionIds`（不比较顺序），提交时若不匹配则返回 412，不改变关系、合集更新时间或审计；先重新读取并人工核对再保存。旧客户端可省略，省略时无法识别发请求前已过期的编辑。项目不可操作返回 404，合集无效或不属于项目作者返回 403，容量不足返回 400；所有拒绝均不改变已有关系。 |
 
@@ -215,7 +212,7 @@ curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "If-Match: $VERSION" -H '
 
 ### 作者投稿专用令牌与 AI Agent 自更新清单
 
-- **投稿专用令牌（`cw_sub_*`）**：每账号同时最多保留 1 个有效令牌（默认 30 天、最长 90 天，仅存 HMAC-SHA256 哈希；不自动续期）。通过 `Authorization: Bearer cw_sub_...` 调用时，网关 `/api/*` 中间件与底层会话查询双重执行严格白名单：仅放行 `GET /api/v1/me`、`GET /api/v1/me/projects`、`GET /api/v1/me/projects/:id/submissions`、`POST /api/v1/projects`、`GET /api/v1/projects/:id/draft`、`PATCH /api/v1/projects/:id`、`POST /api/v1/projects/:id/versions`、版本文件与画廊读写删、草稿条目删除、`POST /api/v1/projects/:id/versions/:versionId/submit`、`GET /api/v1/projects/:id/versions/:versionId/change-evidence` 及 `POST /api/v1/projects/:id/submissions/:submissionId/withdraw`；其余所有接口（含删除项目/草稿、改可见性/归档、合集、互动、下载、审核与管理、管理令牌自身）一律返回 403 `forbidden`（`details.reason="submission_token_scope"`）。
+- **投稿专用令牌（`cw_sub_*`）**：每账号同时最多保留 1 个有效令牌（默认 30 天、最长 90 天，仅存 HMAC-SHA256 哈希；不自动续期）。通过 `Authorization: Bearer cw_sub_...` 调用时，网关 `/api/*` 中间件与底层会话查询双重执行严格白名单：仅放行 `GET /api/v1/me`、`GET /api/v1/me/projects`、`GET /api/v1/me/projects/:id/submissions`、`POST /api/v1/projects`、`GET /api/v1/projects/:id/draft`、`PATCH /api/v1/projects/:id`、`POST /api/v1/projects/:id/versions`、版本文件与画廊读写删、草稿条目删除、`POST /api/v1/projects/:id/versions/:versionId/submit` 及 `POST /api/v1/projects/:id/submissions/:submissionId/withdraw`；其余所有接口（含删除项目/草稿、改可见性/归档、合集、互动、下载、审核与管理、管理令牌自身）一律返回 403 `forbidden`（`details.reason="submission_token_scope"`）。
 - 投稿令牌鉴权始终将有效角色降级为普通 `member`（即使由 `reviewer`/`owner` 签发，也不能访问或修改他人作品；同时保留管理员投稿本人作品的社区资格），且实时校验封禁状态、最新政策同意与自有社区成员资格。
 - **AI Agent 公开只读自更新入口**（均绕过 `WriteBarrier`、`Cache-Control: no-store`、CORS `*`，严禁携带令牌访问）：
 
@@ -274,7 +271,7 @@ staging 可单独获准重建不授权清理 legacy、production、备份或用�
 | 投稿 | automated_reviews、manual_reviews 是审核证据，RESTRICT | 不能靠父项目删除级联抹除审核结论和人工决定；先完成独立证据政策 |
 | 资产与 R2 key | assets 是关联权威，版本可共享同一对象；报告及客户端分发等各自 key 也须纳入完整引用清单 | 不以某版本或前缀无引用断言对象孤儿；失败上传和替换旧图先只读列候选 |
 | 自动报告 | checked_at、report_r2_key、report_hash、report_cleaned_at；共享 key 的所有引用均须检查 | 期限及仍待人工审核是否豁免待定；结构化结论和 hash 保留，禁止先删仍依赖原文的报告 |
-| recommendation_batches、project_change_signals | 批次可能正在展示或用于机会衰减，change signals 参与内容变化评分 | 先确定算法完整历史窗口及审计要求后定期限；已移除的曝光／点击 signals 不恢复 |
+| recommendation_batches、project_change_signals（历史表） | `recommendation_batches` 可能正在展示或用于机会衰减；`project_change_signals` 已停写停读（保留历史表，不做破坏性删表） | 先确定算法完整历史窗口及审计要求后定期限；已移除的曝光／点击 signals 不恢复 |
 | sessions、OAuth flows、author_submission_tokens | session 与 `author_submission_tokens` 均按 `user_id` 关联用户（用户删除时 `ON DELETE CASCADE`）；flow 的状态、有效期和兑换是安全边界 | 过期／撤销后仍须确定安全追溯与秘密最小化期限，分别审批，不记录 secret、授权码或令牌 |
 | 下载日记录、互动日汇总、审计 | 日记录可能承担幂等、限额、周期排序及累计统计；audit actor 和 manual review 是证据 | 先证明聚合／归档后的计数、窗口、幂等与追责不变；默认保留审计，不因软删除抹除 |
 | 本地备份、冻结计划、临时文件、工作树 | 独立于线上资源；核验唯一恢复副本、输入指纹和未合并工作 | 保留根工作区归档和 legacy 原始备份；单独盘点审批，禁止将 staging 重建许可当成本地删除许可 |

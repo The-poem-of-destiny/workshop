@@ -604,7 +604,10 @@ export const projectEntryIndexDocumentSchema = z
             kind: z.enum(["worldbook", "regex", "start"]),
             entryKey: z.string().min(1).max(2000),
             name: z.string().max(2000),
-            contentHash: z.string().regex(/^[a-f0-9]{64}$/),
+            contentHash: z
+              .string()
+              .regex(/^[a-f0-9]{64}$/)
+              .optional(),
             contentLength: z.number().int().nonnegative(),
           })
           .strict(),
@@ -626,7 +629,16 @@ export const projectEntryIndexDocumentSchema = z
 
 export const projectEntryIndexSchema = z.object({
   versionId: z.string(),
-  entries: projectEntryIndexDocumentSchema.shape.entries,
+  entries: z.array(
+    z
+      .object({
+        kind: z.enum(["worldbook", "regex", "start"]),
+        entryKey: z.string().min(1).max(2000),
+        name: z.string().max(2000),
+        contentLength: z.number().int().nonnegative(),
+      })
+      .strict(),
+  ),
 });
 
 export type ProjectEntryIndex = z.infer<typeof projectEntryIndexSchema>;

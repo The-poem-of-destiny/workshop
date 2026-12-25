@@ -167,7 +167,6 @@ async function buildEntryIndex(files: ReadonlyArray<{ kind: ProjectEntryKind; te
         kind: file.kind,
         entryKey: ref.entryKey,
         name: name ?? ref.entryKey,
-        contentHash: await sha256(content),
         contentLength: Array.from(content).length,
       });
     }

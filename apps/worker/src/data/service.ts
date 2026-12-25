@@ -56,10 +56,6 @@ export class DataService extends WorkerEntrypoint<DataEnv> {
     return projects.projectRecommendation(this.guardedEnv, ...args);
   }
 
-  projectChangeSignal(...args: OperationArgs<Parameters<typeof projects.projectChangeSignal>>) {
-    return projects.projectChangeSignal(this.guardedEnv, ...args);
-  }
-
   override async fetch(request: Request): Promise<Response> {
     const { pathname } = new URL(request.url);
     if (pathname.startsWith("/client/")) return distributionClientAsset(request, this.guardedEnv);
@@ -308,10 +304,6 @@ export class DataService extends WorkerEntrypoint<DataEnv> {
 
   authorAdminCreateVersion(...args: OperationArgs<Parameters<typeof authoring.authorCreateVersion>>) {
     return authoring.authorCreateVersion(this.guardedEnv, ...args);
-  }
-
-  authorAdminChangeEvidence(...args: OperationArgs<Parameters<typeof authoring.authorChangeEvidence>>) {
-    return authoring.authorChangeEvidence(this.guardedEnv, ...args);
   }
 
   authorAdminPrepareSubmission(...args: OperationArgs<Parameters<typeof authoring.authorPrepareSubmission>>) {

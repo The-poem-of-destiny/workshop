@@ -155,6 +155,10 @@ importers:
         version: 7.0.2
 
   packages/domain:
+    dependencies:
+      yaml:
+        specifier: 2.9.1
+        version: 2.9.1
     devDependencies:
       typescript:
         specifier: ^7.0.2

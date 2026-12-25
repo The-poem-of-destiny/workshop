@@ -261,8 +261,8 @@ describe("project token estimates", () => {
         hashes: { worldbook: sha256 },
         error: null,
         entries: [
-          { kind: "worldbook", entryKey: "object:0", name: "蓝灯常驻", contentHash: "a".repeat(64), contentLength: 10 },
-          { kind: "worldbook", entryKey: "object:1", name: "绿灯动态", contentHash: "b".repeat(64), contentLength: 23 },
+          { kind: "worldbook", entryKey: "object:0", name: "蓝灯常驻", contentLength: 10 },
+          { kind: "worldbook", entryKey: "object:1", name: "绿灯动态", contentLength: 23 },
         ],
         tokenEstimate: computedEstimate,
       },

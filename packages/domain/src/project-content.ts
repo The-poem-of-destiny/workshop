@@ -1,9 +1,4 @@
-import {
-  extractStartPackEntries,
-  isStartContentPackCandidate,
-  normalizeStartContentPack,
-  parseStartContentPack,
-} from "./start-pack-entries.ts";
+import { extractStartPackEntries, isStartContentPackCandidate, parseStartContentPack } from "./start-pack-entries.ts";
 import {
   formatWorldbookEntryName,
   isInternalWorldbookEntry,
@@ -410,25 +405,4 @@ export function validateProjectContent(
   const entryError = validateExtractedEntries(extractProjectEntries(raw, "regex"), "regex");
   if (entryError) return entryError;
   return { valid: true, entryCount: values.length };
-}
-
-export type ProjectUploadContext = { projectId?: string | null } & WorldbookFormatContext;
-
-export function normalizeUploadedProjectContent(
-  raw: unknown,
-  kind: ProjectEntryKind,
-  contextOrProjectId?: string | null | ProjectUploadContext,
-): unknown {
-  const context: ProjectUploadContext =
-    typeof contextOrProjectId === "string" || contextOrProjectId === null || contextOrProjectId === undefined
-      ? { projectId: contextOrProjectId }
-      : contextOrProjectId;
-  if (kind === "worldbook") {
-    markWorldbookNames(raw, { projectType: context.projectType, projectTitle: context.projectTitle });
-    return raw;
-  }
-  if (kind === "start") {
-    return normalizeStartContentPack(raw, context.projectId);
-  }
-  return raw;
 }

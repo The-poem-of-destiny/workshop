@@ -76,7 +76,6 @@ describe("author submission token scope allowlist", () => {
     expect(isSubmissionTokenRouteAllowed("DELETE", "/api/v1/projects/p1/gallery/1")).toBe(true);
     expect(isSubmissionTokenRouteAllowed("POST", "/api/v1/projects/p1/versions/v1/submit")).toBe(true);
     expect(isSubmissionTokenRouteAllowed("POST", "/api/v1/projects/p1/submissions/s1/withdraw")).toBe(true);
-    expect(isSubmissionTokenRouteAllowed("GET", "/api/v1/projects/p1/versions/v1/change-evidence")).toBe(true);
   });
 
   it("blocks deletion, visibility, token management, social, download, and admin routes", () => {
@@ -165,7 +164,7 @@ describe("author submission token API and manifest", () => {
     // Non-Bearer auth headers are rejected
     expect(
       (
-        await SELF.fetch(`${ORIGIN}/api/v1/projects/any-id/versions/v1/change-evidence`, {
+        await SELF.fetch(`${ORIGIN}/api/v1/me/projects`, {
           headers: { Authorization: created.token },
         })
       ).status,
