@@ -662,6 +662,26 @@ test("cross-project conflicting legacy identity is left untouched, cannot be mig
   await h.manager.confirm(unrelated.previewId);
   assert.equal(entries(h.state.books.A).length, 3);
 });
+test("reinstall preserves player text when a second identity block cannot be attributed", async () => {
+  for (const broken of [
+    "<%#\nworkshop_entry:\n  project_id: other\n  bad: [\n%>",
+    '<%# poem-workshop-meta:v1-start\n{"cw_project_id":"other",\npoem-workshop-meta:v1-end %>',
+  ]) {
+    const h = harness();
+    await deliver(h.manager, bookInstall());
+    const existing = entries(h.state.books.A)[0];
+    existing.content += "\nPLAYER\n" + broken;
+    const before = clone(existing);
+    const preview = await h.manager.preview(bookInstall());
+    assert.ok(preview.notices?.some((notice) => notice.kind === "unknown_ownership"));
+    await h.manager.confirm(preview.previewId);
+    assert.deepEqual(
+      entries(h.state.books.A).find((row) => row.uid === before.uid),
+      before,
+    );
+    assert.equal(entries(h.state.books.A).length, 2);
+  }
+});
 test("newly installed book retains native source when persistent ownership is reused", async () => {
   const h = harness();
   const id = await install(h, "A");

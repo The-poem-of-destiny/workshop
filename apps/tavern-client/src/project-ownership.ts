@@ -100,10 +100,9 @@ export function classifyWorldbookRow(row: Row): ArtifactOwnership {
     };
   }
   if (projectIds.size === 1) {
-    // If an unparseable block exists alongside another carrier, only attribute ownership
-    // when no unparseable text could belong to a different project.
+    // Any unreadable identity block could belong to a different project.
     const [projectId] = projectIds;
-    if (contentMeta.hasUnparseable && contentMeta.projectIds.length === 0) {
+    if (contentMeta.hasUnparseable) {
       return {
         kind: "unknown",
         reason: identityError ?? "条目身份标记已损坏，无法可靠确认归属",
