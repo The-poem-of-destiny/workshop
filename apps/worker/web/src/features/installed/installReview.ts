@@ -1,10 +1,20 @@
 import type {
+  InstallDiff,
+  InstallInstance,
   InstallIntent,
   InstallLocation,
   InstallPreview,
   InstallPreviewAnomaly,
   InstallPreviewNotice,
+  ProjectSummary,
 } from "@workshop/contracts";
+
+import {
+  hasPublishedUpdate,
+  isInstalledVersionCurrent,
+  isInstalledVersionUnknown,
+  normalizeVersionLabel,
+} from "./version-match";
 
 export function matchesInstallIntent(intent: InstallIntent, preview: InstallPreview): boolean {
   if (preview.bindingCharacter !== undefined || intent.action !== preview.action) return false;
@@ -65,10 +75,87 @@ export function previewNotices(preview: InstallPreview): InstallPreviewNotice[] 
   return notices;
 }
 
-export function formatLocationLabel(location: InstallLocation | null | undefined): string {
-  if (!location) return "以预览结果为准";
+type Kind = InstallDiff["kind"];
+
+function targetLabel(kind: Kind, location: InstallLocation) {
+  if (kind === "worldbook") return location.worldbook ? `世界书「${location.worldbook}」` : "世界书（书名未知）";
+  const card = location.character ? `当前角色「${location.character}」` : "当前角色";
+  return kind === "regex" ? `${card}的正则` : `${card}的开局设定`;
+}
+
+export function installedCopyLabel({ location, entryCount, regexCount, startCount }: InstallInstance): string {
   const parts: string[] = [];
-  if (location.worldbook) parts.push(`世界书「${location.worldbook}」`);
-  if (location.character) parts.push(`角色卡「${location.character}」`);
-  return parts.length > 0 ? parts.join(" · ") : "未指定位置";
+  if (entryCount) parts.push(targetLabel("worldbook", location));
+  else if (location.worldbook) parts.push(`原世界书「${location.worldbook}」（现无条目）`);
+  if (regexCount) parts.push(targetLabel("regex", location));
+  if (startCount) parts.push(targetLabel("start", location));
+  return parts.join(" · ") || "未识别到具体内容";
+}
+
+// Removal uses the installed copy's location even when the new release omits this kind.
+export function changedTargets(preview: InstallPreview, changes: InstallDiff[]): string {
+  return (
+    [
+      ...new Set(
+        changes.map((change) =>
+          targetLabel(change.kind, (change.after === null && preview.instance?.location) || preview.target),
+        ),
+      ),
+    ].join(" · ") || "没有内容变更"
+  );
+}
+
+function repeatedValues(values: string[]) {
+  const seen = new Set<string>();
+  const repeated = new Set<string>();
+  for (const value of values) {
+    if (seen.has(value)) repeated.add(value);
+    seen.add(value);
+  }
+  return repeated;
+}
+
+// A scan has counts and identity, not rule names. Keep identifiers out of the normal path;
+// only add a stable, unique reference when readable location, version and counts still collide.
+export function installedCopyChoices<T extends { instance: InstallInstance }>(
+  items: T[],
+  project: Pick<ProjectSummary, "publishedVersionId" | "versionLabel">,
+) {
+  const current = project.versionLabel ? `v${project.versionLabel.replace(/^v/i, "")}` : "当前线上版本";
+  const choices = items.map((item) => {
+    const { instance } = item;
+    const local = normalizeVersionLabel(instance.version);
+    const version = isInstalledVersionCurrent(instance, project)
+      ? current
+      : isInstalledVersionUnknown(instance)
+        ? "本地版本未知"
+        : local && /^\d+(?:[.\-+][\w.-]+)*$/.test(local)
+          ? `已装 v${local}`
+          : hasPublishedUpdate(instance, project)
+            ? `待更新（线上最新 ${current}）`
+            : "本地已装版本";
+    return { item, label: `${installedCopyLabel(instance)} · ${version}` };
+  });
+  let duplicates = repeatedValues(choices.map(({ label }) => label));
+  if (!duplicates.size) return choices;
+  for (const choice of choices) {
+    if (!duplicates.has(choice.label)) continue;
+    const { entryCount, regexCount, startCount } = choice.item.instance;
+    const counts = [
+      entryCount && `${entryCount} 条世界书条目`,
+      regexCount && `${regexCount} 条正则`,
+      startCount && `${startCount} 项开局`,
+    ].filter(Boolean);
+    if (counts.length) choice.label += ` · ${counts.join("、")}`;
+  }
+  duplicates = repeatedValues(choices.map(({ label }) => label));
+  if (!duplicates.size) return choices;
+  const ties = choices.filter((c) => duplicates.has(c.label));
+  const sharedTails = repeatedValues(ties.map((c) => c.item.instance.instanceId.slice(-8)));
+  for (const choice of ties) {
+    const id = choice.item.instance.instanceId;
+    const tail = id.slice(-8);
+    choice.label += ` · 副本编号 ${sharedTails.has(tail) ? id : tail}`;
+  }
+  return choices;
 }

@@ -30,6 +30,7 @@ import { parseDocument } from "yaml";
 import {
   isInternalWorkshopSystemRegex,
   isInternalWorkshopSystemRow,
+  isProtectedWorkshopRow,
   parseExactUid,
   readRegexRowEnabled,
   readRegexRowName,
@@ -42,6 +43,7 @@ import { selectedCharacter } from "./install-discovery.js";
 import { type InstallHost, type Row, regexIdentity, stable } from "./install-model.js";
 import { ruleIdentity } from "./regex-identity.js";
 import { entryIdentity } from "./workshop-yaml.js";
+import { requireVerifiedWorldbook } from "./worldbook-host.js";
 
 const MAX_REPLACE_PREVIEW_LENGTH = 160;
 
@@ -376,6 +378,29 @@ function findNativeEntry(entries: Record<string, unknown>, uid: number): NativeE
   return { status: "found", entry: matches[0]! };
 }
 
+// Conflict fingerprints use TavernHelper rows. Patch the matching native rows only:
+// round-tripping the entire book through TavernHelper would reset unrelated extension fields.
+export async function disableNativeBookEntries(
+  name: string,
+  context: ReturnType<WorldbookManagerHost["getContext"]>,
+  readRows: () => Promise<Row[]>,
+  select: (rows: Row[]) => ReadonlySet<number>,
+) {
+  const raw = await context?.loadWorldInfo?.(name);
+  if (!context?.saveWorldInfo || !isRecord(raw) || !isRecord(raw.entries)) throw new Error("无法读取世界书原始数据");
+  const rows = await readRows();
+  if (stable(await context.loadWorldInfo!(name)) !== stable(raw)) throw new Error("世界书内容已变化，请重新核对。");
+  const selected = select(rows);
+  if (!selected.size) return;
+  const next = cloneValue(raw);
+  for (const uid of selected) {
+    const match = findNativeEntry(next.entries as Record<string, unknown>, uid);
+    if (match.status !== "found" || isProtectedWorkshopRow(match.entry)) throw new Error("无法核对原卡条目。");
+    match.entry.disable = true;
+  }
+  await context.saveWorldInfo(name, next, true);
+}
+
 async function toggleBookNative(
   bookName: string,
   changes: readonly WorldbookToggleChange[],
@@ -440,9 +465,15 @@ async function toggleBookNative(
     updated.push({ bookName, uid: change.uid, name: actualName, enabled: change.enabled });
   }
 
+  if (updated.length) {
+    await requireVerifiedWorldbook(bookName, verifySave);
+    if (stable(await context.loadWorldInfo!(bookName)) !== stable(rawData)) {
+      throw new Error("世界书内容已变化，请刷新列表后重新核对。");
+    }
+  }
   if (mutated) {
     await context.saveWorldInfo!(bookName, nextData, true);
-    await verifySave(bookName);
+    await requireVerifiedWorldbook(bookName, verifySave);
   }
   return { updated, skipped, saved: mutated };
 }
@@ -529,6 +560,7 @@ async function toggleBookFallback(
 }> {
   const currentRows = await host.getWorldbook(bookName);
   const planned = applyFallbackBookRows(bookName, currentRows, changes);
+  if (planned.updated.length) await requireVerifiedWorldbook(bookName, host.verifyWorldbookSave);
   if (!planned.mutated) {
     return { updated: planned.updated, skipped: planned.skipped, saved: false };
   }
@@ -537,6 +569,7 @@ async function toggleBookFallback(
     applied = applyFallbackBookRows(bookName, rows, changes);
     return applied.rows;
   });
+  await requireVerifiedWorldbook(bookName, host.verifyWorldbookSave);
   return { updated: applied.updated, skipped: applied.skipped, saved: applied.mutated };
 }
 
@@ -971,7 +1004,7 @@ export function createTavernWorldbookManager(
     updateWorldbookWith: installationHost.updateBook,
     verifyWorldbookSave: (name) => installationHost.verifyBookSave!(name),
     isCharacterTavernRegexesEnabled: resolveCharacterRegexEnabled,
-    getTavernRegexes,
+    getTavernRegexes: (options) => getTavernRegexes(options),
     preflightRegex: installationHost.preflightRegex!,
     updateRegex: installationHost.updateRegex,
     regexRewriteWarning: (character, rows) => installationHost.regexRewriteWarning?.(character, rows) ?? null,

@@ -133,7 +133,10 @@ export function useHorizontalSwipe({
       },
       onPointerUp: (event: PointerEvent<HTMLElement>) => finish(event, false),
       onPointerCancel: (event: PointerEvent<HTMLElement>) => finish(event, true),
-      onLostPointerCapture: (event: PointerEvent<HTMLElement>) => finish(event, true),
+      onLostPointerCapture(event: PointerEvent<HTMLElement>) {
+        // Taking capture from the touched child also bubbles its lostpointercapture here.
+        if (event.target === event.currentTarget) finish(event, true);
+      },
     },
   };
 }

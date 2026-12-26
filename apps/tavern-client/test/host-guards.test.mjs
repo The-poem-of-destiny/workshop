@@ -418,7 +418,7 @@ async function createHostHarness(options = {}) {
     getScriptButtons: () => [{ name: "命定创意工坊" }, { name: "工坊设置" }],
     getScriptId: () => scriptId,
     getVariables: () => ({}),
-    getTavernRegexes: () => [],
+    ...(options.omitRegexApi ? {} : { getTavernRegexes: () => [] }),
     updateTavernRegexesWith: async () => [],
     getWorldbookNames: () => [...books.keys()],
     getCharWorldbookNames: () => ({ primary: "BookA", additional: [] }),
@@ -1417,6 +1417,14 @@ test("manualStorage verifies same-origin /api/users/me with CSRF headers and rej
     assert.equal(h.getHostFetchCalls().length, 0, `${label}: must not fetch /api/users/me`);
     restore();
   }
+});
+
+test("a missing regex API does not prevent startup or worldbook browsing", async () => {
+  const h = await createHostHarness({ omitRegexApi: true });
+  h.openOverlay();
+  const request = (type) => h.sendFromFrame({ type, worldbookManagerProtocol: WORLDBOOK_MANAGER_PROTOCOL });
+  assert.equal((await request("cw:regex-snapshot")).ok, false);
+  assert.equal((await request("cw:wb-snapshot")).ok, true);
 });
 
 test("worldbook manager protocol advertises in cw:context, enforces protocol and duplicate guards, and runs locally without compat fetch", async () => {

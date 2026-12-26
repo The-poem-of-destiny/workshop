@@ -511,8 +511,7 @@ test("cross-book failures, verifyBookSave errors, read-back errors, and unrelate
     },
   });
 
-  // 1. Unrelated entry edit in primary book + legacy host verifyBookSave returning false -> still succeeds
-  verifyMode = "unsupported";
+  // 1. Unrelated edits that are already persisted do not block a toggle.
   const preview1 = await manager.preview({
     action: "install",
     targetWorldbook: "扩展书",
@@ -528,11 +527,13 @@ test("cross-book failures, verifyBookSave errors, read-back errors, and unrelate
   state.books.主世界书[1].content = "第三方插件改了无关条目";
   const completion1 = await manager.confirm(preview1.previewId, selectAutoMatches(preview1));
   assert.equal(completion1.conflictReport?.[0]?.status, "disabled");
+  assert.equal(state.books.主世界书[1].content, "第三方插件改了无关条目");
 
   // 2. verifyBookSave throws -> report not_disabled honestly without failing MOD install
   state.books.主世界书[0].enabled = true;
+  state.writes.length = 0;
   verifyMode = "throw";
-  const preview2 = await manager.preview({
+  const update = {
     action: "update",
     instanceId: completion1.instanceId,
     targetWorldbook: "扩展书",
@@ -544,10 +545,17 @@ test("cross-book failures, verifyBookSave errors, read-back errors, and unrelate
       conflicts: [{ mode: "conflict", target: { kind: "original-entry", entryKind: "worldbook", key: "冲突条目一" } }],
     },
     files: { worldbook: makeWorldbookJson([{ name: "内容1-v2" }]) },
-  });
+  };
+  const preview2 = await manager.preview(update);
   const completion2 = await manager.confirm(preview2.previewId, selectAutoMatches(preview2));
   assert.equal(completion2.conflictReport?.[0]?.status, "not_disabled");
   assert.match(completion2.conflictReport?.[0]?.reason ?? "", /无法核实世界书是否已保存/);
+  verifyMode = "unsupported";
+  const retry = await manager.preview(update);
+  const receipt = await manager.confirm(retry.previewId, selectAutoMatches(retry));
+  assert.equal(receipt.conflictReport[0].status, "not_disabled");
+  assert.equal(state.writes.includes("主世界书"), false);
+  assert.equal(state.books.主世界书[0].enabled, true);
 
   // 3. Post-write read-back throws -> honest not_disabled without crashing or dropping receipt
   state.books.主世界书[0].enabled = true;
@@ -719,7 +727,7 @@ test("regex updateRegex error isolation and pre-write concurrent edit skip with 
   assert.match(completion2.conflictReport?.[0]?.reason ?? "", /写入角色正则失败/);
 });
 
-test("worldbook-only MOD with regex conflict scans bound worldbook legacy MANIFEST to protect legacy UUID workshop regex", async () => {
+test("regex conflicts protect legacy UUIDs even in unbound books and competing manifests", async () => {
   const legacyManifest = {
     schemaVersion: 1,
     characterAvatar: "主角.png",
@@ -733,9 +741,10 @@ test("worldbook-only MOD with regex conflict scans bound worldbook legacy MANIFE
       },
     ],
   };
-  const { manager } = makeHarness({
+  const { manager, state } = makeHarness({
     books: {
-      主世界书: [
+      主世界书: [],
+      未绑定书: [
         {
           uid: 900,
           name: "旧版工坊正则清单",
@@ -754,7 +763,7 @@ test("worldbook-only MOD with regex conflict scans bound worldbook legacy MANIFE
     ],
   });
 
-  const preview = await manager.preview({
+  const intent = {
     action: "install",
     targetWorldbook: "扩展书",
     project: {
@@ -765,13 +774,24 @@ test("worldbook-only MOD with regex conflict scans bound worldbook legacy MANIFE
       conflicts: [{ mode: "override", target: { kind: "original-entry", entryKind: "regex", key: "状态栏" } }],
     },
     files: { worldbook: makeWorldbookJson([{ name: "新规则" }]) },
-  });
+  };
+  const preview = await manager.preview(intent);
 
   assert.equal(preview.conflictPlan?.[0]?.status, "unmatched");
   assert.deepEqual(
     preview.conflictCandidates?.filter((item) => item.entryKind === "regex").map((item) => item.regexId),
     ["real-orig-rx"],
   );
+  legacyManifest.projects[0].projectId = "other-owner";
+  state.books.主世界书.push({ ...state.books.未绑定书[0], content: MANIFEST + JSON.stringify(legacyManifest) });
+  const ambiguous = await manager.preview(intent);
+  assert.equal(ambiguous.conflictPlan[0].status, "unmatched");
+  assert.equal(
+    ambiguous.conflictCandidates.some((item) => item.regexId === "legacy-uuid-rx-1"),
+    false,
+  );
+  await manager.confirm(ambiguous.previewId, selectAutoMatches(ambiguous));
+  assert.equal(state.regex[0].enabled, true);
 });
 
 test("real characterRegexHost native persistence preserves raw substituteRegex while disabling original regex after MOD regex install", async () => {

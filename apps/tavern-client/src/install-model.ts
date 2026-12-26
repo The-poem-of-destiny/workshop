@@ -211,6 +211,7 @@ export interface InstallHost {
   regexRewriteWarning?(character: string | null, rows: readonly Row[]): string | null;
   packs?(): Partial<Record<PackKind, unknown>>;
   updateBook(name: string, update: (rows: Row[]) => Row[]): Promise<unknown>;
+  disableBookEntries?(name: string, select: (rows: Row[]) => ReadonlySet<number>): Promise<void>;
   updateRegex(update: (rows: Row[]) => Row[]): Promise<unknown>;
   preflightStart?(before: unknown, after: unknown, options?: { allowReset?: boolean }): Promise<void>;
   updatePack?(

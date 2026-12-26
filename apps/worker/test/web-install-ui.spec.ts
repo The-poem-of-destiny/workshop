@@ -2,6 +2,7 @@ import type { InstallDiff, InstallInstance, InstallIntent, InstallPreview, Proje
 import { type ComponentType, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { installedCopyChoices } from "../web/src/features/installed/installReview";
 import {
   canInstallToNewLocation,
   createInstallationStateLookup,
@@ -388,5 +389,33 @@ describe("InstallPreviewStep anomalies, notices, and worldbook switch reset noti
       keepStyle: "ghost",
       confirmStyle: "secondary",
     });
+  });
+});
+
+describe("selecting among historical copies", () => {
+  it("distinguishes same-card copies using local versions, or stable references when their descriptions coincide", () => {
+    const project = { publishedVersionId: "next", versionLabel: "3" };
+    const choices = (versions: string[]) =>
+      installedCopyChoices(
+        versions.map((version, i) => ({
+          instance: makeInstance({
+            instanceId: `copy-${i}-sametail`,
+            version,
+            location: { worldbook: null, character: "旅人" },
+            entryCount: 0,
+            regexCount: 1,
+          }),
+        })),
+        project,
+      );
+    const emptyBook = installedCopyChoices([{ instance: makeInstance({ entryCount: 0, regexCount: 1 }) }], project)[0];
+    expect(emptyBook?.label).toMatch(/主世界书.*无条目/);
+    const known = choices(["v1", "v2"]);
+    expect(known[0]?.label).toContain("v1");
+    expect(known[1]?.label).toContain("v2");
+    for (const { label, item } of known) expect(label).not.toContain(item.instance.instanceId);
+    const unknown = choices(["unknown", "unknown"]);
+    expect(new Set(unknown.map((c) => c.label)).size).toBe(2);
+    for (const { label, item } of unknown) expect(label).toContain(item.instance.instanceId);
   });
 });
