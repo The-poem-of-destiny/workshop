@@ -25,7 +25,10 @@ export type InstallConflictPlanItem = {
 export type InstallConflictSelection =
   | { entryKind?: "worldbook"; location: string; uid: number; ruleIndex?: number }
   | { entryKind: "regex"; location: string; regexId: string; ruleIndex?: number };
-export type InstallConfirmOptions = { disableConflictTargets?: InstallConflictSelection[] };
+export type InstallConfirmOptions = {
+  disableConflictTargets?: InstallConflictSelection[];
+  overwriteDuplicateTokens?: string[];
+};
 export type InstallConflictReportStatus = "disabled" | "already_disabled" | "not_disabled";
 export type InstallConflictReportItem = {
   label: string;
@@ -99,6 +102,16 @@ export type InstallAmbiguousItem = {
   targetName?: string;
   repair?: InstallAmbiguousRepair;
 };
+export type InstallUnmanagedGroup = {
+  id: string;
+  kind: "worldbook" | "regex";
+  location: InstallLocation;
+  groupName: string | null;
+  entryCount: number;
+  enabledCount: number;
+  entryNames: string[];
+  tokenEstimate?: WorldbookTokenEstimateContract;
+};
 export type InstallScan = {
   instances: InstallInstance[];
   scope: {
@@ -109,6 +122,7 @@ export type InstallScan = {
   };
   failures: { location: string; reason: string }[];
   ambiguous: InstallAmbiguousItem[];
+  unmanaged?: InstallUnmanagedGroup[];
   tokenSummary?: InstallTokenSummary;
 };
 export type InstallIntent = {
@@ -129,12 +143,21 @@ export type InstallDiff = {
 export type InstallAnomalyKind =
   | "existing_copy"
   | "duplicate_entries"
+  | "duplicate_name_overwrite"
   | "legacy_format"
   | "interrupted_record"
   | "corrupted_artifact"
   | "local_modified"
   | "baseline_unknown"
   | "shared_card_component";
+export type InstallDuplicateCollision = {
+  token: string;
+  kind: "worldbook" | "regex";
+  location: string;
+  entryName: string;
+  ownerProjectId: string;
+  count: number;
+};
 export type InstallPreviewAnomaly = {
   kind: InstallAnomalyKind;
   scope: "worldbook" | "regex" | "start" | "record";
@@ -157,6 +180,7 @@ export type InstallPreview = {
   playerChanges: InstallDiff[];
   changes: InstallDiff[];
   anomalies?: InstallPreviewAnomaly[];
+  duplicateCollisions?: InstallDuplicateCollision[];
   notices?: InstallPreviewNotice[];
   warnings?: string[];
   conflictPlan?: InstallConflictPlanItem[];

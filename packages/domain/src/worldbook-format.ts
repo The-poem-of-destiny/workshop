@@ -138,6 +138,42 @@ export function formatWorldbookEntryName(
     : `[工坊][DLC][${targetCategory}][${fallbackGroupName}]`;
 }
 
+/** Return true when a worldbook entry name uses a canonical or legacy `[工坊]`/`[WS]` prefix tag. */
+export function hasWorkshopWorldbookPrefix(entryOrRaw: string | Record<string, unknown>): boolean {
+  const raw = readRawWorldbookEntryName(entryOrRaw);
+  if (!raw || REGISTRY_ENTRY_NAMES.has(raw)) return false;
+  return LEADING_WORKSHOP_PREFIX.test(raw) || DLC_INTERNAL_WORKSHOP_PREFIX.test(raw);
+}
+
+/** Extract the group label from a `[工坊]`/`[WS]` worldbook entry name, or null when ungrouped. */
+export function extractWorkshopWorldbookGroup(entryOrRaw: string | Record<string, unknown>): string | null {
+  const raw = readRawWorldbookEntryName(entryOrRaw);
+  if (!hasWorkshopWorldbookPrefix(raw)) return null;
+  if (raw.includes("[命定系统]")) return "命定系统";
+  let rest = raw.replace(LEADING_WORKSHOP_PREFIX, "").trim();
+  rest = rest.replace(DLC_INTERNAL_WORKSHOP_PREFIX, "[DLC]").trim();
+  if (rest.startsWith("[DLC]")) {
+    const fullMatch = DLC_CATEGORY_AND_GROUP.exec(rest);
+    if (fullMatch) {
+      const group = fullMatch[2]!.trim();
+      return group || null;
+    }
+    const groupOnlyMatch = DLC_GROUP_ONLY.exec(rest);
+    if (groupOnlyMatch) {
+      const token = groupOnlyMatch[1]!.trim();
+      if (!token || isKnownDlcCategory(token)) return null;
+      return token;
+    }
+    return null;
+  }
+  const leadingBracket = /^\[([^!><[\]]+)\]/.exec(rest);
+  if (leadingBracket) {
+    const token = leadingBracket[1]!.trim();
+    if (token && token !== "分割线" && !isKnownDlcCategory(token)) return token;
+  }
+  return null;
+}
+
 /** Re-format an entry name when draft metadata changes, updating fallback-generated [category][group] prefixes. */
 export function reformatWorldbookEntryName(
   entryOrRaw: string | Record<string, unknown>,

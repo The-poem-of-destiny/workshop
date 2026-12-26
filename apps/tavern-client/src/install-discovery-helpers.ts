@@ -1,4 +1,4 @@
-import type { InstallAmbiguousRepair, InstallScan } from "@workshop/contracts/install";
+import type { InstallAmbiguousRepair, InstallScan, InstallUnmanagedGroup } from "@workshop/contracts/install";
 import {
   addWorldbookRowTokenContribution,
   createWorldbookTokenEstimate,
@@ -563,4 +563,25 @@ export async function summarizeScanTokens(
     await maybeYield();
   }
   return { total, installed, other };
+}
+
+function compareNullableGroupName(a: string | null, b: string | null): number {
+  if (a === b) return 0;
+  if (a === null) return 1;
+  if (b === null) return -1;
+  return a.localeCompare(b);
+}
+
+export function sortUnmanagedGroups(groups: InstallUnmanagedGroup[]): InstallUnmanagedGroup[] {
+  return groups.sort((a, b) => {
+    if (a.kind !== b.kind) return a.kind === "worldbook" ? -1 : 1;
+    if (a.kind === "worldbook") {
+      const bookCmp = (a.location.worldbook ?? "").localeCompare(b.location.worldbook ?? "");
+      if (bookCmp !== 0) return bookCmp;
+    } else {
+      const charCmp = (a.location.character ?? "").localeCompare(b.location.character ?? "");
+      if (charCmp !== 0) return charCmp;
+    }
+    return compareNullableGroupName(a.groupName, b.groupName);
+  });
 }

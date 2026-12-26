@@ -3666,3 +3666,222 @@ test("warns on unclaimed same-name or same-behavior regex without overwriting, i
   assert.equal(hUpdate.state.regex[0].script_name, "[工坊][星海物语]状态栏美化");
   assert.equal(hUpdate.state.regex[0].enabled, false);
 });
+
+test("untagged exact duplicate-name worldbook entries are overwritten and collapsed while preserving same-group non-matching untagged entries", async () => {
+  const h = harness();
+  h.state.books.A = [
+    persistBook({ uid: 1, name: "[工坊][DLC][角色][星海物语]主角设定", content: "旧同名1" }),
+    persistBook({ uid: 2, name: "  [工坊][DLC][角色][星海物语]主角设定  ", content: "旧同名2" }),
+    persistBook({ uid: 3, name: "[工坊][DLC][角色][星海物语]同组不同名", content: "必须保留" }),
+    persistBook({ uid: 4, name: "普通条目", content: "普通内容" }),
+  ];
+
+  const preview = await h.manager.preview({
+    action: "install",
+    targetWorldbook: "A",
+    project: { id: "proj-star", version: "1", projectType: "角色", title: "星海物语" },
+    files: {
+      worldbook: JSON.stringify({
+        entries: [{ uid: 1, name: "主角设定", content: "新版正文" }],
+      }),
+    },
+  });
+  const dupAnomaly = preview.anomalies?.find((a) => a.kind === "duplicate_name_overwrite" && a.scope === "worldbook");
+  assert.ok(dupAnomaly);
+  assert.equal(dupAnomaly.count, 2);
+  assert.equal(preview.duplicateCollisions, undefined);
+
+  await h.manager.confirm(preview.previewId);
+  const contentRows = entries(h.state.books.A);
+  assert.equal(contentRows.length, 3);
+  assert.equal(contentRows.filter((r) => r.name.trim() === "[工坊][DLC][角色][星海物语]主角设定").length, 1);
+  const overwritten = contentRows.find((r) => r.name === "[工坊][DLC][角色][星海物语]主角设定");
+  assert.equal(namespace(overwritten, "workshop_entry")?.project_id, "proj-star");
+  assert.equal(contentBody(overwritten), "新版正文");
+  assert.ok(contentRows.some((r) => r.name === "[工坊][DLC][角色][星海物语]同组不同名" && r.content === "必须保留"));
+  assert.ok(contentRows.some((r) => r.name === "普通条目" && r.content === "普通内容"));
+});
+
+test("cross-project worldbook duplicate collisions stay untouched by default, prune ghost index on opt-in when 0 entries remain, and keep index when entries remain", async () => {
+  // Case 1: proj-other has 1 entry -> opting in removes it and prunes proj-other from workshop_index
+  const hSingle = harness();
+  await deliver(hSingle.manager, {
+    action: "install",
+    targetWorldbook: "A",
+    project: { id: "proj-other", version: "1", projectType: "角色", title: "共享组" },
+    files: {
+      worldbook: JSON.stringify({ entries: [{ uid: 1, name: "同名条目", content: "他人版本" }] }),
+    },
+  });
+
+  const pUnchecked = await hSingle.manager.preview({
+    action: "install",
+    targetWorldbook: "A",
+    project: { id: "proj-new", version: "1", projectType: "角色", title: "共享组" },
+    files: {
+      worldbook: JSON.stringify({ entries: [{ uid: 1, name: "同名条目", content: "新作品版本" }] }),
+    },
+  });
+  assert.equal(pUnchecked.duplicateCollisions?.length, 1);
+  assert.deepEqual(
+    { ...pUnchecked.duplicateCollisions[0], token: "<token>" },
+    {
+      token: "<token>",
+      kind: "worldbook",
+      location: "A",
+      entryName: "[工坊][DLC][角色][共享组]同名条目",
+      ownerProjectId: "proj-other",
+      count: 1,
+    },
+  );
+  // Default confirm without overwriteDuplicateTokens leaves proj-other untouched.
+  await hSingle.manager.confirm(pUnchecked.previewId);
+  assert.equal(entries(hSingle.state.books.A).length, 2);
+
+  // Stale/invalid overwriteDuplicateTokens rejects with content_not_written before writing.
+  const hOptIn = harness();
+  await deliver(hOptIn.manager, {
+    action: "install",
+    targetWorldbook: "A",
+    project: { id: "proj-other", version: "1", projectType: "角色", title: "共享组" },
+    files: {
+      worldbook: JSON.stringify({ entries: [{ uid: 1, name: "同名条目", content: "他人版本" }] }),
+    },
+  });
+  const pOptIn = await hOptIn.manager.preview({
+    action: "install",
+    targetWorldbook: "A",
+    project: { id: "proj-new", version: "1", projectType: "角色", title: "共享组" },
+    files: {
+      worldbook: JSON.stringify({ entries: [{ uid: 1, name: "同名条目", content: "新作品版本" }] }),
+    },
+  });
+  const token = pOptIn.duplicateCollisions[0].token;
+  await assert.rejects(
+    () => hOptIn.manager.confirm(pOptIn.previewId, { overwriteDuplicateTokens: ["invalid-token"] }),
+    (err) => err?.writeOutcome === "content_not_written" && /所选同名覆盖项已失效/.test(err.message),
+  );
+  assert.equal(entries(hOptIn.state.books.A).length, 1);
+
+  const pRetry = await hOptIn.manager.preview({
+    action: "install",
+    targetWorldbook: "A",
+    project: { id: "proj-new", version: "1", projectType: "角色", title: "共享组" },
+    files: {
+      worldbook: JSON.stringify({ entries: [{ uid: 1, name: "同名条目", content: "新作品版本" }] }),
+    },
+  });
+  await hOptIn.manager.confirm(pRetry.previewId, { overwriteDuplicateTokens: [token] });
+  assert.equal(entries(hOptIn.state.books.A).length, 1);
+  assert.equal(namespace(entries(hOptIn.state.books.A)[0], "workshop_entry")?.project_id, "proj-new");
+  const idxRowSingle = hOptIn.state.books.A.find((r) => r.name === registryName);
+  assert.deepEqual(
+    namespace(idxRowSingle, "workshop_index")?.projects.map((p) => p.project_id),
+    ["proj-new"],
+  );
+
+  // Case 2: proj-other has 2 entries, only 1 collides -> opting in keeps proj-other in workshop_index.
+  const hMulti = harness();
+  await deliver(hMulti.manager, {
+    action: "install",
+    targetWorldbook: "A",
+    project: { id: "proj-other", version: "1", projectType: "角色", title: "共享组" },
+    files: {
+      worldbook: JSON.stringify({
+        entries: [
+          { uid: 1, name: "同名条目", content: "会被覆盖" },
+          { uid: 2, name: "保留条目", content: "依然保留" },
+        ],
+      }),
+    },
+  });
+  const pMulti = await hMulti.manager.preview({
+    action: "install",
+    targetWorldbook: "A",
+    project: { id: "proj-new", version: "1", projectType: "角色", title: "共享组" },
+    files: {
+      worldbook: JSON.stringify({ entries: [{ uid: 1, name: "同名条目", content: "新作品版本" }] }),
+    },
+  });
+  await hMulti.manager.confirm(pMulti.previewId, {
+    overwriteDuplicateTokens: [pMulti.duplicateCollisions[0].token],
+  });
+  const multiRows = entries(hMulti.state.books.A);
+  assert.equal(multiRows.length, 2);
+  assert.deepEqual(multiRows.map((r) => namespace(r, "workshop_entry")?.project_id).sort(), ["proj-new", "proj-other"]);
+  const idxRowMulti = hMulti.state.books.A.find((r) => r.name === registryName);
+  assert.deepEqual(
+    namespace(idxRowMulti, "workshop_index")
+      ?.projects.map((p) => p.project_id)
+      .sort(),
+    ["proj-new", "proj-other"],
+  );
+});
+
+test("untagged exact duplicate-name regex is overwritten without conflicting notice, and cross-project regex collision requires opt-in", async () => {
+  const h = keyedHarness();
+  const keyOther = "a".repeat(32);
+  const keyNew = "b".repeat(32);
+
+  await deliver(h.manager, {
+    action: "install",
+    project: { id: "proj-other", version: "1", title: "星海物语", regexKeys: [keyOther] },
+    files: {
+      regex: JSON.stringify([{ id: "r1", scriptName: "跨项目同名正则", findRegex: "old-other", replaceString: "o" }]),
+    },
+  });
+  h.state.regex.push(
+    persistRegex({
+      id: "untagged-exact",
+      script_name: "[工坊][星海物语]无标记同名正则",
+      enabled: false,
+      find_regex: "old-untagged",
+      replace_string: "u",
+    }),
+    persistRegex({
+      id: "untagged-keep",
+      script_name: "[工坊][星海物语]保留无标记正则",
+      enabled: true,
+      find_regex: "keep",
+      replace_string: "k",
+    }),
+  );
+
+  const preview = await h.manager.preview({
+    action: "install",
+    project: { id: "proj-new", version: "1", title: "星海物语", regexKeys: [keyNew, keyOther] },
+    files: {
+      regex: JSON.stringify([
+        { id: "r1", scriptName: "无标记同名正则", findRegex: "new-1", replaceString: "n1" },
+        { id: "r2", scriptName: "跨项目同名正则", findRegex: "new-2", replaceString: "n2" },
+      ]),
+    },
+  });
+
+  const regexAnomaly = preview.anomalies?.find((a) => a.kind === "duplicate_name_overwrite" && a.scope === "regex");
+  assert.ok(regexAnomaly);
+  assert.equal(regexAnomaly.count, 1);
+  // Untagged exact overwrite must NOT be contradicted by an unclaimedRegexConflictNotice.
+  assert.equal(
+    preview.warnings?.some((w) => w.includes("未绑定归属的同名或同内容正则")),
+    false,
+  );
+  assert.equal(preview.duplicateCollisions?.length, 1);
+  assert.equal(preview.duplicateCollisions[0].kind, "regex");
+  assert.equal(preview.duplicateCollisions[0].ownerProjectId, "proj-other");
+
+  await h.manager.confirm(preview.previewId, {
+    overwriteDuplicateTokens: [preview.duplicateCollisions[0].token],
+  });
+  assert.equal(h.state.regex.length, 3);
+  assert.ok(h.state.regex.some((r) => r.id === "untagged-keep"));
+  assert.equal(
+    h.state.regex.some((r) => r.id === "untagged-exact"),
+    false,
+  );
+  assert.equal(
+    h.state.regex.some((r) => r.id.startsWith("cw2_proj-other_")),
+    false,
+  );
+  assert.equal(h.state.regex.filter((r) => r.id.startsWith("cw2_proj-new_")).length, 2);
+});

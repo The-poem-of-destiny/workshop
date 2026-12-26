@@ -118,6 +118,7 @@ function matchedRules(
 
 export interface PlanRuleIdsOptions {
   previousRows?: Row[];
+  ownedPreviousRows?: Row[];
   reusableCopyId?: string;
   peerCopyId?: string;
   forceFreshCopy?: boolean;
@@ -185,6 +186,7 @@ export function planRuleIds(
   if (intent.action === "uninstall" || !rows.length) return { rows };
   const providedKeys = intent.project?.regexKeys;
   const previous = options.previousRows ?? old?.regex ?? [];
+  const ownedPrevious = options.ownedPreviousRows ?? previous;
   const record = old ? snapshot.records[old.instance.instanceId] : undefined;
 
   // Present-but-malformed regexKeys is a Floor (2b) corrupted-package hard-block.
@@ -207,7 +209,7 @@ export function planRuleIds(
   const omittedKeysAnomaly = omittedKeys && hadPriorKeyedRules;
 
   const keyedProjectId = intent.project!.id;
-  const matches = matchedRules(previous, record, rows, keys, omittedKeys);
+  const matches = matchedRules(ownedPrevious, record, rows, keys, omittedKeys);
 
   const peer = !previous.length && !old?.regex.length && matchingPeerRules(snapshot, intent, rows, options.peerCopyId);
   if (peer) return { rows: peer, shared: true };

@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   extractProjectEntries,
+  extractWorkshopWorldbookGroup,
   formatWorldbookEntryName,
+  hasWorkshopWorldbookPrefix,
   markWorldbookNames,
   normalizeStartContentPack,
   normalizeUploadedProjectContent,
@@ -192,6 +194,26 @@ describe("worldbook DLC name formatting", () => {
         { projectType: "角色", projectTitle: "旧[标题]" },
       ),
     ).toBe("[工坊][DLC][玩法机制][自定义组]条目");
+  });
+
+  it("identifies workshop worldbook prefixes and extracts group names without matching ordinary prose", () => {
+    expect(hasWorkshopWorldbookPrefix("[工坊][DLC][角色][星海]主角")).toBe(true);
+    expect(hasWorkshopWorldbookPrefix("[WS][DLC][事件][星海]剧情")).toBe(true);
+    expect(hasWorkshopWorldbookPrefix("[DLC][工坊][角色][星海]主角")).toBe(true);
+    expect(hasWorkshopWorldbookPrefix({ comment: "[工坊]独立条目", name: "普通名" })).toBe(true);
+    expect(hasWorkshopWorldbookPrefix("[工坊]创意工坊项目注册表")).toBe(false);
+    expect(hasWorkshopWorldbookPrefix("[WS]创意工坊项目注册表")).toBe(false);
+    expect(hasWorkshopWorldbookPrefix("矮人锻造工坊")).toBe(false);
+    expect(hasWorkshopWorldbookPrefix("[普通分组]矮人锻造工坊")).toBe(false);
+
+    expect(extractWorkshopWorldbookGroup("[工坊][DLC][角色][星海物语]主角")).toBe("星海物语");
+    expect(extractWorkshopWorldbookGroup("[WS][DLC][角色][星海物语]主角")).toBe("星海物语");
+    expect(extractWorkshopWorldbookGroup("[工坊][命定系统] 核心")).toBe("命定系统");
+    expect(extractWorkshopWorldbookGroup("[工坊][DLC][角色]未分组")).toBeNull();
+    expect(extractWorkshopWorldbookGroup("[工坊][自定义组]条目")).toBe("自定义组");
+    expect(extractWorkshopWorldbookGroup("[工坊][分割线]")).toBeNull();
+    expect(extractWorkshopWorldbookGroup("[工坊]裸条目")).toBeNull();
+    expect(extractWorkshopWorldbookGroup("矮人锻造工坊")).toBeNull();
   });
 });
 

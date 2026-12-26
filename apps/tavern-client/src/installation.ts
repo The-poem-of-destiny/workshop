@@ -19,6 +19,7 @@ import {
   isPlainChineseCause,
 } from "./install-error.js";
 import {
+  type CleanupTargets,
   type ComparisonCache,
   copy,
   countStartEntries,
@@ -39,6 +40,7 @@ import { hasLegacyRegexManifestCleanup, plannedBookRows, touchedBookNames } from
 import { InstallStorageError } from "./install-storage-error.js";
 import { writeExternalPackSlot } from "./pack-host.js";
 import { mergeRules, ruleIdentity, verifyRuleScope } from "./regex-identity.js";
+import { pruneRemovedCrossProjectIndices, resolveDuplicateOverwriteCleanup } from "./unmanaged-duplicate.js";
 import { writeEntry } from "./workshop-yaml.js";
 import { worldbookFilenameError } from "./worldbook-filename.js";
 
@@ -409,18 +411,24 @@ async function recheckMove(host: InstallHost, move: { source: string; target: st
   }
 }
 
-function unchangedBookUpdate(plan: Plan, name: string) {
+function unchangedBookUpdate(
+  plan: Plan,
+  name: string,
+  effectiveCleanup: CleanupTargets,
+  optedInWorldbookOwners: ReadonlySet<string>,
+) {
   if (
     plan.intent.action !== "update" ||
     name !== plan.old?.instance.location.worldbook ||
     name !== plan.result.target.worldbook ||
+    (optedInWorldbookOwners.size > 0 && name === plan.result.target.worldbook) ||
     plan.result.changes.some((change) => change.kind === "worldbook") ||
     plan.result.anomalies?.some(
       (a) => a.scope === "worldbook" && a.kind !== "baseline_unknown" && a.kind !== "local_modified",
     )
   )
     return false;
-  const extraCleanup = plan.cleanup.bookRowsByBook.get(name)?.length ?? 0;
+  const extraCleanup = effectiveCleanup.bookRowsByBook.get(name)?.length ?? 0;
   if (extraCleanup > plan.old.book.length) return false;
   // The preview allocates fresh UIDs even for a repeat of an already completed update.
   const contents = (rows: Row[]) => stable(rows.map(({ uid: _uid, ...rest }) => rest));
@@ -472,7 +480,8 @@ function verifyCompletion(plan: Plan, scan: InstallScan) {
   if (failed || mismatch) throw Error("最终扫描未能核实本次操作，请重新扫描并核对，勿重复安装");
 }
 
-function alreadyApplied(plan: Plan, fresh: Snapshot) {
+function alreadyApplied(plan: Plan, fresh: Snapshot, optedInRowCount: number) {
+  if (optedInRowCount > 0) return false;
   const { intent, result, old } = plan;
   const current = fresh.records[result.instanceId];
   return (
@@ -508,7 +517,7 @@ function changesOpening(plan: Plan, fresh?: Snapshot) {
 
 // Finish all available read-only checks before creating a book or persisting
 // any intent. The host callbacks still need their own last-moment checks.
-async function preflightChanges(host: InstallHost, plan: Plan, fresh: Snapshot) {
+async function preflightChanges(host: InstallHost, plan: Plan, fresh: Snapshot, effectiveCleanup: CleanupTargets) {
   const { intent, old, result, book, regex } = plan;
   if (changesOpening(plan, fresh)) {
     requireOpeningWriter(host);
@@ -518,22 +527,22 @@ async function preflightChanges(host: InstallHost, plan: Plan, fresh: Snapshot) 
     await host.preflightStart?.(fresh.packs?.start, fresh.packs?.start);
   }
   const moving = await verifyBookMove(host, plan, fresh);
-  const touched = touchedBookNames(fresh, old, result.target.worldbook, book, plan.cleanup);
+  const touched = touchedBookNames(fresh, old, result.target.worldbook, book, effectiveCleanup);
   for (const name of touched) {
     if (name === moving?.source || name === moving?.target || !fresh.books.has(name)) continue;
     await host.verifyBookSave?.(name);
   }
-  if (!plan.keepRegex && intent.action !== "migrate" && (plan.cleanup.regexRows.length || regex.length)) {
-    const desired = mergeRules(fresh.regex, plan.cleanup.regexRows, regex);
+  if (!plan.keepRegex && intent.action !== "migrate" && (effectiveCleanup.regexRows.length || regex.length)) {
+    const desired = mergeRules(fresh.regex, effectiveCleanup.regexRows, regex);
     await host.preflightRegex?.(fresh.regex, desired);
   }
   return { touched, moving };
 }
 
-async function confirmSnapshot(host: InstallHost, plan: Plan) {
+async function confirmSnapshot(host: InstallHost, plan: Plan, effectiveCleanup: CleanupTargets) {
   try {
     const fresh = await capture(host, plan.scopeWorldbooks);
-    if (plan.intent.action !== "migrate") verifyRuleScope(host, plan.cleanup.regexRows, plan.regex, fresh);
+    if (plan.intent.action !== "migrate") verifyRuleScope(host, effectiveCleanup.regexRows, plan.regex, fresh);
     const signature = (s: Snapshot) => stable({ ...s, globalRegexIds: undefined, books: [...s.books] });
     if (signature(fresh) !== signature(plan.snapshot)) throw new Error("预览后内容或角色状态已改变，请重新查看 diff");
     return fresh;
@@ -575,7 +584,12 @@ export async function applyPlan(
       ...(report ? { conflictReport: report } : {}),
     };
   };
-  const fresh = await confirmSnapshot(host, plan);
+  const { effectiveCleanup, optedInRowCount, optedInWorldbookOwners } = resolveDuplicateOverwriteCleanup(
+    plan,
+    confirmOptions,
+    (message) => new InstallWriteError("content_not_written", message),
+  );
+  const fresh = await confirmSnapshot(host, plan, effectiveCleanup);
   const { old, intent, result, book, regex } = plan;
   const target = result.target.worldbook;
 
@@ -619,10 +633,10 @@ export async function applyPlan(
     checkContext();
     checkCancelled();
     // An unchanged cache is not proof of a prior successful disk write.
-    const { moving, touched } = await preflightChanges(host, plan, fresh);
+    const { moving, touched } = await preflightChanges(host, plan, fresh, effectiveCleanup);
     checkContext();
     checkCancelled();
-    if (alreadyApplied(plan, fresh)) {
+    if (alreadyApplied(plan, fresh, optedInRowCount)) {
       const finalScan = await scan(plan.scopeWorldbooks, { sliceBudgetMs: POST_WRITE_SCAN_SLICE_MS });
       verifyCompletion(plan, finalScan);
       completedScan = finalScan;
@@ -651,8 +665,16 @@ export async function applyPlan(
           checkContext();
           checkCancelled();
           const before = fresh.books.get(name) ?? [];
-          const desired = plannedBookRows(fresh, old, intent, target, book, name, before, plan.cleanup);
-          if (unchangedBookUpdate(plan, name) || stable(before) === stable(desired)) continue;
+          const desired = pruneRemovedCrossProjectIndices(
+            plannedBookRows(fresh, old, intent, target, book, name, before, effectiveCleanup),
+            name === target,
+            optedInWorldbookOwners,
+          );
+          if (
+            unchangedBookUpdate(plan, name, effectiveCleanup, optedInWorldbookOwners) ||
+            stable(before) === stable(desired)
+          )
+            continue;
           let lostReceipt = false;
           try {
             await writeHost(() =>
@@ -678,15 +700,15 @@ export async function applyPlan(
         }
       };
       const applyRegex = async () => {
-        if (plan.keepRegex || !(plan.cleanup.regexRows.length || regex.length)) return;
+        if (plan.keepRegex || !(effectiveCleanup.regexRows.length || regex.length)) return;
         checkContext();
-        const desiredRegex = mergeRules(fresh.regex, plan.cleanup.regexRows, regex);
+        const desiredRegex = mergeRules(fresh.regex, effectiveCleanup.regexRows, regex);
         if (stable(desiredRegex) === stable(fresh.regex)) return;
         await writeHost(() =>
           host.updateRegex((rows) => {
             checkContext(rejectComparison);
             if (stable(rows) !== stable(fresh.regex)) rejectComparison("当前角色卡的正则已变化，请重新检查");
-            verifyRuleScope(host, plan.cleanup.regexRows, regex);
+            verifyRuleScope(host, effectiveCleanup.regexRows, regex);
             return propose(desiredRegex);
           }),
         );
@@ -697,7 +719,7 @@ export async function applyPlan(
         await applyBooks();
       } else if (
         (intent.action === "uninstall" || (intent.action === "update" && !regex.length)) &&
-        hasLegacyRegexManifestCleanup(fresh, old, plan.cleanup)
+        hasLegacyRegexManifestCleanup(fresh, old, effectiveCleanup)
       ) {
         // Remove character regexes before cleaning legacy regex manifests in worldbooks
         // so a failed regex deletion never orphans unowned UUID regexes.

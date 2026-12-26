@@ -64,6 +64,13 @@ export async function confirmBatchPreview(
       detail: `${hostRiskNotices.map((notice) => notice.message).join(" ")} 请单独预览后确认。`,
     };
   }
+  if ((preview.duplicateCollisions?.length ?? 0) > 0) {
+    await bridge.cancel(preview.previewId).catch(() => undefined);
+    return {
+      status: "skipped",
+      detail: "检测到与其他已安装作品同名的条目冲突，请单独预览并确认是否覆盖。",
+    };
+  }
   const anomalies = previewAnomalies(preview);
   const allowedAnomalyKinds = options.allowedAnomalyKinds;
   const unconfirmedAnomalies =

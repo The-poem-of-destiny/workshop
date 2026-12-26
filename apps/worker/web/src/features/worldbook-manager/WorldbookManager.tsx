@@ -3,12 +3,12 @@ import { useId, useMemo } from "react";
 import type { WorldbookBridge } from "../../lib/worldbook-bridge";
 import type { InstalledItem } from "../installed/Installed";
 import type { HostContext } from "../installed/useHostConnection";
-import { RegexManagerTab } from "./RegexManagerTab";
+import { type RegexInitialFilter, RegexManagerTab } from "./RegexManagerTab";
 import { type WorldbookInitialProjectFilter, WorldbookTreeTab } from "./WorldbookTreeTab";
 
 export type WorldbookManagerTabId = "worldbooks" | "regexes";
 
-export type { WorldbookInitialProjectFilter };
+export type { RegexInitialFilter, WorldbookInitialProjectFilter };
 
 export function WorldbookManager({
   activeTab,
@@ -18,6 +18,8 @@ export function WorldbookManager({
   installedItems,
   initialProjectFilter,
   onClearInitialProjectFilter,
+  initialRegexFilter,
+  onClearInitialRegexFilter,
   isMobile,
   onDirtyChange,
   onHostMutated,
@@ -29,6 +31,8 @@ export function WorldbookManager({
   installedItems: InstalledItem[];
   initialProjectFilter: WorldbookInitialProjectFilter | null;
   onClearInitialProjectFilter: () => void;
+  initialRegexFilter?: RegexInitialFilter | null;
+  onClearInitialRegexFilter?: () => void;
   isMobile: boolean;
   onDirtyChange: (dirty: boolean) => void;
   onHostMutated: () => void;
@@ -99,6 +103,8 @@ export function WorldbookManager({
           bridge={bridge}
           characterName={context?.characterName ?? null}
           projectTitleMap={projectTitleMap}
+          initialFilter={initialRegexFilter ?? null}
+          onClearInitialFilter={onClearInitialRegexFilter}
           onDirtyChange={onDirtyChange}
           onHostMutated={onHostMutated}
         />

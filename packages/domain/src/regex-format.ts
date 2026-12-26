@@ -42,6 +42,29 @@ export function formatRegexScriptName(rawName: string, context?: RegexFormatCont
   return `[工坊]${groupPrefix}${rest}`;
 }
 
+/** Return true when a regex script name uses a leading `[工坊]`/`[WS]` prefix tag. */
+export function hasWorkshopRegexPrefix(name: string): boolean {
+  if (typeof name !== "string") return false;
+  return LEADING_WORKSHOP_PREFIX.test(name.trim());
+}
+
+/** Extract the bracket group name from a `[工坊][group]...` regex script name, or null when ungrouped. */
+export function extractWorkshopRegexGroup(name: string): string | null {
+  if (!hasWorkshopRegexPrefix(name)) return null;
+  const rest = name.trim().replace(LEADING_WORKSHOP_PREFIX, "").trim();
+  const bracketMatch = /^\[([^[\]]+)\]/.exec(rest);
+  if (bracketMatch) {
+    const group = bracketMatch[1]!.trim();
+    return group || null;
+  }
+  const legacySep = /^(.+?)\s+-\s+/.exec(rest);
+  if (legacySep) {
+    const group = legacySep[1]!.trim();
+    return group || null;
+  }
+  return null;
+}
+
 /** Strip leading `[工坊]`/`[WS]` and its group or legacy title prefix for duplicate-name warning comparisons. */
 export function normalizeRegexBaseName(name: string): string {
   if (typeof name !== "string") return "";

@@ -9,6 +9,7 @@ import type {
   WorldbookToggleChange,
   WorldbookToggleResult,
 } from "@workshop/contracts";
+import { hasWorkshopRegexPrefix } from "@workshop/domain";
 import { type ConflictMatchItem, detectConflicts } from "@workshop/domain/conflict-detection";
 import { resolveEffectiveRelations } from "@workshop/domain/destined-meta";
 import {
@@ -400,7 +401,7 @@ export function filterRegexSummaries(
   return regexes.filter((item) => {
     if (filters.status === "enabled" && !item.enabled) return false;
     if (filters.status === "disabled" && item.enabled) return false;
-    if (filters.workshopOnly && !item.workshopProjectId) return false;
+    if (filters.workshopOnly && !item.workshopProjectId && !hasWorkshopRegexPrefix(item.scriptName)) return false;
     if (filters.projectId && item.workshopProjectId !== filters.projectId) return false;
     if (query) {
       const nameHit = item.scriptName.toLowerCase().includes(query);

@@ -317,6 +317,7 @@ describe("cw:preview-install contract", () => {
     const allAnomalyKinds: readonly InstallAnomalyKind[] = [
       "existing_copy",
       "duplicate_entries",
+      "duplicate_name_overwrite",
       "legacy_format",
       "interrupted_record",
       "corrupted_artifact",
@@ -1104,6 +1105,164 @@ describe("source trust and exact-origin enforcement in createInstallBridge", () 
       const legacyConfirmed = await bridge.confirm("pv-legacy");
       expect(legacyConfirmed.conflictReport).toBeUndefined();
       await expect(bridge.confirm("pv-bad-confirm")).rejects.toBeInstanceOf(UncertainInstallError);
+    } finally {
+      bridge.dispose();
+    }
+  });
+
+  it("validates unmanaged groups on scan, duplicateCollisions on preview, and overwriteDuplicateTokens on confirm", async () => {
+    const validScan = wireClone(
+      makeFullScan({
+        unmanaged: [
+          {
+            id: "unmanaged:wb:命定之诗:手导扩展",
+            kind: "worldbook",
+            location: { worldbook: "命定之诗", character: null },
+            groupName: "手导扩展",
+            entryCount: 3,
+            enabledCount: 2,
+            entryNames: ["[工坊][DLC][玩法机制][手导扩展]条目A"],
+            tokenEstimate: makeTokenEstimate(),
+          },
+          {
+            id: "unmanaged:regex:主角.png:",
+            kind: "regex",
+            location: { worldbook: null, character: "主角.png" },
+            groupName: null,
+            entryCount: 1,
+            enabledCount: 1,
+            entryNames: ["[WS]未分组正则"],
+          },
+        ],
+      }),
+    );
+    expect(isInstallScan(validScan)).toBe(true);
+
+    // Reject malformed unmanaged shapes.
+    const badScans: unknown[] = [
+      { ...validScan, unmanaged: [{ ...validScan.unmanaged![0]!, id: "" }] },
+      { ...validScan, unmanaged: [{ ...validScan.unmanaged![0]!, kind: "start" }] },
+      { ...validScan, unmanaged: [{ ...validScan.unmanaged![0]!, enabledCount: -1 }] },
+      { ...validScan, unmanaged: [{ ...validScan.unmanaged![0]!, entryNames: [123] }] },
+      { ...validScan, unmanaged: [{ ...validScan.unmanaged![0]!, tokenEstimate: { schemaVersion: 2 } }] },
+    ];
+    for (const bad of badScans) {
+      expect(isInstallScan(bad)).toBe(false);
+    }
+
+    // mergeInstallationScan keeps unmanaged groups from unscanned worldbooks and replaces scanned scope.
+    const merged = mergeInstallationScan(validScan, {
+      instances: [],
+      scope: {
+        worldbooks: ["其他书"],
+        character: "主角.png",
+        regex: "current-character-only",
+        otherCharacters: "not-scanned",
+      },
+      failures: [],
+      ambiguous: [],
+      unmanaged: [
+        {
+          id: "unmanaged:wb:其他书:新手动组",
+          kind: "worldbook",
+          location: { worldbook: "其他书", character: null },
+          groupName: "新手动组",
+          entryCount: 1,
+          enabledCount: 1,
+          entryNames: ["[工坊][DLC][角色][新手动组]条"],
+        },
+      ],
+    });
+    expect(merged.unmanaged?.map((item) => item.id)).toEqual([
+      "unmanaged:wb:命定之诗:手导扩展",
+      "unmanaged:wb:其他书:新手动组",
+    ]);
+
+    const previewPayload: InstallPreview = {
+      previewId: "pv-dup",
+      instanceId: "inst-new",
+      action: "install",
+      instance: null,
+      target: { worldbook: "命定之诗", character: "主角.png" },
+      playerChanges: [],
+      changes: [],
+      anomalies: [
+        {
+          kind: "duplicate_name_overwrite",
+          scope: "worldbook",
+          summary: "将覆盖 1 条同名未托管世界书条目",
+          count: 1,
+          location: "命定之诗",
+        },
+      ],
+      duplicateCollisions: [
+        {
+          token: "dup-wb-1",
+          kind: "worldbook",
+          location: "命定之诗",
+          entryName: "[工坊][DLC][角色][冲突]条目",
+          ownerProjectId: "proj-other",
+          count: 2,
+        },
+        {
+          token: "dup-rx-1",
+          kind: "regex",
+          location: "主角.png",
+          entryName: "[工坊][冲突]正则",
+          ownerProjectId: "proj-other-2",
+          count: 1,
+        },
+      ],
+    };
+
+    const badCollisions: unknown[] = [
+      { ...previewPayload, duplicateCollisions: [{ ...previewPayload.duplicateCollisions![0]!, token: "" }] },
+      { ...previewPayload, duplicateCollisions: [{ ...previewPayload.duplicateCollisions![0]!, kind: "start" }] },
+      { ...previewPayload, duplicateCollisions: [{ ...previewPayload.duplicateCollisions![0]!, location: "" }] },
+      { ...previewPayload, duplicateCollisions: [{ ...previewPayload.duplicateCollisions![0]!, ownerProjectId: "" }] },
+      { ...previewPayload, duplicateCollisions: [{ ...previewPayload.duplicateCollisions![0]!, count: 0 }] },
+    ];
+    let badIndex = 0;
+    const captured: Record<string, unknown>[] = [];
+    const { bridge } = setupBridgeHarness({
+      timeoutMs: 100,
+      onPostMessage: ({ payload }, emit, trustedHost) => {
+        captured.push(payload);
+        if (payload.type === "cw:preview-install") {
+          const result = badIndex < badCollisions.length ? badCollisions[badIndex++] : wireClone(previewPayload);
+          emit({
+            origin: HOST_ORIGIN,
+            source: trustedHost,
+            data: { type: "cw:preview-install-result", requestId: payload.requestId, ok: true, result },
+          });
+        } else if (payload.type === "cw:confirm-install") {
+          emit({
+            origin: HOST_ORIGIN,
+            source: trustedHost,
+            data: {
+              type: "cw:confirm-install-result",
+              requestId: payload.requestId,
+              ok: true,
+              result: { instanceId: "inst-new", action: "install", scan: validScan },
+            },
+          });
+        }
+      },
+    });
+    try {
+      for (let i = 0; i < badCollisions.length; i += 1) {
+        await expect(bridge.preview({ action: "install" } as InstallIntent)).rejects.toThrow("格式无效");
+      }
+      const preview = await bridge.preview({ action: "install" } as InstallIntent);
+      expect(preview.anomalies?.[0]?.kind).toBe("duplicate_name_overwrite");
+      expect(preview.duplicateCollisions).toEqual(previewPayload.duplicateCollisions);
+
+      await bridge.confirm("pv-dup", { overwriteDuplicateTokens: ["dup-wb-1"] });
+      expect(captured.at(-1)).toMatchObject({
+        type: "cw:confirm-install",
+        previewId: "pv-dup",
+        conflictOptions: { overwriteDuplicateTokens: ["dup-wb-1"] },
+      });
     } finally {
       bridge.dispose();
     }

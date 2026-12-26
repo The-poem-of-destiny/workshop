@@ -180,4 +180,134 @@ test("discover cooperatively yields across worldbooks and batches while producin
   const realYieldResult = await discover(snapshot, undefined, { sliceBudgetMs: 0 });
   assert.equal(macrotaskRan, true);
   assert.deepEqual(realYieldResult.scan, unsliced.scan);
+  assert.equal("unmanaged" in unsliced.scan, false);
+});
+
+test("discover collects unmanaged [工坊]/[WS] worldbook & character regex groups while excluding owned, damaged, normal, and global entries", async () => {
+  const result = await discover({
+    names: ["BookB", "BookA"],
+    character: "hero.png",
+    books: new Map([
+      [
+        "BookB",
+        [
+          { uid: 1, name: "[工坊]散落条目", enabled: true, content: "无标记散落正文" },
+          { uid: 2, name: "[WS][DLC][角色][星海]角色B", enabled: false, content: "旧WS散落正文" },
+          { uid: 3, name: "[工坊][DLC][角色][星海]角色A", enabled: true, content: "已停用测试" },
+        ],
+      ],
+      [
+        "BookA",
+        [
+          {
+            uid: 10,
+            name: "[工坊]创意工坊项目注册表",
+            enabled: false,
+            content: "<%#\nworkshop_index:\n  version: 1\n  projects: []\n%>",
+          },
+          {
+            uid: 11,
+            name: "[工坊][DLC][角色][已装组]已托管",
+            enabled: true,
+            content:
+              "正文\n<%#\nworkshop_entry:\n  version: 1\n  project_id: owned-proj\n  entry_key: k1\n  version_id: v1\n%>",
+          },
+          {
+            uid: 12,
+            name: "[工坊][损坏组]损坏标记",
+            enabled: true,
+            content: "正文\n<%#\nworkshop_entry:\n  version: 1\n%>",
+          },
+          { uid: 13, name: "矮人锻造工坊", enabled: true, content: "普通世界书条目" },
+          { uid: 14, name: "[工坊][组甲]第一条", enabled: true, content: "甲1" },
+          { uid: 15, name: "[WS][DLC][事件][组甲]第二条", enabled: false, content: "甲2" },
+        ],
+      ],
+    ]),
+    regex: [
+      { id: "rx-plain", script_name: "普通正则", enabled: true, replace_string: "x" },
+      { id: "rx-global", script_name: "[工坊][全局组]全局规则", enabled: true, replace_string: "x" },
+      {
+        id: "rx-owned",
+        script_name: "[工坊][星海]已托管正则",
+        enabled: true,
+        replace_string: "poem-workshop-regex-meta:v1\n{}",
+      },
+      { id: "rx-unversioned", script_name: "[工坊][损坏]无版本", enabled: true, replace_string: "x" },
+      { id: "rx-unmanaged-1", script_name: "[工坊][星海]状态栏", enabled: true, replace_string: "a" },
+      { id: "rx-unmanaged-2", scriptName: "[WS][星海]隐藏标签", disabled: true, replaceString: "b" },
+      { id: "rx-unmanaged-ungrouped", script_name: "[工坊]裸正则", enabled: true, replace_string: "c" },
+    ].map((row) => (row.id === "rx-unversioned" ? { ...row, id: "creative_workshop:broken:1" } : row)),
+    globalRegexIds: ["rx-global"],
+    failures: [],
+    bindings: {},
+    records: {},
+  });
+
+  const unmanaged = result.scan.unmanaged;
+  assert.ok(Array.isArray(unmanaged));
+  assert.deepEqual(
+    unmanaged.map((g) => ({
+      id: g.id,
+      kind: g.kind,
+      location: g.location,
+      groupName: g.groupName,
+      entryCount: g.entryCount,
+      enabledCount: g.enabledCount,
+      entryNames: g.entryNames,
+      hasTokens: Boolean(g.tokenEstimate),
+    })),
+    [
+      {
+        id: "worldbook:BookA\0组甲",
+        kind: "worldbook",
+        location: { worldbook: "BookA", character: null },
+        groupName: "组甲",
+        entryCount: 2,
+        enabledCount: 1,
+        entryNames: ["[工坊][组甲]第一条", "[WS][DLC][事件][组甲]第二条"],
+        hasTokens: true,
+      },
+      {
+        id: "worldbook:BookB\0星海",
+        kind: "worldbook",
+        location: { worldbook: "BookB", character: null },
+        groupName: "星海",
+        entryCount: 2,
+        enabledCount: 1,
+        entryNames: ["[WS][DLC][角色][星海]角色B", "[工坊][DLC][角色][星海]角色A"],
+        hasTokens: true,
+      },
+      {
+        id: "worldbook:BookB\0",
+        kind: "worldbook",
+        location: { worldbook: "BookB", character: null },
+        groupName: null,
+        entryCount: 1,
+        enabledCount: 1,
+        entryNames: ["[工坊]散落条目"],
+        hasTokens: true,
+      },
+      {
+        id: "regex:hero.png\0星海",
+        kind: "regex",
+        location: { worldbook: null, character: "hero.png" },
+        groupName: "星海",
+        entryCount: 2,
+        enabledCount: 1,
+        entryNames: ["[工坊][星海]状态栏", "[WS][星海]隐藏标签"],
+        hasTokens: false,
+      },
+      {
+        id: "regex:hero.png\0",
+        kind: "regex",
+        location: { worldbook: null, character: "hero.png" },
+        groupName: null,
+        entryCount: 1,
+        enabledCount: 1,
+        entryNames: ["[工坊]裸正则"],
+        hasTokens: false,
+      },
+    ],
+  );
 });

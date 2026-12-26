@@ -4,6 +4,7 @@ import type {
   InstallCompletion,
   InstallConfirmOptions,
   InstallDiff,
+  InstallDuplicateCollision,
   InstallInstance,
   InstallIntent,
   InstallLocation,
@@ -13,6 +14,7 @@ import type {
   InstallPreviewNoticeKind,
   InstallScan,
   InstallTokenSummary,
+  InstallUnmanagedGroup,
   InstallWriteOutcome,
   ManualAssociation,
   ManualCandidatePage,
@@ -218,6 +220,39 @@ function isAmbiguousRepair(value: unknown): boolean {
   );
 }
 
+function isInstallUnmanagedGroup(value: unknown): value is InstallUnmanagedGroup {
+  return (
+    isRecord(value) &&
+    typeof value.id === "string" &&
+    value.id.length > 0 &&
+    (value.kind === "worldbook" || value.kind === "regex") &&
+    isInstallLocation(value.location) &&
+    (typeof value.groupName === "string" || value.groupName === null) &&
+    isNonNegativeInt(value.entryCount) &&
+    isNonNegativeInt(value.enabledCount) &&
+    Array.isArray(value.entryNames) &&
+    value.entryNames.every((name) => typeof name === "string") &&
+    (value.tokenEstimate === undefined || isWorldbookTokenEstimate(value.tokenEstimate))
+  );
+}
+
+function isInstallDuplicateCollision(value: unknown): value is InstallDuplicateCollision {
+  return (
+    isRecord(value) &&
+    typeof value.token === "string" &&
+    value.token.length > 0 &&
+    (value.kind === "worldbook" || value.kind === "regex") &&
+    typeof value.location === "string" &&
+    value.location.length > 0 &&
+    typeof value.entryName === "string" &&
+    typeof value.ownerProjectId === "string" &&
+    value.ownerProjectId.length > 0 &&
+    typeof value.count === "number" &&
+    Number.isSafeInteger(value.count) &&
+    value.count >= 1
+  );
+}
+
 export function isInstallScan(value: unknown): value is InstallScan {
   if (!isRecord(value) || !Array.isArray(value.instances) || !value.instances.every(isInstallInstance)) return false;
   if (!isRecord(value.scope) || !Array.isArray(value.scope.worldbooks)) return false;
@@ -226,6 +261,12 @@ export function isInstallScan(value: unknown): value is InstallScan {
   if (value.scope.regex !== undefined && value.scope.regex !== "current-character-only") return false;
   if (value.scope.otherCharacters !== undefined && value.scope.otherCharacters !== "not-scanned") return false;
   if (value.tokenSummary !== undefined && !isInstallTokenSummary(value.tokenSummary)) return false;
+  if (
+    value.unmanaged !== undefined &&
+    (!Array.isArray(value.unmanaged) || !value.unmanaged.every(isInstallUnmanagedGroup))
+  ) {
+    return false;
+  }
   if (
     !Array.isArray(value.failures) ||
     !value.failures.every((f) => isRecord(f) && typeof f.location === "string" && typeof f.reason === "string")
@@ -250,6 +291,7 @@ export function isInstallScan(value: unknown): value is InstallScan {
 const VALID_ANOMALY_KIND_MAP: Record<InstallAnomalyKind, true> = {
   existing_copy: true,
   duplicate_entries: true,
+  duplicate_name_overwrite: true,
   legacy_format: true,
   interrupted_record: true,
   corrupted_artifact: true,
@@ -433,6 +475,9 @@ function isValidBridgeResult(type: string, result: unknown): boolean {
         result.changes.every(isInstallDiff) &&
         (result.anomalies === undefined ||
           (Array.isArray(result.anomalies) && result.anomalies.every(isInstallPreviewAnomaly))) &&
+        (result.duplicateCollisions === undefined ||
+          (Array.isArray(result.duplicateCollisions) &&
+            result.duplicateCollisions.every(isInstallDuplicateCollision))) &&
         (result.notices === undefined ||
           (Array.isArray(result.notices) && result.notices.every(isInstallPreviewNotice))) &&
         (result.warnings === undefined ||
