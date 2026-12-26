@@ -163,15 +163,27 @@ function parseRegexText(
     const message = reason instanceof Error ? reason.message : String(reason);
     return { ok: false, error: `不是有效的 JSON：${message}` };
   }
-  const validation = validateProjectContent(root, "regex");
+  // Export containers are an import format. Storage and per-rule deletion expect a rule or a flat array.
+  const record = asRecord(root);
+  let wrapped: unknown[] | undefined;
+  if (record && !["scriptName", "script_name", "replaceString", "replace_string"].some((key) => key in record)) {
+    const lists = ["regex_scripts", "regexScripts", "scripts"].filter((key) => key in record);
+    if (lists.length) {
+      const rules = record[lists[0]!];
+      if (lists.length !== 1 || "entries" in record || !Array.isArray(rules)) {
+        return { ok: false, error: "无法确定正则文件中的规则列表" };
+      }
+      wrapped = rules;
+    }
+  }
+  const validation = validateProjectContent(wrapped ?? root, "regex");
   if (!validation.valid) return { ok: false, error: validation.error };
-  const raw = extractProjectEntries(root, "regex").map(({ entry }) => entry);
-  const needsArraySerialization = !Array.isArray(root) && !(raw.length === 1 && raw[0] === root);
+  const raw = wrapped ?? (Array.isArray(root) ? root : [root]);
   return {
     ok: true,
     value: {
       raw,
-      needsArraySerialization,
+      needsArraySerialization: Boolean(wrapped),
       entries: raw.map((entry, index) => normalizeRegexEntry(entry, index)),
     },
   };
@@ -236,7 +248,7 @@ export async function loadRegexAsset(file: File): Promise<ParseResult<RegexAsset
     value: {
       kind: "regex",
       file,
-      text,
+      text: parsed.value.needsArraySerialization ? JSON.stringify(parsed.value.raw) : text,
       raw: parsed.value.raw,
       needsArraySerialization: parsed.value.needsArraySerialization,
       entries: parsed.value.entries,
@@ -293,10 +305,13 @@ export async function loadStartAsset(file: File, projectId?: string | null): Pro
 export function mergedRegexUpload(assets: readonly RegexAsset[]): File | null {
   const first = assets[0];
   if (!first) return null;
-  if (assets.length === 1 && !first.needsArraySerialization) return first.file;
+  if (assets.length === 1) {
+    return first.needsArraySerialization
+      ? new File([first.text], first.file.name, { type: "application/json" })
+      : first.file;
+  }
   const raw = assets.flatMap((asset) => asset.raw);
-  const fileName = assets.length === 1 ? first.file.name : `merged-regex-${assets.length}-files.json`;
-  return new File([JSON.stringify(raw, null, 2)], fileName, {
+  return new File([JSON.stringify(raw, null, 2)], `merged-regex-${assets.length}-files.json`, {
     type: "application/json",
   });
 }

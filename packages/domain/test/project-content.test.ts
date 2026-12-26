@@ -251,50 +251,6 @@ describe("project entry identity and validation", () => {
     ).toEqual({ valid: true, entryCount: 2 });
   });
 
-  it("accepts single regex wrapper containers while rejecting ambiguous, empty, or invalid container payloads", () => {
-    const r1 = { id: "r1", scriptName: "规则一", replaceString: "a" };
-    const r2 = { id: "r2", scriptName: "规则二", replaceString: "b" };
-
-    for (const key of ["regex_scripts", "regexScripts", "scripts"] as const) {
-      const wrapped = { [key]: [r1, r2] };
-      expect(validateProjectContent(wrapped, "regex")).toEqual({ valid: true, entryCount: 2 });
-      expect(extractProjectEntries(wrapped, "regex").map((ref) => ref.entryKey)).toEqual(["id:r1", "id:r2"]);
-    }
-
-    // Single rule with unrelated `scripts` metadata must not be treated as a wrapper container.
-    const singleWithScriptsField = { ...r1, scripts: [] };
-    expect(validateProjectContent(singleWithScriptsField, "regex")).toEqual({ valid: true, entryCount: 1 });
-    expect(extractProjectEntries(singleWithScriptsField, "regex")).toHaveLength(1);
-
-    // Ambiguous multiple containers, empty containers, duplicate keys, and internal metadata records are rejected.
-    expect(validateProjectContent({ regex_scripts: [r1], scripts: [r2] }, "regex")).toEqual({
-      valid: false,
-      entryCount: 0,
-      error: "无法确定正则文件中的规则列表",
-    });
-    expect(extractProjectEntries({ regex_scripts: [r1], scripts: [r2] }, "regex")).toEqual([]);
-    expect(validateProjectContent({ regex_scripts: [] }, "regex").valid).toBe(false);
-    expect(validateProjectContent({ regex_scripts: [r1, { ...r1, scriptName: "重复ID" }] }, "regex").valid).toBe(false);
-    expect(
-      validateProjectContent(
-        { regex_scripts: [{ id: "m", scriptName: "内部记录", replaceString: "poem-workshop-regex-meta:v1\n{}" }] },
-        "regex",
-      ).valid,
-    ).toBe(false);
-
-    // Cross-slot detection recognizes wrapped regex containers when uploaded as worldbook or start pack.
-    expect(validateProjectContent({ regex_scripts: [r1] }, "worldbook")).toEqual({
-      valid: false,
-      entryCount: 0,
-      error: "检测到正则 JSON，请上传到正则文件",
-    });
-    expect(validateProjectContent({ regex_scripts: [r1] }, "start")).toEqual({
-      valid: false,
-      entryCount: 0,
-      error: "检测到正则 JSON，请上传到正则文件",
-    });
-  });
-
   it("rejects an open EJS comment that would swallow the appended installation identity", () => {
     const entries = [{ content: "<%# first %> next <%#" }];
     expect(validateProjectContent({ entries }, "worldbook").valid).toBe(false);

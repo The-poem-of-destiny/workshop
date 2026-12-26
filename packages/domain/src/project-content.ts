@@ -43,28 +43,11 @@ type EntryRef = {
 const MAX_PROJECT_ENTRIES = 2000;
 const MAX_PROJECT_ENTRY_KEY_LENGTH = 2000;
 const MAX_PROJECT_ENTRY_NAME_LENGTH = 2000;
-const REGEX_CONTAINER_KEYS = ["regex_scripts", "regexScripts", "scripts"] as const;
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return value !== null && typeof value === "object" && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : null;
-}
-
-function isSingleRegexRuleCandidate(record: Record<string, unknown>): boolean {
-  return "scriptName" in record || "script_name" in record || "replaceString" in record || "replace_string" in record;
-}
-
-function extractRegexContainerValues(record: Record<string, unknown>): {
-  values: unknown[] | null;
-  ambiguous: boolean;
-} {
-  // Never reinterpret a single rule's custom metadata as a wrapper container.
-  if (isSingleRegexRuleCandidate(record)) return { values: null, ambiguous: false };
-  const containers = REGEX_CONTAINER_KEYS.map((key) => record[key]).filter(Array.isArray);
-  if (containers.length === 1) return { values: containers[0]!, ambiguous: false };
-  if (containers.length > 1) return { values: null, ambiguous: true };
-  return { values: null, ambiguous: false };
 }
 
 function primitiveId(value: unknown): string | null {
@@ -119,21 +102,6 @@ export function extractProjectEntries(raw: unknown, kind: ProjectEntryKind): Ent
 
   const record = asRecord(raw);
   if (!record) return [];
-
-  if (kind === "regex") {
-    const container = extractRegexContainerValues(record);
-    if (container.ambiguous) return [];
-    if (container.values !== null) {
-      return container.values
-        .map((value, index) => ({ value: asRecord(value), index }))
-        .filter((item): item is { value: Record<string, unknown>; index: number } => item.value !== null)
-        .map(({ value, index }) => ({
-          entry: value,
-          entryKey: getProjectEntryKey(kind, value, index),
-          index,
-        }));
-    }
-  }
 
   // A single exported rule may include unrelated metadata named "entries".
   const entries = kind === "regex" && isProjectRegexEntry(record) ? null : record.entries;
@@ -220,14 +188,9 @@ function getWorldbookImportValues(raw: unknown): unknown[] | null {
   return null;
 }
 
-function getRegexImportValues(raw: unknown): { values: unknown[] | null; ambiguous: boolean } {
-  if (Array.isArray(raw)) return { values: raw, ambiguous: false };
-  const record = asRecord(raw);
-  if (!record) return { values: null, ambiguous: false };
-  const container = extractRegexContainerValues(record);
-  if (container.ambiguous) return { values: null, ambiguous: true };
-  if (container.values !== null) return { values: container.values, ambiguous: false };
-  return { values: [record], ambiguous: false };
+function getRegexImportValues(raw: unknown): unknown[] | null {
+  if (Array.isArray(raw)) return raw;
+  return asRecord(raw) ? [raw] : null;
 }
 
 function isNonEmptyString(value: unknown): value is string {
@@ -282,7 +245,7 @@ export function matchRegexKeys(
 }
 
 function isSillyTavernRegexJson(raw: unknown): boolean {
-  const { values } = getRegexImportValues(raw);
+  const values = getRegexImportValues(raw);
   return values !== null && values.length > 0 && values.every(isProjectRegexEntry);
 }
 
@@ -410,10 +373,7 @@ export function validateProjectContent(
   if (kind === "start") return validateStartProjectContent(raw);
   if (kind === "worldbook") return validateWorldbookProjectContent(raw, context);
 
-  const { values, ambiguous } = getRegexImportValues(raw);
-  if (ambiguous) {
-    return { valid: false, entryCount: 0, error: "无法确定正则文件中的规则列表" };
-  }
+  const values = getRegexImportValues(raw);
   if (values === null) {
     return { valid: false, entryCount: 0, error: "不支持的正则 JSON 结构" };
   }

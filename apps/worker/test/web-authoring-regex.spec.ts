@@ -1,3 +1,4 @@
+import { validateProjectContent } from "@workshop/domain";
 import { describe, expect, it } from "vitest";
 import { loadRegexAsset, mergedRegexUpload } from "../web/src/features/projects/authoring/preview";
 import {
@@ -8,47 +9,41 @@ import {
 } from "../web/src/features/projects/authoring/regexSelection";
 
 describe("authoring regex container loading and upload serialization", () => {
-  it("loads regex_scripts, regexScripts, and scripts containers and serializes them as a flat JSON array", async () => {
-    const ruleA = { id: "a", scriptName: "规则A", findRegex: "/a/", replaceString: "1" };
-    const ruleB = { id: "b", scriptName: "规则B", findRegex: "/b/", replaceString: "2" };
+  it("only accepts export containers through import so both rules without IDs remain individually editable", async () => {
+    const ruleA = { scriptName: "规则A", findRegex: "/a/", replaceString: "1" };
+    const ruleB = { scriptName: "规则B", findRegex: "/b/", replaceString: "2" };
 
     for (const key of ["regex_scripts", "regexScripts", "scripts"] as const) {
-      const file = new File([JSON.stringify({ [key]: [ruleA, ruleB] })], `${key}.json`, {
-        type: "application/json",
-      });
+      const wrapped = { [key]: [ruleA, ruleB] };
+      expect(validateProjectContent(wrapped, "regex").valid).toBe(false);
+      const file = new File([JSON.stringify(wrapped)], `${key}.json`, { type: "application/json" });
       const loaded = await loadRegexAsset(file);
       expect(loaded.ok).toBe(true);
       if (!loaded.ok) continue;
-      expect(loaded.value.entries.map((entry) => entry.scriptName)).toEqual(["规则A", "规则B"]);
-
-      const upload = mergedRegexUpload([loaded.value]);
-      expect(upload).not.toBeNull();
-      expect(JSON.parse(await upload!.text())).toEqual([ruleA, ruleB]);
+      const upload = JSON.parse(await mergedRegexUpload([loaded.value])!.text());
+      expect(upload).toEqual([ruleA, ruleB]);
+      expect(JSON.parse(loaded.value.text)).toEqual(upload);
+      expect(validateProjectContent(upload, "regex")).toEqual({ valid: true, entryCount: 2 });
     }
   });
 
-  it("preserves an already-flat single regex file verbatim and rejects ambiguous multi-container files", async () => {
-    const flatFile = new File([JSON.stringify([{ id: "a", scriptName: "规则A", replaceString: "1" }])], "flat.json", {
-      type: "application/json",
-    });
-    const flat = await loadRegexAsset(flatFile);
-    expect(flat.ok).toBe(true);
-    if (flat.ok) {
-      expect(mergedRegexUpload([flat.value])).toBe(flatFile);
+  it("keeps single-rule metadata intact and rejects ambiguous or invalid lists without dropping rules", async () => {
+    const rule = { id: "a", scriptName: "规则A", replaceString: "1" };
+    for (const raw of [[rule], { ...rule, scripts: [] }]) {
+      const file = new File([JSON.stringify(raw)], "flat.json");
+      const loaded = await loadRegexAsset(file);
+      expect(loaded.ok).toBe(true);
+      if (loaded.ok) expect(mergedRegexUpload([loaded.value])).toBe(file);
     }
-
-    const ambiguousFile = new File(
-      [
-        JSON.stringify({
-          regex_scripts: [{ id: "a", scriptName: "A", replaceString: "" }],
-          scripts: [{ id: "b", scriptName: "B", replaceString: "" }],
-        }),
-      ],
-      "ambiguous.json",
-      { type: "application/json" },
-    );
-    const ambiguous = await loadRegexAsset(ambiguousFile);
-    expect(ambiguous.ok).toBe(false);
+    for (const raw of [
+      { scripts: [rule], regex_scripts: [rule] },
+      { scripts: [rule], entries: [] },
+      { scripts: [rule, null] },
+      { scripts: [rule, rule] },
+      { scriptName: "缺少替换内容", scripts: [rule] },
+    ]) {
+      expect((await loadRegexAsset(new File([JSON.stringify(raw)], "invalid.json"))).ok).toBe(false);
+    }
   });
 });
 
