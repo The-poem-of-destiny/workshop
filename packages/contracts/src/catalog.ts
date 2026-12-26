@@ -726,10 +726,16 @@ const homeSection = <T extends z.ZodType>(data: T) =>
     z.object({ ok: z.literal(false), error: errorResponseSchema.shape.error }),
   ]);
 
+export const turnstilePublicConfigSchema = z.object({
+  enabled: z.boolean(),
+  siteKey: z.string().nullable(),
+});
+
 export const homeResponseSchema = z.object({
   site: homeSection(siteSettingsSchema),
   discovery: homeSection(discoveryResponseSchema),
   projects: homeSection(projectListResponseSchema),
+  turnstile: turnstilePublicConfigSchema.optional(),
 });
 
 export type HomeResponse = z.infer<typeof homeResponseSchema>;

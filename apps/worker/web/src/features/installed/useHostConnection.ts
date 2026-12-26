@@ -167,6 +167,9 @@ export function useHostConnection({
   const markHostMutated = useCallback((): void => {
     requestHostContext("cw:request-context");
   }, [requestHostContext]);
+  const invalidateCompatibility = useCallback((): void => {
+    postToHost({ type: "cw:invalidate-compatibility" });
+  }, [postToHost]);
   function prepareInstallInspection(): void {
     setConversionReceipt(null);
     setRepairReceipt(null);
@@ -193,6 +196,7 @@ export function useHostConnection({
     pushToast,
     dismissToastByKey,
     requestHostContext,
+    invalidateCompatibility,
     onCompleted: updateInstallationScan,
   });
   async function rescanInstalls(worldbooks?: string[]): Promise<void> {

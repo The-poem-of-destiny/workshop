@@ -7,6 +7,7 @@ import {
 } from "@workshop/contracts/install";
 import { WORLDBOOK_MANAGER_PROTOCOL } from "@workshop/contracts/worldbook-manager";
 import { createComparisonCache } from "./comparison-cache.js";
+import { createCompatibilityCache, probeInstallCompatibility } from "./compatibility-cache.js";
 import { describeWindowSizeFailure, logHelp, logProblem, setClientLabel, setWebRevision } from "./diagnostics.js";
 import {
   hostWindow,
@@ -43,6 +44,7 @@ const CLIENT_BUILD_TOKEN = __CW_CLIENT_BUILD_TOKEN__;
 const CLIENT_BUILT_AT = __CW_CLIENT_BUILT_AT__;
 const originSettings = createOriginSettings(() => getSillyTavernContext()?.accountStorage);
 const workshopOrigin = originSettings.current;
+const compatibilityCache = createCompatibilityCache();
 function randomUuid(): string {
   if (typeof globalThis.crypto?.randomUUID === "function") return globalThis.crypto.randomUUID();
   const bytes = new Uint8Array(16);
@@ -479,92 +481,19 @@ const manualAssociations = createManualAssociations(installationHost, manualStor
 
 const worldbookManager = createTavernWorldbookManager(getSillyTavernContext, installationHost);
 
-function sanitizeCompatDiagnosticToken(value: unknown, maxLength = 80): string {
-  if (typeof value !== "string") return "";
-  const trimmed = value.trim().slice(0, maxLength);
-  return !trimmed || /[\u0000-\u0020\u007f]/.test(trimmed) ? "" : trimmed;
-}
-
-type InstallCompatibilityResult = {
-  state: "compatible" | "version_mismatch" | "client_unverified" | "channel_unavailable" | "unverified";
-  required?: string;
-  publishedAt?: string;
-  diagnostic?: string;
-};
-
-function parseCompatSuccess(result: unknown): InstallCompatibilityResult {
-  if (!result || typeof result !== "object") return { state: "unverified" };
-  const record = result as Record<string, unknown>;
-  if (record.channel !== SCRIPT_CHANNEL) return { state: "unverified" };
-  const publishedAt =
-    typeof record.publishedAt === "string" && record.publishedAt.trim() ? record.publishedAt.trim() : undefined;
-  if (record.compatible === true && record.required === CLIENT_VERSION) {
-    return { state: "compatible", ...(publishedAt ? { publishedAt } : {}) };
-  }
-  if (record.compatible === false && record.reason === "channel_unavailable") {
-    return { state: "channel_unavailable" };
-  }
-  if (record.compatible === false && record.reason === "client_unverified") {
-    return { state: "client_unverified", ...(publishedAt ? { publishedAt } : {}) };
-  }
-  if (record.compatible === false && record.reason === "version_mismatch" && typeof record.required === "string") {
-    return { state: "version_mismatch", required: record.required, ...(publishedAt ? { publishedAt } : {}) };
-  }
-  return { state: "unverified" };
-}
-
-async function readCompatErrorDiagnostic(response: Response): Promise<string | undefined> {
-  const status = typeof response.status === "number" && response.status > 0 ? response.status : 0;
-  let bodyCode = "";
-  let bodyRequestId = "";
-  try {
-    const body: unknown = await response.json();
-    const errObj =
-      body && typeof body === "object" && !Array.isArray(body) ? (body as { error?: unknown }).error : null;
-    if (errObj && typeof errObj === "object" && !Array.isArray(errObj)) {
-      bodyCode = sanitizeCompatDiagnosticToken((errObj as { code?: unknown }).code, 64);
-      bodyRequestId = sanitizeCompatDiagnosticToken((errObj as { requestId?: unknown }).requestId, 128);
-    }
-  } catch {
-    // Non-JSON error response (e.g. proxy 502 HTML).
-  }
-  const headerRequestId = sanitizeCompatDiagnosticToken(
-    response.headers?.get?.("x-request-id") || response.headers?.get?.("cf-ray"),
-    128,
-  );
-  const requestId = bodyRequestId || headerRequestId;
-  const head = [status > 0 ? `HTTP ${status}` : "", bodyCode ? `(${bodyCode})` : ""].filter(Boolean).join(" ");
-  if (requestId) return head ? `${head} · ${requestId}` : requestId;
-  return head || undefined;
-}
-
-async function checkInstallCompatibility(): Promise<InstallCompatibilityResult> {
-  const url = new URL("/api/v1/client/compatibility", workshopOrigin());
-  url.searchParams.set("version", CLIENT_VERSION);
-  url.searchParams.set("channel", SCRIPT_CHANNEL);
-  url.searchParams.set("token", CLIENT_BUILD_TOKEN);
+async function checkInstallCompatibility() {
   const timeout = createTimeoutSignal(5000);
   try {
-    const response = await fetch(url, {
-      cache: "no-store",
-      ...(timeout.signal ? { signal: timeout.signal } : {}),
+    return await probeInstallCompatibility({
+      origin: workshopOrigin(),
+      version: CLIENT_VERSION,
+      channel: SCRIPT_CHANNEL,
+      buildToken: CLIENT_BUILD_TOKEN,
+      signal: timeout.signal,
     });
-    if (response.ok) return parseCompatSuccess(await response.json());
-    const diagnostic = await readCompatErrorDiagnostic(response);
-    logProblem(
-      "CW-VERIFY",
-      "宿主通信",
-      "无法核实安装权限，服务端返回异常，仍可浏览和扫描",
-      new Error(diagnostic || `HTTP ${response.status}`),
-      "warn",
-    );
-    return { state: "unverified", ...(diagnostic ? { diagnostic } : {}) };
-  } catch (error) {
-    logProblem("CW-VERIFY", "宿主通信", "无法核实安装权限，仍可浏览和扫描", error, "warn");
   } finally {
     timeout.clear();
   }
-  return { state: "unverified" };
 }
 
 async function contextPayload() {
@@ -610,6 +539,7 @@ function closeOverlay() {
 }
 
 function teardownHost() {
+  compatibilityCache.invalidate();
   removeMenuActions?.();
   closeOverlay();
   try {
@@ -894,7 +824,7 @@ async function showOverlay(): Promise<boolean> {
 }
 
 async function verifyFrame(frame: HTMLIFrameElement) {
-  const result = await checkInstallCompatibility();
+  const result = await compatibilityCache.get(workshopOrigin(), checkInstallCompatibility);
   if (frame === activeFrame) {
     if (result.state === "compatible") verifiedFrame = frame;
     else if (result.state !== "unverified") verifiedFrame = null;
@@ -1010,6 +940,11 @@ function onMessage(
   }
   if (data.type === "cw:close") {
     if (Object.keys(data).length === 1) requestOverlayClose?.();
+    return;
+  }
+  if (data.type === "cw:invalidate-compatibility") {
+    compatibilityCache.invalidate();
+    verifiedFrame = null;
     return;
   }
   function localManual<T>(operation: () => T) {

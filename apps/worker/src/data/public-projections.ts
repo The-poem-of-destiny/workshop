@@ -1,4 +1,5 @@
 import { homeResponseSchema } from "@workshop/contracts";
+import { resolveTurnstilePublicConfig } from "@workshop/domain";
 import type { PublicRead } from "../cache/public-cache";
 import { logEvent } from "../observability";
 import { isStorageQuotaError, quotaErrorDetail, quotaExceededMessage } from "../quota-error";
@@ -41,15 +42,17 @@ export async function publicProjection(
       case "client-asset":
         return await readClientAsset(operation.asset, env);
       case "home": {
-        const home = homeResponseSchema.parse(
-          await getHome(
-            env.DB,
-            env,
-            (reason) =>
-              isStorageQuotaError(reason) ? { code: "quota_exceeded", message: quotaExceededMessage() } : null,
-            requestId,
-          ),
+        const rawHome = await getHome(
+          env.DB,
+          env,
+          (reason) =>
+            isStorageQuotaError(reason) ? { code: "quota_exceeded", message: quotaExceededMessage() } : null,
+          requestId,
         );
+        const home = homeResponseSchema.parse({
+          ...rawHome,
+          turnstile: resolveTurnstilePublicConfig(env.TURNSTILE_SITE_KEY, env.TURNSTILE_SECRET_KEY),
+        });
         const segments = [home.site, home.discovery, home.projects];
         if (segments.every((segment) => !segment.ok)) {
           const quotaSeg = segments.find((segment) => !segment.ok && segment.error.code === "quota_exceeded");

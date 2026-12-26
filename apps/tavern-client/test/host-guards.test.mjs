@@ -391,6 +391,7 @@ async function createHostHarness(options = {}) {
     $: fakeJQuery,
     SillyTavern: hostWin.SillyTavern,
     URL,
+    Date,
     TextEncoder,
     AbortController,
     AbortSignal,
@@ -931,8 +932,16 @@ test("compatibility checks map all server/network states accurately and block no
     },
   ];
 
+  const invalidateCompat = () =>
+    h.dispatchMessage({
+      origin: WORKSHOP_ORIGIN,
+      source: h.getFrame().contentWindow,
+      data: { type: "cw:invalidate-compatibility" },
+    });
+
   for (const tc of cases) {
     h.setCompatHandler(tc.handler);
+    invalidateCompat();
     const ctx = await h.sendFromFrame({ type: "cw:request-context" });
     assert.equal(ctx.connected, true, tc.name);
     assert.deepEqual(ctx.installCompatibility, tc.expected, tc.name);
@@ -984,51 +993,66 @@ test("local operations honor verifiedFrame across transient unverified network b
   assert.equal(installConfirm.ok, true);
   const instanceId = installConfirm.result.instanceId;
 
-  // 2. Simulate transient network failure (unverified).
-  h.setCompatHandler(async () => ({ ok: false, status: 502, json: async () => ({}) }));
-  const ctxDuringBlip = await h.sendFromFrame({ type: "cw:request-context" });
-  assert.equal(ctxDuringBlip.installCompatibility?.state, "unverified");
+  const invalidateCompat = () =>
+    h.dispatchMessage({
+      origin: WORKSHOP_ORIGIN,
+      source: h.getFrame().contentWindow,
+      data: { type: "cw:invalidate-compatibility" },
+    });
 
-  // Remote install is blocked during transient unverified.
-  const blockedInstall = await h.sendFromFrame({
-    type: "cw:preview-install",
-    installWriteProtocol: INSTALL_WRITE_PROTOCOL,
-    intent: makeBookIntent({
-      project: { id: "proj-2", version: "1.0.0", entries: { worldbook: 1, regex: 0, start: 0 } },
-    }),
-  });
-  assert.equal(blockedInstall.ok, false);
+  // 2. Simulate transient network failure (unverified) after the 5-min positive cache expires.
+  const realDateNow = Date.now;
+  let fakeNowOffset = 0;
+  Date.now = () => realDateNow() + fakeNowOffset;
+  try {
+    h.setCompatHandler(async () => ({ ok: false, status: 502, json: async () => ({}) }));
+    fakeNowOffset += 5 * 60_000 + 1;
+    const ctxDuringBlip = await h.sendFromFrame({ type: "cw:request-context" });
+    assert.equal(ctxDuringBlip.installCompatibility?.state, "unverified");
 
-  // Local ops (migrate, uninstall, convert-legacy, repair-ambiguous) reuse verifiedFrame cleanly.
-  const migratePreview = await h.sendFromFrame({
-    type: "cw:preview-install",
-    installWriteProtocol: INSTALL_WRITE_PROTOCOL,
-    intent: { action: "migrate", instanceId, targetWorldbook: "BookB" },
-  });
-  assert.equal(migratePreview.ok, true, "migrate preview should succeed during transient unverified");
+    // Remote install is blocked during transient unverified.
+    const blockedInstall = await h.sendFromFrame({
+      type: "cw:preview-install",
+      installWriteProtocol: INSTALL_WRITE_PROTOCOL,
+      intent: makeBookIntent({
+        project: { id: "proj-2", version: "1.0.0", entries: { worldbook: 1, regex: 0, start: 0 } },
+      }),
+    });
+    assert.equal(blockedInstall.ok, false);
 
-  const uninstallPreview = await h.sendFromFrame({
-    type: "cw:preview-install",
-    installWriteProtocol: INSTALL_WRITE_PROTOCOL,
-    intent: { action: "uninstall", instanceId },
-  });
-  assert.equal(uninstallPreview.ok, true, "uninstall preview should succeed during transient unverified");
+    // Local ops (migrate, uninstall, convert-legacy, repair-ambiguous) reuse verifiedFrame cleanly.
+    const migratePreview = await h.sendFromFrame({
+      type: "cw:preview-install",
+      installWriteProtocol: INSTALL_WRITE_PROTOCOL,
+      intent: { action: "migrate", instanceId, targetWorldbook: "BookB" },
+    });
+    assert.equal(migratePreview.ok, true, "migrate preview should succeed during transient unverified");
 
-  const convertRes = await h.sendFromFrame({
-    type: "cw:convert-legacy",
-    installWriteProtocol: INSTALL_WRITE_PROTOCOL,
-    worldbooks: ["BookA", "BookB"],
-  });
-  assert.equal(convertRes.ok, true, "convert-legacy should succeed during transient unverified");
+    const uninstallPreview = await h.sendFromFrame({
+      type: "cw:preview-install",
+      installWriteProtocol: INSTALL_WRITE_PROTOCOL,
+      intent: { action: "uninstall", instanceId },
+    });
+    assert.equal(uninstallPreview.ok, true, "uninstall preview should succeed during transient unverified");
 
-  const repairRes = await h.sendFromFrame({
-    type: "cw:repair-ambiguous",
-    installWriteProtocol: INSTALL_WRITE_PROTOCOL,
-    worldbooks: ["BookA", "BookB"],
-    repairIds: [],
-  });
-  // Empty repairIds reaches executeAmbiguousRepairs (past compatibility guard!) rather than failing compatibility.
-  assert.doesNotMatch(repairRes.message ?? "", /无法确认当前客户端可安装/);
+    const convertRes = await h.sendFromFrame({
+      type: "cw:convert-legacy",
+      installWriteProtocol: INSTALL_WRITE_PROTOCOL,
+      worldbooks: ["BookA", "BookB"],
+    });
+    assert.equal(convertRes.ok, true, "convert-legacy should succeed during transient unverified");
+
+    const repairRes = await h.sendFromFrame({
+      type: "cw:repair-ambiguous",
+      installWriteProtocol: INSTALL_WRITE_PROTOCOL,
+      worldbooks: ["BookA", "BookB"],
+      repairIds: [],
+    });
+    // Empty repairIds reaches executeAmbiguousRepairs (past compatibility guard!) rather than failing compatibility.
+    assert.doesNotMatch(repairRes.message ?? "", /无法确认当前客户端可安装/);
+  } finally {
+    Date.now = realDateNow;
+  }
 
   // 3. Explicit non-compatible states must clear verifiedFrame and block even local ops.
   for (const reason of ["client_unverified", "version_mismatch", "channel_unavailable"]) {
@@ -1055,6 +1079,7 @@ test("local operations honor verifiedFrame across transient unverified network b
         ...(reason === "version_mismatch" ? { required: "9.9.9" } : {}),
       }),
     }));
+    invalidateCompat();
     const revokedCtx = await h.sendFromFrame({ type: "cw:request-context" });
     assert.equal(revokedCtx.installCompatibility?.state, reason);
 
@@ -1117,6 +1142,13 @@ test("confirm-install tags writeOutcome: not_started only on pre-write rejection
   assert.equal(badProto.writeOutcome, "not_started");
   assert.match(badProto.message, /写入协议不匹配/);
 
+  const invalidateCompat = () =>
+    h.dispatchMessage({
+      origin: WORKSHOP_ORIGIN,
+      source: h.getFrame().contentWindow,
+      data: { type: "cw:invalidate-compatibility" },
+    });
+
   // 2. Origin drift while verifyFrame is in flight -> "会话已关闭" + writeOutcome: "not_started"
   let releaseCompat;
   let notifyCompatEntered;
@@ -1138,6 +1170,7 @@ test("confirm-install tags writeOutcome: not_started only on pre-write rejection
           });
       }),
   );
+  invalidateCompat();
   const driftedConfirmPromise = h.sendFromFrame({
     type: "cw:confirm-install",
     installWriteProtocol: INSTALL_WRITE_PROTOCOL,
@@ -1154,6 +1187,7 @@ test("confirm-install tags writeOutcome: not_started only on pre-write rejection
 
   // Restore origin and test overlay closed while verifyFrame is in flight -> zero writes, no reply to closed frame.
   h.setWorkshopOriginOverride("");
+  invalidateCompat();
   let releaseClosedCompat;
   let notifyClosedCompatEntered;
   const closedCompatEntered = new Promise((resolve) => {
@@ -1254,6 +1288,46 @@ test("confirm-install tags writeOutcome: not_started only on pre-write rejection
   });
   assert.equal(convertFail.ok, false);
   assert.equal(convertFail.writeOutcome, undefined);
+});
+
+test("reuses positive compatibility result across ready/preview/confirm until cw:invalidate-compatibility clears it", async () => {
+  const h = await createHostHarness();
+  h.openOverlay();
+  h.resetCompatCalls();
+
+  const ready = await h.sendFromFrame({ type: "cw:ready" });
+  assert.equal(ready.installCompatibility?.state, "compatible");
+  const preview = await h.sendFromFrame({
+    type: "cw:preview-install",
+    installWriteProtocol: INSTALL_WRITE_PROTOCOL,
+    intent: makeBookIntent(),
+  });
+  assert.equal(preview.ok, true);
+  const confirm = await h.sendFromFrame({
+    type: "cw:confirm-install",
+    installWriteProtocol: INSTALL_WRITE_PROTOCOL,
+    previewId: preview.result.previewId,
+  });
+  assert.equal(confirm.ok, true);
+  assert.equal(h.getCompatCalls(), 1);
+
+  h.setCompatHandler(async (url) => ({
+    ok: true,
+    json: async () => ({
+      channel: new URL(String(url)).searchParams.get("channel"),
+      compatible: false,
+      reason: "version_mismatch",
+      required: "9.9.9",
+    }),
+  }));
+  h.dispatchMessage({
+    origin: WORKSHOP_ORIGIN,
+    source: h.getFrame().contentWindow,
+    data: { type: "cw:invalidate-compatibility" },
+  });
+  const afterInvalidate = await h.sendFromFrame({ type: "cw:request-context" });
+  assert.equal(afterInvalidate.installCompatibility?.state, "version_mismatch");
+  assert.equal(h.getCompatCalls(), 2);
 });
 
 test("manualStorage verifies same-origin /api/users/me with CSRF headers and rejects non-OK, timeout, invalid payload, drift, and localManual guard violations", async () => {

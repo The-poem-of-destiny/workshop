@@ -8,6 +8,7 @@ import {
   formatUserErrorDetail,
   getSessionGeneration,
   type HomeResponse,
+  type ProjectDetail as ProjectDetailData,
   type ProjectSummary,
   type ReportError,
   type UserFacingError,
@@ -666,7 +667,11 @@ function WorkshopApp() {
   const { installedUpdateCount, installedItems, installedLoading, installedPending, reloadInstalledProjects } =
     useInstalledProjects(host.context, view === "installed");
   const [avatarFailed, setAvatarFailed] = useAvatarFailure(me?.avatarUrl);
-  const published = usePublishedDetail(isBanned ? undefined : selected?.id);
+  const prefetchedDetail =
+    selected && "discordThreadUrl" in selected && Array.isArray((selected as { collections?: unknown }).collections)
+      ? (selected as ProjectDetailData)
+      : null;
+  const published = usePublishedDetail(isBanned ? undefined : selected?.id, prefetchedDetail);
   const interactions = useProjectInteractions(
     me ? published.detail?.id : undefined,
     published.detail?.publishedVersionId,

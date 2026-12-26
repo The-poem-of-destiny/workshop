@@ -34,7 +34,7 @@ Workers Cache 在所有环境停用；使用 Cache API 的缓存按 PoP 独立�
 | 方法与路径 | 用途 | 对外默认策略 | 内部缓存与实时门禁 |
 | --- | --- | --- | --- |
 | GET `/health` | 版本和绑定存在性 | N | 无 |
-| GET `/home` | 首页三段聚合，含发现栏 | 全成功 P60；部分或全部失败 N | 公开成功投影 60 秒；部分或全部失败不缓存 |
+| GET `/home` | 首页三段聚合，含发现栏及公开 `turnstile` 配置（前端优先复用，`/api/v1/turnstile/config` 保留回退） | 全成功 P60；部分或全部失败 N | 公开成功投影 60 秒；部分或全部失败不缓存 |
 | GET `/projects`、`/projects/batch` | 列表与批量摘要 | P60 | 公开投影 60 秒；batch 每次最多 50 个 ID |
 | GET `/collections/:id`、`/authors/:id` | 公开合集摘要与作者公开主页摘要 | P60 | 公开投影 60 秒 |
 | GET `/projects/:id`、`/projects/:id/entries` | 公开详情及索引 | P60 | 公开投影 60 秒 |
@@ -140,11 +140,12 @@ API 的 `OPTIONS` 是 CORS 预检，不属于公开 GET/HEAD 缓存；允许来�
 | GET `/client/{stable,staging,compatibility}/index.js` | 可变频道入口脚本 | no-store | 两域 Worker 实时读取 D1，返回该指针的不可变 R2 构建 |
 | GET `/client/checker/v/:revision/:file` | 版本化 checker | 一年 immutable、ETag | 固定版本字节可内部复用 |
 | GET `/test-dist/CreativeWorkshop/index.js` | 旧导入兼容地址 | max-age=0、must-revalidate | 按重验证策略返回动态导入脚本 |
-| GET `/assets/*`、`/`、`/index.html` | 静态前端 | `/assets/*` 一年 immutable；`/` 与 `/index.html` 经 Worker 注入公开资源 CSP | 不视为 API 投影 |
+| GET `/assets/*`、`/fonts/*`、`/intro/*`、图标、`/`、`/index.html` | 静态前端 | `/assets/*` 一年 immutable；`/fonts/*`、`/intro/*` 7 天；`/brand-icon.svg`、`/discord.svg`、`/favicon.svg` 1 天（由 `_headers` 下发，非 hash 字体不上 `immutable`）；`/` 与 `/index.html` 经 Worker 注入公开资源 CSP | 不视为 API 投影 |
+| `https://assets*.poem-of-destiny.3378469.xyz`（R2 独立资源域 Zone Cache Rules） | 公开不可变构建与封面/画廊副本 | 浏览器遵循源站（封面保持 `max-age=0, must-revalidate`）；边缘 `/immutable/*` 200 缓存 30 天、403/404 缓存 5 分钟；`/covers/*` 200 缓存 60 秒、400–599 不缓存 | staging 与 production 均已启用；不依赖主动 Purge，撤回最坏窗口 ≤60 秒 |
 | GET `/api/v1/public-assets/*` | 公开 cover、gallery、banner | P60 | 实时解析资格；固定字节可内部复用 |
 | GET `/api/v1/assets/*` | 公开或私有图片 | N | 实时授权和关联；固定字节可内部复用 |
 
-版本和兼容性接口的成功响应设置 5 秒缓存，在频道发布后短暂显示旧信息与降低读取开销之间取舍。Tavern 客户端的 compatibility fetch 显式使用 `cache: "no-store"` 绕过浏览器缓存。`acquisitions` 每次读取当前权威版本，可能在 5 秒窗口内与显示结果不一致。
+版本和兼容性接口的成功响应设置 5 秒缓存，在频道发布后短暂显示旧信息与降低读取开销之间取舍。Tavern 客户端的 compatibility fetch 显式使用 `cache: "no-store"` 绕过浏览器缓存，但宿主进程内对 `compatible` 结果做 **5 分钟内存正向缓存 + 并发请求去重**（仅当前页面会话存活，按 `origin` 分区，带代际防旧响应回填）；当 Web iframe 的 `acquisitions`/下载收到 HTTP 426 或 `upgrade_required` 时，通过 `cw:invalidate-compatibility` 通知宿主立即失效。`acquisitions` 每次读取当前权威版本，仍是安装准入的最终边界。
 
 ## 受保护内容与成本
 
