@@ -481,11 +481,11 @@ const manualAssociations = createManualAssociations(installationHost, manualStor
 
 const worldbookManager = createTavernWorldbookManager(getSillyTavernContext, installationHost);
 
-async function checkInstallCompatibility() {
+async function checkInstallCompatibility(origin: string) {
   const timeout = createTimeoutSignal(5000);
   try {
     return await probeInstallCompatibility({
-      origin: workshopOrigin(),
+      origin,
       version: CLIENT_VERSION,
       channel: SCRIPT_CHANNEL,
       buildToken: CLIENT_BUILD_TOKEN,
@@ -824,7 +824,8 @@ async function showOverlay(): Promise<boolean> {
 }
 
 async function verifyFrame(frame: HTMLIFrameElement) {
-  const result = await compatibilityCache.get(workshopOrigin(), checkInstallCompatibility);
+  const origin = workshopOrigin();
+  const result = await compatibilityCache.get(origin, () => checkInstallCompatibility(origin));
   if (frame === activeFrame) {
     if (result.state === "compatible") verifiedFrame = frame;
     else if (result.state !== "unverified") verifiedFrame = null;
@@ -943,8 +944,10 @@ function onMessage(
     return;
   }
   if (data.type === "cw:invalidate-compatibility") {
-    compatibilityCache.invalidate();
-    verifiedFrame = null;
+    if (!Array.isArray(data) && Object.keys(data).length === 1) {
+      compatibilityCache.invalidate();
+      verifiedFrame = null;
+    }
     return;
   }
   function localManual<T>(operation: () => T) {

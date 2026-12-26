@@ -88,6 +88,26 @@ function extractClientAuth(current: HostContext | null) {
   };
 }
 
+function markContextUnverified(previous: HostContext | null): HostContext | null {
+  if (!previous?.connected || previous.installCompatibility?.state === "unverified") return previous;
+  return { ...previous, installCompatibility: { state: "unverified" } };
+}
+
+function mergeHostContext(previous: HostContext | null, next: HostContext): HostContext {
+  if (
+    next.connected &&
+    next.installationScan === null &&
+    previous?.connected &&
+    previous.installationScan &&
+    (next.characterAvatar === undefined
+      ? previous.characterName === next.characterName
+      : previous.installationScan.scope.character === next.characterAvatar)
+  ) {
+    return { ...next, installationScan: previous.installationScan };
+  }
+  return next;
+}
+
 function useHostBridges(hostOrigin: string | null, getInstallBlock: () => string | null) {
   const [bridge, setBridge] = useState<InstallBridge | null>(null);
   const [worldbookBridge, setWorldbookBridge] = useState<WorldbookBridge | null>(null);
@@ -168,8 +188,10 @@ export function useHostConnection({
     requestHostContext("cw:request-context");
   }, [requestHostContext]);
   const invalidateCompatibility = useCallback((): void => {
+    setContext((previous) => (latestHostContext.current = markContextUnverified(previous)));
     postToHost({ type: "cw:invalidate-compatibility" });
-  }, [postToHost]);
+    requestHostContext("cw:request-context");
+  }, [postToHost, requestHostContext]);
   function prepareInstallInspection(): void {
     setConversionReceipt(null);
     setRepairReceipt(null);
@@ -312,16 +334,7 @@ export function useHostConnection({
     hasContext: context !== null,
     onContext: (next) => {
       setContext((previous) => {
-        const merged =
-          next.connected &&
-          next.installationScan === null &&
-          previous?.connected &&
-          previous.installationScan &&
-          (next.characterAvatar === undefined
-            ? previous.characterName === next.characterName
-            : previous.installationScan.scope.character === next.characterAvatar)
-            ? { ...next, installationScan: previous.installationScan }
-            : next;
+        const merged = mergeHostContext(previous, next);
         latestHostContext.current = merged;
         return merged;
       });

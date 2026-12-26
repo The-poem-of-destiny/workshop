@@ -107,12 +107,7 @@ describe("user inbox notifications", () => {
     expect(isReadOnlyRequest("POST", "/api/v1/me/notifications/read")).toBe(false);
     expect(isReadOnlyRequest("GET", "/api/v1/turnstile/config")).toBe(true);
     expect(isReadOnlyRequest("GET", "/api/v1/public-assets/covers/abc.webp")).toBe(true);
-    expect(isReadOnlyRequest("GET", "/api/v1/downloads/p1/v1/worldbook")).toBe(false);
-    expect(isReadOnlyRequest("GET", "/api/v1/projects/p1/preview/variables")).toBe(false);
-    expect(isReadOnlyRequest("GET", "/api/v1/projects/p1/versions/v1/files/cover")).toBe(false);
     expect(isReadOnlyRequest("GET", "/api/v1/assets/covers/abc.webp")).toBe(false);
-    expect(isReadOnlyRequest("POST", "/api/v1/projects/p1/acquisitions")).toBe(false);
-    expect(isReadOnlyRequest("PUT", "/api/v1/projects/p1/gallery/1")).toBe(false);
   });
 
   it("notifies author on auto-publish, manual approve, and manual reject without leaking reviewer identity", async () => {

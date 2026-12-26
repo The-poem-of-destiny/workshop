@@ -113,22 +113,25 @@ export function createCompatibilityCache(options?: CompatibilityCacheOptions): C
   const ttlMs = options && typeof options.ttlMs === "number" ? options.ttlMs : COMPATIBILITY_CACHE_TTL_MS;
   const now = options && typeof options.now === "function" ? options.now : () => Date.now();
   let generation = 0;
+  let activeOrigin: string | null = null;
   let cached: { origin: string; value: InstallCompatibilityResult; expiresAt: number } | null = null;
   let inFlight: { origin: string; generation: number; promise: Promise<InstallCompatibilityResult> } | null = null;
 
   function invalidate(): void {
     generation += 1;
+    activeOrigin = null;
     cached = null;
     inFlight = null;
   }
 
   function get(origin: string, loader: () => Promise<InstallCompatibilityResult>): Promise<InstallCompatibilityResult> {
+    if (activeOrigin !== null && activeOrigin !== origin) {
+      invalidate();
+    }
+    activeOrigin = origin;
     const ts = now();
     if (cached && cached.origin === origin && cached.expiresAt > ts) {
       return Promise.resolve(cached.value);
-    }
-    if (cached && cached.origin !== origin) {
-      cached = null;
     }
     if (inFlight && inFlight.origin === origin && inFlight.generation === generation) {
       return inFlight.promise;
@@ -142,7 +145,7 @@ export function createCompatibilityCache(options?: CompatibilityCacheOptions): C
     }
     const promise = rawPromise
       .then((result) => {
-        if (generation === callGeneration && result.state === "compatible") {
+        if (generation === callGeneration && activeOrigin === origin && result.state === "compatible") {
           cached = { origin, value: result, expiresAt: now() + ttlMs };
         }
         return result;

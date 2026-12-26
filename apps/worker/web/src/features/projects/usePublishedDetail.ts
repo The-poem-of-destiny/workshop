@@ -4,7 +4,9 @@ import { api, formatUserErrorDetail, getSessionGeneration, type ProjectDetail, t
 type DetailRequest = { projectId: string; session: number; attempt: number };
 type DetailResult = { request: DetailRequest; detail: ProjectDetail | null; error: UserFacingError | null };
 
-export function usePublishedDetail(projectId: string | undefined, prefetched?: ProjectDetail | null) {
+export type PrefetchedProjectDetail = { detail: ProjectDetail; session: number };
+
+export function usePublishedDetail(projectId: string | undefined, prefetched?: PrefetchedProjectDetail | null) {
   const [retryState, setRetryState] = useState<{ projectId: string; attempt: number } | null>(null);
   const [result, setResult] = useState<DetailResult | null>(null);
   const session = getSessionGeneration();
@@ -15,14 +17,16 @@ export function usePublishedDetail(projectId: string | undefined, prefetched?: P
     request &&
     attempt === 0 &&
     prefetched &&
-    prefetched.id === request.projectId &&
-    prefetched.visibility === "public" &&
-    prefetched.publishedVersionId
-      ? prefetched
+    prefetched.session === session &&
+    prefetched.detail.id === request.projectId &&
+    prefetched.detail.visibility === "public" &&
+    prefetched.detail.publishedVersionId
+      ? prefetched.detail
       : null;
 
   useEffect(() => {
     if (!request) {
+      setRetryState(null);
       setResult(null);
       return;
     }

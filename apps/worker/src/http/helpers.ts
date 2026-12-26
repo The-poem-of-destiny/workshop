@@ -84,7 +84,7 @@ export function isReadOnlyRequest(method: string, pathname: string): boolean {
       return true;
   }
 
-  // Pure read-only public asset & config reads (session/turnstile routes stay barrier-guarded).
+  // Pure read-only public asset reads (session and write/verify routes stay barrier-guarded).
   if (/^\/api\/v1\/public-assets\/.+$/.test(pathname)) return true;
 
   // Read-only authenticated /me sub-resources (session renewal disabled on these paths).

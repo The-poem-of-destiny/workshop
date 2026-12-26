@@ -91,17 +91,41 @@ test("prevents stale in-flight response from refilling cache after invalidation"
   assert.equal(calls, 2);
 });
 
-test("bypasses cache when workshop origin changes", async () => {
-  let calls = 0;
+test("origin switch invalidates prior origin and prevents stale in-flight response from refilling cache", async () => {
+  let resolveA;
+  let callsA = 0;
+  let callsB = 0;
   const cache = createCompatibilityCache();
 
-  await cache.get("https://a.test", async () => {
-    calls += 1;
-    return { state: "compatible" };
+  const slowA = cache.get("https://a.test", () => {
+    callsA += 1;
+    return new Promise((resolve) => {
+      resolveA = resolve;
+    });
   });
-  await cache.get("https://b.test", async () => {
-    calls += 1;
-    return { state: "compatible" };
+
+  const fastB = await cache.get("https://b.test", async () => {
+    callsB += 1;
+    return { state: "compatible", publishedAt: "b" };
   });
-  assert.equal(calls, 2);
+  assert.deepEqual(fastB, { state: "compatible", publishedAt: "b" });
+
+  // Late origin-A result must not evict origin-B's cached entry.
+  resolveA({ state: "compatible", publishedAt: "a-stale" });
+  assert.deepEqual(await slowA, { state: "compatible", publishedAt: "a-stale" });
+
+  const cachedB = await cache.get("https://b.test", async () => {
+    callsB += 1;
+    return { state: "version_mismatch", required: "9.9.9" };
+  });
+  assert.deepEqual(cachedB, { state: "compatible", publishedAt: "b" });
+  assert.equal(callsB, 1);
+
+  // Switching back to A must re-fetch instead of reading the stale A response.
+  const freshA = await cache.get("https://a.test", async () => {
+    callsA += 1;
+    return { state: "compatible", publishedAt: "a-fresh" };
+  });
+  assert.deepEqual(freshA, { state: "compatible", publishedAt: "a-fresh" });
+  assert.equal(callsA, 2);
 });

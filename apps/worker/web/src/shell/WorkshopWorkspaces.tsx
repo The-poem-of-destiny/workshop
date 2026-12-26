@@ -1,7 +1,7 @@
 import type { InstallUnmanagedGroup } from "@workshop/contracts";
 import type { ErrorInfo, ReactNode, RefObject } from "react";
 import { Component, lazy, Suspense } from "react";
-import { api, formatUserErrorDetail, type ProjectSummary, type ReportError } from "../api";
+import { api, formatUserErrorDetail, type ProjectDetail, type ProjectSummary, type ReportError } from "../api";
 import { Button } from "../components/ui/button";
 import { DiagnosticDetails } from "../components/ui/diagnostic-details";
 import type { InstalledItem } from "../features/installed/Installed";
@@ -120,6 +120,7 @@ export function WorkshopWorkspaces({
   subscriptions,
   detailOpener,
   setSelected,
+  onOpenPrefetchedProject,
   reviewer,
   installedAvailable,
   installedItems,
@@ -173,6 +174,7 @@ export function WorkshopWorkspaces({
   subscriptions: ReturnType<typeof useSubscribedProjects>;
   detailOpener: RefObject<HTMLElement | null>;
   setSelected: (project: ProjectSummary | null) => void;
+  onOpenPrefetchedProject: (detail: ProjectDetail) => void;
   reviewer: boolean;
   installedAvailable: boolean;
   installedItems: ReturnType<typeof useInstalledProjects>["installedItems"];
@@ -215,7 +217,7 @@ export function WorkshopWorkspaces({
       .project(projectId)
       .then((detail) => {
         detailOpener.current = null;
-        setSelected(detail);
+        onOpenPrefetchedProject(detail);
       })
       .catch((reason) => setError(formatUserErrorDetail(reason)));
   };
