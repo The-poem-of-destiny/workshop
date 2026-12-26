@@ -1,4 +1,8 @@
-import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
+
+// addScriptTag needs the browser global build. jQuery 4's ESM entry is a Node wrapper.
+const require = createRequire(import.meta.url);
+export const jqueryScriptPath = require.resolve("jquery");
 
 export function installTavernHost() {
   const read = (key) => JSON.parse(localStorage.getItem(key) ?? "[]");
@@ -47,7 +51,7 @@ export async function loadTavernScript(page, bundle) {
     }),
   );
   await page.goto("https://host.site.test/");
-  await page.addScriptTag({ path: fileURLToPath(import.meta.resolve("jquery")) });
+  await page.addScriptTag({ path: jqueryScriptPath });
   const script = page.frame({ name: "helper" });
   await script.evaluate(installTavernHost);
   await script.evaluate(() => {
