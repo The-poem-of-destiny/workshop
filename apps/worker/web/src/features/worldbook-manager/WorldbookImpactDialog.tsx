@@ -1,8 +1,6 @@
 import type { IndentAttachWarning, WorldbookToggleImpact } from "@workshop/domain/worldbook-tree";
-import type { UserFacingError } from "../../api";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
-import { DiagnosticDetails } from "../../components/ui/diagnostic-details";
 import {
   Dialog,
   DialogBody,
@@ -24,7 +22,6 @@ export function WorldbookImpactDialog({
   impactModal,
   checkedSuggestions,
   saving,
-  error,
   onToggleSuggestion,
   onClose,
   onConfirm,
@@ -32,7 +29,6 @@ export function WorldbookImpactDialog({
   impactModal: PendingImpactModalState | null;
   checkedSuggestions: ReadonlySet<string>;
   saving: boolean;
-  error: UserFacingError | null;
   onToggleSuggestion: (key: string, checked: boolean) => void;
   onClose: () => void;
   onConfirm: () => void;
@@ -47,16 +43,6 @@ export function WorldbookImpactDialog({
               <DialogDescription>本次开关调整涉及核心保护或关联条目，请核对后再保存。</DialogDescription>
             </DialogHeader>
             <DialogBody className="flex flex-col gap-3 px-5 py-4 text-compact">
-              {error ? (
-                <div
-                  role="alert"
-                  className="rounded-lg border border-warning bg-warning/10 p-3 text-xs text-warning [overflow-wrap:anywhere]"
-                >
-                  <p className="m-0 font-medium">{error.message}</p>
-                  <DiagnosticDetails detail={error.detail} tone="warning" />
-                </div>
-              ) : null}
-
               {impactModal.impact.protectedCoreDisabled.length > 0 ? (
                 <div className="rounded-lg border border-danger-border bg-danger-soft p-3 text-xs text-danger">
                   <strong>即将关闭 {impactModal.impact.protectedCoreDisabled.length} 条本体核心保护条目</strong>
@@ -173,7 +159,7 @@ export function WorldbookImpactDialog({
                 disabled={saving}
                 onClick={onConfirm}
               >
-                {saving ? "保存中…" : error ? "重试保存" : "确认保存"}
+                {saving ? "保存中…" : "确认保存"}
               </Button>
             </DialogFooter>
           </>

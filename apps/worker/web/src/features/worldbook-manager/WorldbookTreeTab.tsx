@@ -342,8 +342,10 @@ export function WorldbookTreeTab({
       }
     } catch (reason) {
       if (seq !== loadSeqRef.current) return;
+      setImpactModal(null);
+      setPending(new Map(effectivePending));
       const error = formatUserErrorDetail(reason);
-      setError({ ...error, message: `${error.message} 请点击「刷新所选世界书」核对最新状态。` });
+      setError({ ...error, message: `${error.message} 请展开「世界书范围」，点击「刷新所选世界书」核对最新状态。` });
     } finally {
       setSaving(false);
     }
@@ -403,7 +405,7 @@ export function WorldbookTreeTab({
       />
 
       <WorldbookStatusBanners
-        error={impactModal ? null : error}
+        error={error}
         saveNotice={saveNotice}
         snapshot={snapshot}
         multiCoreWarnings={multiCoreWarnings}
@@ -515,7 +517,6 @@ export function WorldbookTreeTab({
         impactModal={impactModal}
         checkedSuggestions={checkedSuggestions}
         saving={busy}
-        error={error}
         onToggleSuggestion={(key, checked) => {
           setCheckedSuggestions((prev) => {
             const next = new Set(prev);

@@ -562,11 +562,11 @@ export function reconcilePendingAfterSnapshotRefresh(
 
 export function toggleSaveFeedback(result: WorldbookToggleResult | RegexToggleResult, refreshError?: UserFacingError) {
   const regex = "character" in result;
-  const saved = result.updated.length;
+  const confirmed = result.updated.length;
   const skipped = result.skipped.length;
   const clean = (reason: string) => reason.trim().replace(/[。.!?！？]+$/u, "");
   const summary: string[] = [];
-  if (saved) summary.push(`已保存 ${saved} 项${regex ? "角色正则" : ""}改动`);
+  if (confirmed) summary.push(`已确认 ${confirmed} 项${regex ? "角色正则" : "世界书条目"}的启用状态`);
   if (skipped) {
     const reasons = [...new Set(result.skipped.map((item) => clean(item.reason)).filter(Boolean))].join("、");
     const brief = reasons.length > 60 ? `${reasons.slice(0, 59)}…` : reasons;
@@ -578,13 +578,13 @@ export function toggleSaveFeedback(result: WorldbookToggleResult | RegexToggleRe
     // A worldbook failure can cover several entries, so report its reason without guessing an item count.
     const failures = result.failures.map((f) => ("bookName" in f ? `「${f.bookName}」` : "") + clean(f.reason));
     const reasons = [...new Set(failures.filter(Boolean))].join("，");
-    problems.push(`${saved ? "部分改动" : "改动"}保存失败${reasons ? `，${reasons}` : ""}。`);
-  } else if (!saved && !skipped) {
+    problems.push(`未能确认${confirmed ? "部分改动" : "本次改动"}的保存结果${reasons ? `，${reasons}` : ""}。`);
+  } else if (!confirmed && !skipped) {
     problems.push("未能确认保存结果。");
   }
   if (refreshError) {
-    const action = regex ? "刷新正则列表" : "刷新所选世界书";
-    problems.push(`列表刷新失败，请点击「${action}」核对最新状态。`);
+    const action = regex ? "点击「刷新正则列表」" : "展开「世界书范围」，点击「刷新所选世界书」";
+    problems.push(`列表刷新失败，请${action}核对最新状态。`);
   }
   return {
     notice: summary.length ? `${summary.join("，")}。` : null,

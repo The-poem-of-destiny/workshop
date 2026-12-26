@@ -232,6 +232,7 @@ describe("worldbookManagerModel pure logic", () => {
     const refresh = { message: "读取失败", detail: "snapshot timeout" };
     const feedback = toggleSaveFeedback({ updated: [], skipped: [], failures: [failure], booksSaved: [] }, refresh);
     expect(feedback.notice).toBeNull();
+    expect(feedback.error?.message).toContain("未能确认");
     expect(feedback.error?.message).toContain(failure.bookName);
     expect(feedback.error?.message).toContain(failure.reason);
     expect(feedback.error?.detail).toBe(refresh.detail);
