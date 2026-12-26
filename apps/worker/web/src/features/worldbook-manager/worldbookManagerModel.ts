@@ -22,6 +22,7 @@ import {
   type WorldbookTogglePendingChange,
   type WorldbookTreeNode,
 } from "@workshop/domain/worldbook-tree";
+import type { UserFacingError } from "../../api";
 import type { HostWorldbooks } from "../installed/scanScope";
 
 export type WorldbookOriginFilter = "all" | WorldbookEntryOriginKind;
@@ -557,6 +558,40 @@ export function reconcilePendingAfterSnapshotRefresh(
     updates.push({ bookName: key.slice(0, sep), uid, enabled });
   }
   return reconcilePendingToggle(refreshedEntries, new Map(), updates);
+}
+
+export function toggleSaveFeedback(result: WorldbookToggleResult | RegexToggleResult, refreshError?: UserFacingError) {
+  const regex = "character" in result;
+  const saved = result.updated.length;
+  const skipped = result.skipped.length;
+  const clean = (reason: string) => reason.trim().replace(/[。.!?！？]+$/u, "");
+  const summary: string[] = [];
+  if (saved) summary.push(`已保存 ${saved} 项${regex ? "角色正则" : ""}改动`);
+  if (skipped) {
+    const reasons = [...new Set(result.skipped.map((item) => clean(item.reason)).filter(Boolean))].join("、");
+    const brief = reasons.length > 60 ? `${reasons.slice(0, 59)}…` : reasons;
+    summary.push(`跳过 ${skipped} 项${brief ? `（${brief}）` : ""}`);
+  }
+
+  const problems: string[] = [];
+  if (result.failures.length) {
+    // A worldbook failure can cover several entries, so report its reason without guessing an item count.
+    const failures = result.failures.map((f) => ("bookName" in f ? `「${f.bookName}」` : "") + clean(f.reason));
+    const reasons = [...new Set(failures.filter(Boolean))].join("，");
+    problems.push(`${saved ? "部分改动" : "改动"}保存失败${reasons ? `，${reasons}` : ""}。`);
+  } else if (!saved && !skipped) {
+    problems.push("未能确认保存结果。");
+  }
+  if (refreshError) {
+    const action = regex ? "刷新正则列表" : "刷新所选世界书";
+    problems.push(`列表刷新失败，请点击「${action}」核对最新状态。`);
+  }
+  return {
+    notice: summary.length ? `${summary.join("，")}。` : null,
+    error: problems.length
+      ? { ...refreshError, message: problems.join(""), detail: refreshError?.detail ?? refreshError?.message ?? null }
+      : null,
+  };
 }
 
 /**

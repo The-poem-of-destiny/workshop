@@ -15,6 +15,7 @@ import {
   detectActiveRegexConflicts,
   filterRegexSummaries,
   reconcilePendingRegexToggle,
+  toggleSaveFeedback,
 } from "./worldbookManagerModel";
 
 const REGEX_SOURCE_LABELS: Record<string, string> = {
@@ -274,19 +275,11 @@ export function RegexManagerTab({
     setSaveNotice(null);
     try {
       const result = await bridge.toggleCharacterRegexes(snapshot.character, changes);
-      const parts: string[] = [];
-      if (result.updated.length > 0) parts.push(`已保存 ${result.updated.length} 项角色正则改动`);
-      if (result.skipped.length > 0) parts.push(`跳过 ${result.skipped.length} 项（正则已变化）`);
-      if (result.failures.length > 0) parts.push(`${result.failures.length} 项保存失败`);
-      setSaveNotice(parts.length > 0 ? `${parts.join("，")}。` : "未产生实际改动。");
-      if (result.failures.length > 0) {
-        setError({
-          message: `部分角色正则保存失败：${result.failures.map((f) => f.reason).join("；")}`,
-          detail: null,
-        });
-      }
       const reconciled = applyRegexToggleResultToLocalState(snapshot, pending, result);
       if (seq === loadSeqRef.current) {
+        const feedback = toggleSaveFeedback(result);
+        setSaveNotice(feedback.notice);
+        setError(feedback.error);
         setSnapshot(reconciled.nextSnapshot);
         setPending(reconciled.nextPending);
       }
@@ -302,14 +295,12 @@ export function RegexManagerTab({
         }
       } catch (refreshReason) {
         if (seq !== loadSeqRef.current) return;
-        const formatted = formatUserErrorDetail(refreshReason);
-        setError({
-          message: "改动已写入酒馆，但刷新正则列表失败；请点击「刷新正则列表」同步最新状态。",
-          detail: formatted.detail ?? formatted.message,
-        });
+        setError(toggleSaveFeedback(result, formatUserErrorDetail(refreshReason)).error);
       }
     } catch (reason) {
-      setError(formatUserErrorDetail(reason));
+      if (seq !== loadSeqRef.current) return;
+      const error = formatUserErrorDetail(reason);
+      setError({ ...error, message: `${error.message} 请点击「刷新正则列表」核对最新状态。` });
     } finally {
       setSaving(false);
     }
