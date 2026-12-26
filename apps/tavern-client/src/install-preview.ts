@@ -612,7 +612,9 @@ export function scopeWorldbooksForIntent(
       ),
     ) ||
       hasIncomingWorldbookRegexConflict(intent.files?.worldbook));
-  if (intent.files?.regex || hasRegexConflict) {
+  // An unbound book can still hold a legacy manifest for the current card.
+  if (hasRegexConflict) return host.names().slice().sort();
+  if (intent.files?.regex) {
     const bindings = host.bindings();
     if (bindings.primary) books.add(bindings.primary);
     for (const additional of bindings.additional ?? []) {

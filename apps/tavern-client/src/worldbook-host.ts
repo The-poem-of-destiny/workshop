@@ -6,6 +6,11 @@ export interface WorldbookFlushContext {
   saveWorldInfo?: (name: string, data: unknown, immediately?: boolean) => Promise<unknown>;
 }
 
+// Even a single toggle replaces the entire book. A cache-only read cannot authorize that write.
+export async function requireVerifiedWorldbook(name: string, verify?: (name: string) => Promise<boolean>) {
+  if (!(await verify?.(name))) throw new Error("无法核实世界书是否已保存，请重新加载酒馆后手动核对。");
+}
+
 /**
  * TavernHelper's `updateWorldbookWith` writes through SillyTavern's debounced `saveWorldInfo`,
  * which shares one global timer across all worldbooks. Consecutive writes to different worldbooks

@@ -17,7 +17,6 @@ import {
 import { InstallConflictReportSection } from "./InstallConflictSection";
 import {
   buildWorldbookGroups,
-  formatInstalledVersionStatus,
   INSTALL_ACTIONS_CLASS,
   INSTALL_BODY_CLASS,
   INSTALL_HEADER_CLASS,
@@ -29,7 +28,7 @@ import {
   InstallTargetStep,
 } from "./InstallDialogSteps";
 import { hasOverrideRelationInPreview } from "./installConflictHelper";
-import { formatLocationLabel, localChangeRisk, matchesInstallIntent } from "./installReview";
+import { localChangeRisk, matchesInstallIntent } from "./installReview";
 
 interface InstallDialogContentProps {
   projectTitle: string;
@@ -204,7 +203,7 @@ function renderReviewButton({
   onRevise: () => void;
   onPrepare: () => void;
 }) {
-  if (risk) return null;
+  if (risk && !worldbookTarget) return null;
   if (preview) {
     return (
       <Button type="button" variant="secondary" disabled={busy || (stale && Boolean(installBlock))} onClick={onRevise}>
@@ -248,8 +247,11 @@ function InstallSession({
   const bookGroups = useMemo(() => buildWorldbookGroups(worldbooks), [worldbooks]);
   const activeCharacter = characterName ?? scan?.scope.character ?? null;
 
+  const addingWorldbook = intent.action === "update" && worldbookTarget;
   const [target, setTarget] = useState(
-    intent.targetWorldbook ?? instance?.location.worldbook ?? bookGroups.primary ?? bookGroups.available[0] ?? "",
+    addingWorldbook
+      ? ""
+      : (intent.targetWorldbook ?? instance?.location.worldbook ?? bookGroups.primary ?? bookGroups.available[0] ?? ""),
   );
   const [create, setCreate] = useState(intent.createWorldbook ?? false);
   const [preview, setPreview] = useState<InstallPreview | null>(null);
@@ -463,7 +465,7 @@ function InstallSession({
 
   const handleToggleConflict = useCallback(
     (selection: InstallConflictSelection) => {
-      if (!preview) return;
+      if (!preview || lock.current) return;
       setConflictSelectionState((current) => {
         const base =
           current && current.previewId === preview.previewId ? current.map : initialConflictSelection(preview);
@@ -474,7 +476,7 @@ function InstallSession({
   );
   const handleSetAllAutoConflicts = useCallback(
     (checked: boolean) => {
-      if (!preview) return;
+      if (!preview || lock.current) return;
       setConflictSelectionState((current) => {
         const base =
           current && current.previewId === preview.previewId ? current.map : initialConflictSelection(preview);
@@ -510,12 +512,14 @@ function InstallSession({
         activeCharacter={activeCharacter}
         isTargetAlreadyBound={isTargetAlreadyBound}
         intent={intent}
+        instance={instance}
       />
     ) : null
   ) : (
     <InstallPreviewStep
       label={label}
       stale={stale}
+      busy={busy}
       preview={preview}
       risk={risk}
       intent={intent}
@@ -566,12 +570,6 @@ function InstallSession({
           </>
         ) : (
           <>
-            {!preview && intent.instanceId && worldbookTarget ? (
-              <p className={INSTALLED_META_CLASS}>
-                当前位置：{formatLocationLabel(instance?.location)} · 已装版本：
-                {formatInstalledVersionStatus(instance?.version, intent.project)}
-              </p>
-            ) : null}
             {step}
             {installBlock ? (
               <p className={INSTALL_WARNING_CLASS} role="status">
