@@ -283,6 +283,7 @@ let acceptWebBuild: ((message: WebBuildMessage, detached?: boolean) => void) | n
 let closeGuard: ReturnType<typeof createCloseGuard> | null = null;
 let requestOverlayClose: (() => void) | null = null;
 let verifiedFrame: HTMLIFrameElement | null = null;
+let compatibilityEpoch = 0;
 let activeFrame: HTMLIFrameElement | null = null;
 let cleanupOverlayListeners: (() => void) | null = null;
 let removeMenuActions: (() => void) | undefined;
@@ -524,6 +525,7 @@ function closeOverlay() {
   const closingFrame = activeFrame;
   activeFrame = null;
   verifiedFrame = null;
+  compatibilityEpoch += 1;
   cleanupOverlayListeners?.();
   closeGuard = null;
   requestOverlayClose = null;
@@ -825,11 +827,12 @@ async function showOverlay(): Promise<boolean> {
 
 async function verifyFrame(frame: HTMLIFrameElement) {
   const origin = workshopOrigin();
+  const epoch = compatibilityEpoch;
   const result = await compatibilityCache.get(origin, () => checkInstallCompatibility(origin));
-  if (frame === activeFrame) {
-    if (result.state === "compatible") verifiedFrame = frame;
-    else if (result.state !== "unverified") verifiedFrame = null;
-  }
+  if (frame !== activeFrame || origin !== workshopOrigin()) return result;
+  if (epoch !== compatibilityEpoch) return { state: "unverified" as const };
+  if (result.state === "compatible") verifiedFrame = frame;
+  else if (result.state !== "unverified") verifiedFrame = null;
   return result;
 }
 
@@ -909,15 +912,17 @@ function onMessage(
       });
       return;
     }
+    const probeEpoch = compatibilityEpoch;
     void Promise.all([contextPayload(), verifyFrame(frame)])
-      .then(([payload, installCompatibility]) =>
+      .then(([payload, installCompatibility]) => {
+        if (probeEpoch !== compatibilityEpoch) return;
         send(frame, {
           type: "cw:context",
           ...(requestId !== undefined ? { requestId } : {}),
           ...payload,
           installCompatibility,
-        }),
-      )
+        });
+      })
       .catch((error) => {
         if (frame !== activeFrame) return;
         logProblem("CW-CONTEXT", "宿主通信", "网页已就绪，无法获取酒馆信息", error);
@@ -945,6 +950,7 @@ function onMessage(
   }
   if (data.type === "cw:invalidate-compatibility") {
     if (!Array.isArray(data) && Object.keys(data).length === 1) {
+      compatibilityEpoch += 1;
       compatibilityCache.invalidate();
       verifiedFrame = null;
     }

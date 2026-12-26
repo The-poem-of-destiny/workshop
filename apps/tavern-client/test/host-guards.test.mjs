@@ -1079,7 +1079,7 @@ test("local operations honor verifiedFrame across transient unverified network b
         ...(reason === "version_mismatch" ? { required: "9.9.9" } : {}),
       }),
     }));
-    h.invalidateCompat();
+    h.advanceTime(5 * 60_000 + 1);
     const revokedCtx = await h.sendFromFrame({ type: "cw:request-context" });
     assert.equal(revokedCtx.installCompatibility?.state, reason);
 
@@ -1317,6 +1317,105 @@ test("reuses positive compatibility result across ready/preview/confirm until cw
   const afterInvalidate = await h.sendFromFrame({ type: "cw:request-context" });
   assert.equal(afterInvalidate.installCompatibility?.state, "version_mismatch");
   assert.equal(h.getCompatCalls(), 2);
+});
+
+test("stale in-flight compatibility probe cannot resurrect verifiedFrame or authorize writes after invalidation", async () => {
+  const h = await createHostHarness({
+    books: { BookA: [], BookB: [] },
+  });
+  h.openOverlay();
+
+  // 1. Slow probe P1 starts before invalidation; P2 resolves version_mismatch after invalidation; P1 resolves late with compatible.
+  let releaseP1;
+  let notifyP1Entered;
+  const p1Entered = new Promise((resolve) => {
+    notifyP1Entered = resolve;
+  });
+  h.setCompatHandler(
+    (url) =>
+      new Promise((resolve) => {
+        notifyP1Entered();
+        releaseP1 = () =>
+          resolve({
+            ok: true,
+            json: async () => ({
+              channel: new URL(String(url)).searchParams.get("channel"),
+              compatible: true,
+              required: CLIENT_VERSION,
+            }),
+          });
+      }),
+  );
+  h.dispatchMessage({
+    origin: WORKSHOP_ORIGIN,
+    source: h.getFrame().contentWindow,
+    data: { type: "cw:request-context", requestId: "stale-probe" },
+  });
+  await p1Entered;
+
+  h.invalidateCompat();
+  h.setCompatHandler(async (url) => ({
+    ok: true,
+    json: async () => ({
+      channel: new URL(String(url)).searchParams.get("channel"),
+      compatible: false,
+      reason: "version_mismatch",
+      required: "9.9.9",
+    }),
+  }));
+  const p2 = await h.sendFromFrame({ type: "cw:request-context" });
+  assert.equal(p2.installCompatibility?.state, "version_mismatch");
+
+  releaseP1();
+  for (let i = 0; i < 8; i += 1) await Promise.resolve();
+  assert.equal(
+    h.posted.some((msg) => msg.type === "cw:context" && msg.requestId === "stale-probe"),
+    false,
+    "stale pre-invalidation cw:context reply must be dropped",
+  );
+
+  h.setCompatHandler(async () => ({ ok: false, status: 500, json: async () => ({}) }));
+  const blockedConvert = await h.sendFromFrame({
+    type: "cw:convert-legacy",
+    installWriteProtocol: INSTALL_WRITE_PROTOCOL,
+    worldbooks: ["BookA", "BookB"],
+  });
+  assert.equal(blockedConvert.ok, false);
+  assert.match(blockedConvert.message, /无法确认当前客户端可安装/);
+
+  // 2. An in-flight preview-install started before invalidation must be rejected even if its probe resolves compatible.
+  let releasePreviewProbe;
+  let notifyPreviewProbeEntered;
+  const previewProbeEntered = new Promise((resolve) => {
+    notifyPreviewProbeEntered = resolve;
+  });
+  h.setCompatHandler(
+    (url) =>
+      new Promise((resolve) => {
+        notifyPreviewProbeEntered();
+        releasePreviewProbe = () =>
+          resolve({
+            ok: true,
+            json: async () => ({
+              channel: new URL(String(url)).searchParams.get("channel"),
+              compatible: true,
+              required: CLIENT_VERSION,
+            }),
+          });
+      }),
+  );
+  const previewPromise = h.sendFromFrame({
+    type: "cw:preview-install",
+    installWriteProtocol: INSTALL_WRITE_PROTOCOL,
+    intent: makeBookIntent(),
+  });
+  await previewProbeEntered;
+  h.invalidateCompat();
+  releasePreviewProbe();
+  const previewResult = await previewPromise;
+  assert.equal(previewResult.ok, false);
+  assert.match(previewResult.message, /无法确认当前客户端可安装/);
+  assert.equal(h.getWorldbookWrites(), 0);
 });
 
 test("manualStorage verifies same-origin /api/users/me with CSRF headers and rejects non-OK, timeout, invalid payload, drift, and localManual guard violations", async () => {

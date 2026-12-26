@@ -296,10 +296,8 @@ function useSelectedProjectDetail(discordPrompt: DiscordPromptTarget | null) {
     }
   }, [discordPrompt]);
   const updateSelected = useCallback((project: ProjectSummary | null) => {
-    if (!project) {
-      pendingPrefetchRef.current = null;
-      setPrefetchedDetail(null);
-    }
+    pendingPrefetchRef.current = null;
+    setPrefetchedDetail(null);
     setSelected(project);
   }, []);
   return {
