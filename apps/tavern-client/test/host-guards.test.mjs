@@ -1369,7 +1369,7 @@ test("stale in-flight compatibility probe cannot resurrect verifiedFrame or auth
   releaseP1();
   for (let i = 0; i < 8; i += 1) await Promise.resolve();
   assert.equal(
-    h.posted.some((msg) => msg.type === "cw:context" && msg.requestId === "stale-probe"),
+    h.posted.some((msg) => msg.payload?.type === "cw:context" && msg.payload?.requestId === "stale-probe"),
     false,
     "stale pre-invalidation cw:context reply must be dropped",
   );
