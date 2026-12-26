@@ -608,6 +608,23 @@ function isUntouchableCardRegex(
   return false;
 }
 
+// The pending record may be the only remaining evidence for an ordinary UUID.
+// If its ownership is uncertain, keep both the rule and the claim.
+export function uncertainPendingRules(snapshot: Snapshot, found: Discovery, instanceId: string) {
+  const record = snapshot.records[instanceId]!;
+  const rows = [...(found.groups.get(instanceId)?.regex ?? []), ...record.baseline.regex];
+  if (!rows.length) return false;
+  const { projectId } = record.instance;
+  const { idCounts, allOwnedForId } = classifyCardRegexes(snapshot, found, projectId);
+  const globalIds = new Set(snapshot.globalRegexIds ?? []);
+  return rows.some(
+    ({ id = "" }) =>
+      isUntouchableCardRegex(id, projectId, globalIds, idCounts, allOwnedForId) ||
+      (!found.legacyRegexRecords && !isSelfIdentifyingRegexId(id, projectId)) ||
+      found.regexClaims.get(id)?.some((claim) => claim.instanceId !== instanceId),
+  );
+}
+
 function trackNativeRuleCopy(
   id: string,
   character: string,

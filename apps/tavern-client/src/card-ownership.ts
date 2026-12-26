@@ -6,7 +6,7 @@ import { entryIdentity, isIndex, readIndex } from "./workshop-yaml.js";
 
 // Weak evidence can preserve a dependency, never authorize deleting it.
 // Even a damaged index or an isolated entry may be the last surviving link.
-function possibleOwners(
+export function possibleOwners(
   snapshot: Snapshot,
   old: Group | null | undefined,
   field: "regex_copy" | "start_slot",
