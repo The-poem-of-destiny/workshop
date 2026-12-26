@@ -149,7 +149,7 @@ function makeHarness({
     preflightRegex: async (before, after) => {
       if (hooks.onPreflightRegex) await hooks.onPreflightRegex(before, after, state);
     },
-    globalRegexIds: () => [],
+    globalRegexIds: () => hooks.globalRegexIds?.() ?? [],
     regexRewriteWarning: () => null,
     packs: () => clone(state.packs),
     records: () => clone(state.records),
@@ -266,6 +266,46 @@ test("cross-book install disables selected worldbook and original regex conflict
   assert.equal(completion.scan.instances[0]?.projectId, "mod-a");
   assert.equal(completion.scan.instances[0]?.entryCount, 1);
   assert.equal(completion.scan.instances[0]?.regexCount, 1);
+});
+
+test("original regex sharing a global ID is excluded at preview and checked again in the updater", async () => {
+  let globalIds = ["shared"];
+  const { state, manager } = makeHarness({
+    regex: [
+      makeOriginalRegex("shared", "状态栏", { enabled: true }),
+      makeOriginalRegex("later", "战斗", { enabled: true }),
+      makeOriginalRegex("local", "面板", { enabled: true }),
+    ],
+    hooks: {
+      globalRegexIds: () => globalIds,
+      onUpdateRegex: () => {
+        globalIds = ["shared", "later"];
+      },
+    },
+  });
+  const preview = await manager.preview({
+    action: "install",
+    targetWorldbook: "扩展书",
+    project: {
+      id: "mod-collisions",
+      version: "v1",
+      conflicts: ["状态栏", "战斗", "面板"].map((key) => ({
+        mode: "override",
+        target: { kind: "original-entry", entryKind: "regex", key },
+      })),
+    },
+    files: { worldbook: makeWorldbookJson([{ name: "内容" }]) },
+  });
+  const selection = selectAutoMatches(preview);
+  assert.deepEqual(
+    selection.disableConflictTargets.map((target) => target.regexId),
+    ["later", "local"],
+  );
+  await manager.confirm(preview.previewId, selection);
+  assert.deepEqual(
+    state.regex.map((row) => row.enabled),
+    [true, true, false],
+  );
 });
 
 test("preflightRegex rejection fails closed for original regex without failing MOD install or calling updateRegex", async () => {

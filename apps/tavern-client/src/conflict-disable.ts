@@ -760,9 +760,13 @@ export async function prepareConflictPlan(
     ? collectProtectedRegexIds(snapshot.records, context?.found, context?.incomingRegex)
     : new Set<string>();
   let hasRegexFailure =
-    hasRegexOriginal && (hasCharacterRegexFailure(snapshot) || snapshot.books.size !== snapshot.availableNames?.length);
+    hasRegexOriginal &&
+    (snapshot.globalRegexIds === null ||
+      hasCharacterRegexFailure(snapshot) ||
+      snapshot.books.size !== snapshot.availableNames?.length);
   if (hasRegexOriginal && !hasRegexFailure) {
     try {
+      for (const id of snapshot.globalRegexIds ?? []) protectedRegexIds.add(id);
       // Competing manifest claims do not form an install group, but still veto automatic edits.
       for (const id of manualRegexClaims(snapshot)) protectedRegexIds.add(id);
     } catch {
