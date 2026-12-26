@@ -629,16 +629,7 @@ export const projectEntryIndexDocumentSchema = z
 
 export const projectEntryIndexSchema = z.object({
   versionId: z.string(),
-  entries: z.array(
-    z
-      .object({
-        kind: z.enum(["worldbook", "regex", "start"]),
-        entryKey: z.string().min(1).max(2000),
-        name: z.string().max(2000),
-        contentLength: z.number().int().nonnegative(),
-      })
-      .strict(),
-  ),
+  entries: z.array(projectEntryIndexDocumentSchema.shape.entries.element.omit({ contentHash: true })).max(20_000),
 });
 
 export type ProjectEntryIndex = z.infer<typeof projectEntryIndexSchema>;

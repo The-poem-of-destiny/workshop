@@ -120,7 +120,8 @@ class SourceIndexTest(unittest.TestCase):
             ready = version.pop("entry_index_ready")
             version["entry_index"] = taxonomy.stable({"schemaVersion": 1, "entries": sorted([
                 {"kind": row["kind"], "entryKey": row["entry_key"], "name": row["name"],
-                 "contentHash": row["content_hash"], "contentLength": row["content_length"]}
+                 "contentLength": row["content_length"],
+                 **({"contentHash": row["content_hash"]} if "content_hash" in row else {})}
                 for row in index_rows if row["version_id"] == version["id"]],
                 key=lambda entry: (entry["kind"], entry["entryKey"]))}) if ready else None
         preparation.write_text(json.dumps(candidate), encoding="utf-8")
@@ -263,6 +264,15 @@ class SourceIndexTest(unittest.TestCase):
         self.assertTrue(report["ok"])
         self.assertEqual(report["checks"]["version_entry_index"],
                          {"expected": 3, "actual": 3, "missing": 0, "extra": 0})
+
+    def test_index_without_legacy_hashes_still_checks_entry_lengths(self):
+        data = copy.deepcopy(self.data)
+        for row in data["tables"]["version_entry_index"]:
+            del row["content_hash"]
+        result, report = self.run_source(data)
+        self.assertEqual(result.returncode, 0, (result.stderr, report))
+        data["tables"]["version_entry_index"][0]["content_length"] = 99
+        self.assert_difference(data, "version_entry_index")
 
     def test_missing_extra_or_corrupted_index_rows_are_rejected(self):
         for mutation in ("missing", "extra", "kind", "entry_key", "name", "content_hash", "content_length", "version_id"):

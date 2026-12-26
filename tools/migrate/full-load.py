@@ -523,13 +523,19 @@ def source_reconcile(data, dump, manifest_path, *, migrations=None):
                 "target": ("covers/imported/" if kind == "cover" else "projects/imported/") + str(obj.get("sha256")),
             })
 
-    # The domain helper derives entries only from original, integrity-checked
-    # backup bytes. Neither preparation indexes nor omission claims are inputs.
+    # Recompute hashes from backup bytes only when verifying an old index that included them.
+    # A preparation selects its format, never the expected values.
+    legacy_indexes = {
+        row["id"] for row in tables["project_versions"] if row.get("entry_index") is not None
+        and any("contentHash" in entry for entry in json.loads(row["entry_index"])["entries"])
+    }
     validations = {}
     if source_assets:
         helper = Path(__file__).with_name("full-transform-content.mjs")
+        requests = [dict(asset, verifyLegacyHashes=version_id(asset["source_id"]) in legacy_indexes)
+                    for asset in source_assets]
         completed = subprocess.run(["node", "--experimental-strip-types", str(helper)],
-                                   input=stable(source_assets), text=True, capture_output=True, check=False)
+                                   input=stable(requests), text=True, capture_output=True, check=False)
         if completed.returncode:
             raise ValueError("source content extractor failed")
         results = json.loads(completed.stdout)
@@ -588,7 +594,7 @@ def source_reconcile(data, dump, manifest_path, *, migrations=None):
                 continue
         else:
             extracted_entries.extend((rid, entry["kind"], entry["entry_key"], entry["name"],
-                                      entry["content_hash"], entry["content_length"])
+                                      entry.get("content_hash"), entry["content_length"])
                                      for entry in validation["entries"])
         retained_assets.append(asset)
         expected_assets.append({
@@ -621,7 +627,7 @@ def source_reconcile(data, dump, manifest_path, *, migrations=None):
         if document is not None:
             if document.get("schemaVersion") != 1 or set(document) != {"schemaVersion", "entries"}:
                 failures.append({"kind": "invalid_version_index_document"})
-            actual_entries.extend((row["id"], e["kind"], e["entryKey"], e["name"], e["contentHash"], e["contentLength"]) for e in document["entries"])
+            actual_entries.extend((row["id"], e["kind"], e["entryKey"], e["name"], e.get("contentHash"), e["contentLength"]) for e in document["entries"])
     compare("version_entry_index", expected_entries, actual_entries)
     index_counts = Counter((entry[0], entry[1]) for entry in expected_entries)
     assets_by_revision = {}
@@ -644,7 +650,8 @@ def source_reconcile(data, dump, manifest_path, *, migrations=None):
     entries_by_revision = {}
     for rid, kind, key, name, content_hash, content_length in expected_entries:
         entries_by_revision.setdefault(rid, []).append({
-            "kind": kind, "entryKey": key, "name": name, "contentHash": content_hash, "contentLength": content_length,
+            "kind": kind, "entryKey": key, "name": name, "contentLength": content_length,
+            **({"contentHash": content_hash} if content_hash is not None else {}),
         })
     readiness = {row[0]: row[1:] for row in expected_readiness}
     for revision in expected_revisions:
