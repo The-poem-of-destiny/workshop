@@ -62,8 +62,18 @@ function yamlErrorDetail(doc: Document): string {
   const detail = doc.errors[0]?.message.split(/\r?\n/, 1)[0]?.trim();
   return detail ? `（${detail}）` : "";
 }
+// BLOCK only matches closed comments. A truncated second identity must
+// prevent the first one from authorizing deletion of the entire row.
+function hasUnclosedEntry(content: string) {
+  const start = content.lastIndexOf("<%#");
+  if (start < 0 || content.indexOf("%>", start) !== -1) return false;
+  const { yamlPart } = splitDestinedMetaFrontmatter(content.slice(start + 3));
+  return /(?:^|[{,])[ \t]*["']?workshop_entry["']?[ \t]*:/m.test(yamlPart);
+}
+
 function documentFor(content: string, namespace: string) {
   if (!content.includes(namespace)) return null;
+  if (namespace === "workshop_entry" && hasUnclosedEntry(content)) throw new Error("workshop_entry 身份块未闭合");
   let found: { start: number; end: number; doc: Document } | null = null;
   for (const match of content.matchAll(BLOCK)) {
     const raw = match[1]!;
@@ -167,8 +177,8 @@ export function inspectEntryMetadataProjects(content: string): {
   hasUnparseable: boolean;
 } {
   const projectIds = new Set<string>();
-  let hasMarker = false;
-  let hasUnparseable = false;
+  let hasUnparseable = hasUnclosedEntry(content);
+  let hasMarker = hasUnparseable;
 
   if (content.includes("poem-workshop-meta:v1-start") || content.includes("poem-workshop-meta:v1-end")) {
     hasMarker = true;

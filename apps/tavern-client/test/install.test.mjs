@@ -665,6 +665,7 @@ test("cross-project conflicting legacy identity is left untouched, cannot be mig
 test("reinstall preserves player text when a second identity block cannot be attributed", async () => {
   for (const broken of [
     "<%#\nworkshop_entry:\n  project_id: other\n  bad: [\n%>",
+    "<%#\nworkshop_entry:\n  project_id: other\n  version_id: v2",
     '<%# poem-workshop-meta:v1-start\n{"cw_project_id":"other",\npoem-workshop-meta:v1-end %>',
   ]) {
     const h = harness();
