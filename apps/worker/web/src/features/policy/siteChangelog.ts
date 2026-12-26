@@ -25,10 +25,16 @@ export const SITE_CHANGELOG_KIND_LABELS: Record<SiteChangelogItemKind, string> =
  */
 export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
   {
-    id: "v1.0.0-rc.27",
-    version: "v1.0.0-rc.27",
+    id: "v1.0.0-rc.28",
+    version: "v1.0.0-rc.28",
     date: "2026-12-26",
     items: [
+      {
+        kind: "feature",
+        title: "识别未托管的工坊条目，并支持同名确认覆盖",
+        detail:
+          "手动导入、带工坊标题前缀但缺少识别标记的世界书条目与角色正则，现在会在「已安装」中单独列出并可跳转管理开关。重新安装作品遇到无标记同名条目时，预览确认后可直接覆盖并纳入托管；撞上其他作品同名条目时默认保留，勾选后才会替换。",
+      },
       {
         kind: "feature",
         title: "在「已安装」里管理世界书和角色正则",
@@ -61,9 +67,9 @@ export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
       },
       {
         kind: "improve",
-        title: "封面取景可同时预览卡片和发现页",
+        title: "封面取景可同时预览电脑端与手机端构图",
         detail:
-          "上传封面时，外框对应 4∶3 的作品卡片，中间虚线框对应发现页的 16∶9 展示区域。放大后可上下左右拖动调整构图。",
+          "上传封面时，外框对应电脑端 16∶9 的作品卡片、详情与发现页，中间虚线框对应手机端 4∶3 安全区。放大后可上下左右拖动调整构图。",
       },
       {
         kind: "improve",

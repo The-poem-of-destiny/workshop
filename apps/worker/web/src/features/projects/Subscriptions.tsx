@@ -503,19 +503,21 @@ export function Subscriptions({
               >
                 <button
                   type="button"
-                  className="subscription-cover block aspect-[4/3] w-[148px] cursor-pointer overflow-hidden rounded-lg border border-border bg-surface-raised p-0 max-[900px]:w-[120px] max-[560px]:w-full"
+                  className="subscription-cover relative block aspect-video w-[148px] cursor-pointer overflow-hidden rounded-lg border border-border bg-surface-raised p-0 max-[900px]:w-[120px] max-[560px]:aspect-[4/3] max-[560px]:w-full"
                   aria-label={`查看 ${project.title} 详情`}
                   onClick={(event) => openProject(project, event.currentTarget)}
                 >
                   {project.coverUrl ? (
-                    <img
-                      src={project.coverUrl}
-                      alt=""
-                      loading="lazy"
-                      decoding="async"
-                      className="block size-full object-cover"
-                      style={projectCoverStyle(project)}
-                    />
+                    <span className="relative block size-full overflow-hidden max-[560px]:absolute max-[560px]:top-0 max-[560px]:left-1/2 max-[560px]:h-full max-[560px]:w-[calc(100%*4/3)] max-[560px]:-translate-x-1/2">
+                      <img
+                        src={project.coverUrl}
+                        alt=""
+                        loading="lazy"
+                        decoding="async"
+                        className="block size-full object-cover"
+                        style={projectCoverStyle(project)}
+                      />
+                    </span>
                   ) : (
                     <span
                       className="grid size-full place-items-center bg-[linear-gradient(145deg,var(--surface-muted),var(--surface-raised))] text-muted"

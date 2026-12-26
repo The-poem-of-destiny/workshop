@@ -159,18 +159,14 @@ function Cover({ project, thumb }: { project: ProjectSummary; thumb?: boolean })
       className={clsx(
         "discovery-cover relative grid grid-cols-1 grid-rows-1 place-items-center overflow-hidden bg-surface-muted text-muted",
         thumb
-          ? "aspect-[4/3] w-12 flex-none rounded @max-[560px]/discovery:w-10"
+          ? "aspect-video w-14 flex-none rounded @max-[560px]/discovery:aspect-[4/3] @max-[560px]/discovery:w-10"
           : "aspect-video w-full @max-[560px]/discovery:aspect-[4/3]",
       )}
     >
       {coverImage ? (
-        thumb ? (
-          coverImage
-        ) : (
-          <span className="absolute left-0 top-1/2 block aspect-[4/3] w-full -translate-y-1/2 overflow-hidden">
-            {coverImage}
-          </span>
-        )
+        <span className="relative block size-full overflow-hidden @max-[560px]/discovery:absolute @max-[560px]/discovery:top-0 @max-[560px]/discovery:left-1/2 @max-[560px]/discovery:h-full @max-[560px]/discovery:w-[calc(100%*4/3)] @max-[560px]/discovery:-translate-x-1/2">
+          {coverImage}
+        </span>
       ) : (
         <BookOpen className={thumb ? "size-4 opacity-55" : "size-6 opacity-55"} aria-hidden="true" />
       )}

@@ -36,10 +36,10 @@ export const CARD_SURFACE_CLASS =
   "card group/card relative isolate min-w-0 [&:has(.card-more[open])]:z-30 [&:has(.card-more[open])]:overflow-visible [&:has(.card-more[open])]:[content-visibility:visible]";
 
 export const CARD_GRID_STYLE =
-  "project-card--cards @container/card flex flex-col rounded-xl border border-white/8 bg-[#1c1f27] shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_10px_24px_rgba(0,0,0,0.26)] [content-visibility:auto] [contain-intrinsic-size:auto_396px] [@media(hover:hover)_and_(pointer:fine)_and_(prefers-reduced-motion:no-preference)]:transition-[transform,border-color,box-shadow] [@media(hover:hover)_and_(pointer:fine)_and_(prefers-reduced-motion:no-preference)]:duration-150 [@media(hover:hover)_and_(pointer:fine)_and_(prefers-reduced-motion:no-preference)]:hover:-translate-y-0.5 [@media(hover:hover)_and_(pointer:fine)_and_(prefers-reduced-motion:no-preference)]:hover:border-[color-mix(in_srgb,var(--type-accent)_68%,rgba(255,255,255,0.14))] [@media(hover:hover)_and_(pointer:fine)_and_(prefers-reduced-motion:no-preference)]:hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_14px_32px_rgba(0,0,0,0.36)] after:pointer-events-none after:absolute after:inset-0 after:z-1 after:rounded-[inherit] after:opacity-0 after:transition-opacity after:duration-200 after:content-[''] after:[background:radial-gradient(340px_circle_at_var(--spot-x,50%)_var(--spot-y,50%),color-mix(in_srgb,var(--type-accent)_14%,rgba(255,255,255,0.06)),transparent_65%)] [@media(hover:hover)_and_(pointer:fine)_and_(prefers-reduced-motion:no-preference)]:hover:after:opacity-100 [&:has(.card-more[open])]:after:opacity-0";
+  "project-card--cards @container/card flex flex-col rounded-xl border border-white/8 bg-[#1c1f27] shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_10px_24px_rgba(0,0,0,0.26)] [content-visibility:auto] [contain-intrinsic-size:auto_340px] [@media(hover:hover)_and_(pointer:fine)_and_(prefers-reduced-motion:no-preference)]:transition-[transform,border-color,box-shadow] [@media(hover:hover)_and_(pointer:fine)_and_(prefers-reduced-motion:no-preference)]:duration-150 [@media(hover:hover)_and_(pointer:fine)_and_(prefers-reduced-motion:no-preference)]:hover:-translate-y-0.5 [@media(hover:hover)_and_(pointer:fine)_and_(prefers-reduced-motion:no-preference)]:hover:border-[color-mix(in_srgb,var(--type-accent)_68%,rgba(255,255,255,0.14))] [@media(hover:hover)_and_(pointer:fine)_and_(prefers-reduced-motion:no-preference)]:hover:shadow-[inset_0_1px_0_rgba(255,255,255,0.08),0_14px_32px_rgba(0,0,0,0.36)] after:pointer-events-none after:absolute after:inset-0 after:z-1 after:rounded-[inherit] after:opacity-0 after:transition-opacity after:duration-200 after:content-[''] after:[background:radial-gradient(340px_circle_at_var(--spot-x,50%)_var(--spot-y,50%),color-mix(in_srgb,var(--type-accent)_14%,rgba(255,255,255,0.06)),transparent_65%)] [@media(hover:hover)_and_(pointer:fine)_and_(prefers-reduced-motion:no-preference)]:hover:after:opacity-100 [&:has(.card-more[open])]:after:opacity-0";
 
 export const CARD_LIST_STYLE =
-  "project-card--list grid grid-cols-[200px_minmax(0,1fr)] items-start gap-x-5 gap-y-2 rounded-[10px] border border-border bg-surface px-4 py-3.5 shadow-[0_4px_14px_rgba(0,0,0,0.16)] hover:border-[color-mix(in_srgb,var(--type-accent)_65%,rgba(255,255,255,0.14))] hover:bg-surface-raised hover:shadow-[0_8px_22px_rgba(0,0,0,0.24)] max-[960px]:grid-cols-[164px_minmax(0,1fr)] max-[960px]:gap-x-4 max-[960px]:px-3.5 max-[960px]:py-3 max-sm:grid-cols-[124px_minmax(0,1fr)] max-sm:gap-x-3 max-sm:gap-y-2.5 max-sm:p-3";
+  "project-card--list grid grid-cols-[260px_minmax(0,1fr)] items-start gap-x-5 gap-y-2 rounded-[10px] border border-border bg-surface px-4 py-3.5 shadow-[0_4px_14px_rgba(0,0,0,0.16)] hover:border-[color-mix(in_srgb,var(--type-accent)_65%,rgba(255,255,255,0.14))] hover:bg-surface-raised hover:shadow-[0_8px_22px_rgba(0,0,0,0.24)] max-[960px]:grid-cols-[204px_minmax(0,1fr)] max-[960px]:gap-x-4 max-[960px]:px-3.5 max-[960px]:py-3 max-sm:grid-cols-[124px_minmax(0,1fr)] max-sm:gap-x-3 max-sm:gap-y-2.5 max-sm:p-3";
 
 export const TITLE_BUTTON_CLASS =
   "card-title block w-full max-w-full overflow-hidden border-0 bg-transparent p-0 text-left [font:inherit] text-ink [overflow-wrap:anywhere] hover:text-accent-strong focus:outline-none focus-visible:bg-surface-muted focus-visible:text-accent";
@@ -324,22 +324,32 @@ export function CardCoverMedia({
       >
         <span
           className={clsx(
-            "cover relative grid aspect-[4/3] w-full grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] place-items-center overflow-hidden text-compact text-dim",
+            "cover relative grid aspect-video w-full grid-cols-[minmax(0,1fr)] grid-rows-[minmax(0,1fr)] place-items-center overflow-hidden text-compact text-dim",
+            layout === "cards" && !compact ? "@max-[245px]/card:aspect-[4/3]" : "max-sm:aspect-[4/3]",
             layout === "list" && "rounded-lg",
             !hasCover &&
               "bg-[#161922] text-muted [background-image:radial-gradient(circle_at_50%_45%,color-mix(in_srgb,var(--type-accent)_22%,transparent)_0%,transparent_65%),linear-gradient(rgba(255,255,255,0.03)_1px,transparent_1px),linear-gradient(90deg,rgba(255,255,255,0.03)_1px,transparent_1px)] [background-size:100%_100%,18px_18px,18px_18px]",
           )}
         >
           {hasCover ? (
-            <img
-              src={project.coverUrl!}
-              alt=""
-              loading="lazy"
-              decoding="async"
-              className="size-full object-cover"
-              onError={onCoverError}
-              style={projectCoverStyle(project)}
-            />
+            <span
+              className={clsx(
+                "relative block size-full overflow-hidden",
+                layout === "cards" && !compact
+                  ? "@max-[245px]/card:absolute @max-[245px]/card:top-0 @max-[245px]/card:left-1/2 @max-[245px]/card:h-full @max-[245px]/card:w-[calc(100%*4/3)] @max-[245px]/card:-translate-x-1/2"
+                  : "max-sm:absolute max-sm:top-0 max-sm:left-1/2 max-sm:h-full max-sm:w-[calc(100%*4/3)] max-sm:-translate-x-1/2",
+              )}
+            >
+              <img
+                src={project.coverUrl!}
+                alt=""
+                loading="lazy"
+                decoding="async"
+                className="size-full object-cover"
+                onError={onCoverError}
+                style={projectCoverStyle(project)}
+              />
+            </span>
           ) : (
             <span
               className="grid size-11 place-items-center rounded-full border border-[color-mix(in_srgb,var(--type-accent)_36%,rgba(255,255,255,0.1))] bg-[#111318]/65 text-[var(--type-accent)] shadow-[0_4px_16px_rgba(0,0,0,0.32)]"

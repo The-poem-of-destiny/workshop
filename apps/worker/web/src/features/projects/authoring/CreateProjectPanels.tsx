@@ -147,14 +147,14 @@ export function CreateVersionAndCoverPanel({
       <EditorSectionHeader
         title="初始版本与封面（选填）"
         scopeLabel="创建后也可随时修改"
-        description="提前填好版本号、初始更新日志和作品封面（4:3 卡片展示，中间 16:9 区域用于发现页）；世界书、正则和开局设定会在点击「创建草稿」后紧接着上传。"
+        description="提前填好版本号、初始更新日志和作品封面（16:9 基准：PC 卡片、列表、详情与发现页完整展示，中间 4:3 区域用于移动端卡片与发现页）；世界书、正则和开局设定会在点击「创建草稿」后紧接着上传。"
       />
 
       <AuthoringVersionFields form={form} feedback={feedback} setForm={setForm} disabled={readOnly} creating />
 
       <section className={EDITOR_CARD_CLASS}>
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h4 className="m-0 text-[15px] font-semibold text-ink">作品封面（4:3 卡片 / 16:9 发现）</h4>
+          <h4 className="m-0 text-[15px] font-semibold text-ink">作品封面（16:9 基准 / 移动端 4:3）</h4>
           <span className="rounded-full border border-white/[0.16] bg-surface-raised px-[9px] py-[2px] text-[11px] text-muted">
             创建时上传
           </span>
@@ -163,7 +163,7 @@ export function CreateVersionAndCoverPanel({
         <ImagePicker
           id="create-cover"
           label="选择封面图"
-          hint={`${IMAGE_HINT}外框对应 4:3 卡片与列表展示，中间虚线框对应发现页 16:9 裁切；放大后可全方向拖拽构图，点击「创建草稿」一并上传。`}
+          hint={`${IMAGE_HINT}外框对应 16:9 基准（PC 卡片、列表、详情与发现页），中间 4:3 虚线框为移动端卡片/发现展示区；放大后可全方向拖拽构图，点击「创建草稿」一并上传。`}
           disabled={readOnly}
           currentUrl={null}
           currentAlt={form.title || "新项目封面"}

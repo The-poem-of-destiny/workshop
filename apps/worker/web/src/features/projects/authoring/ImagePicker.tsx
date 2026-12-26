@@ -14,7 +14,7 @@ export interface CoverCropState {
   onChange: (next: { posX: number; posY: number; zoom: number }) => void;
 }
 
-/** Cover & gallery picker: supports live 4:3 (with 16:9 discovery guide) drag-to-crop + zoom preview when `crop` is provided. */
+/** Cover & gallery picker: supports live 16:9 (with centered 4:3 mobile safe-area guide) drag-to-crop + zoom preview when `crop` is provided. */
 export function ImagePicker({
   id,
   label,
@@ -95,8 +95,7 @@ export function ImagePicker({
           <figure className="m-0 grid gap-1.5">
             <div
               className={clsx(
-                "relative w-full overflow-hidden rounded-lg border border-border-strong bg-[#101218]",
-                crop ? "aspect-[4/3]" : "aspect-video",
+                "relative aspect-video w-full overflow-hidden rounded-lg border border-border-strong bg-[#101218]",
                 maxFrameClass,
                 crop && !disabled && "cursor-grab touch-none active:cursor-grabbing",
               )}
@@ -123,24 +122,22 @@ export function ImagePicker({
               />
               {crop ? (
                 <div className="pointer-events-none absolute inset-0" aria-hidden="true">
-                  <div className="absolute inset-x-0 top-0 flex h-[12.5%] items-center bg-black/30 px-2">
-                    <span className="rounded bg-bg/78 px-1.5 py-0.5 text-[10px] leading-none text-muted">
-                      4:3 卡片 / 列表
+                  <div className="absolute inset-y-0 left-0 w-[12.5%] bg-black/30" />
+                  <div className="absolute inset-y-0 left-[12.5%] right-[12.5%] border-x border-dashed border-accent-strong/85">
+                    <span className="absolute top-1.5 left-1/2 -translate-x-1/2 whitespace-nowrap rounded bg-bg/75 px-1.5 py-0.5 text-[10px] font-medium leading-none text-accent-strong">
+                      移动端 4:3 安全区
                     </span>
                   </div>
-                  <div className="absolute inset-x-0 top-[12.5%] bottom-[12.5%] border-y border-dashed border-accent-strong/85">
-                    <span className="absolute top-1.5 left-2 rounded bg-bg/75 px-1.5 py-0.5 text-[10px] font-medium leading-none text-accent-strong">
-                      16:9 发现展示区
+                  <div className="absolute inset-y-0 right-0 w-[12.5%] bg-black/30" />
+                  <span className="absolute top-1.5 left-1.5 whitespace-nowrap rounded bg-bg/78 px-1.5 py-0.5 text-[10px] leading-none text-muted">
+                    PC 16:9
+                  </span>
+                  {!disabled ? (
+                    <span className="absolute right-1.5 bottom-1.5 inline-flex items-center gap-1 whitespace-nowrap rounded bg-bg/85 px-1.5 py-0.5 text-[10px] leading-none text-ink">
+                      <Move className="size-3" />
+                      拖拽调整焦点
                     </span>
-                  </div>
-                  <div className="absolute inset-x-0 bottom-0 flex h-[12.5%] items-center justify-end bg-black/30 px-2">
-                    {!disabled ? (
-                      <span className="inline-flex items-center gap-1 rounded bg-bg/85 px-1.5 py-0.5 text-[10px] leading-none text-ink">
-                        <Move className="size-3" />
-                        拖拽调整焦点
-                      </span>
-                    ) : null}
-                  </div>
+                  ) : null}
                 </div>
               ) : null}
             </div>
@@ -155,14 +152,13 @@ export function ImagePicker({
         ) : (
           <div
             className={clsx(
-              "relative flex w-full flex-col items-center justify-center gap-1.5 overflow-hidden rounded-lg border border-dashed border-border-strong bg-surface-muted text-compact text-dim",
-              crop ? "aspect-[4/3]" : "aspect-video",
+              "relative flex aspect-video w-full flex-col items-center justify-center gap-1.5 overflow-hidden rounded-lg border border-dashed border-border-strong bg-surface-muted text-compact text-dim",
               maxFrameClass,
             )}
           >
             {crop ? (
               <div
-                className="pointer-events-none absolute inset-x-0 top-[12.5%] bottom-[12.5%] border-y border-dashed border-accent-strong/30"
+                className="pointer-events-none absolute inset-y-0 left-[12.5%] right-[12.5%] border-x border-dashed border-accent-strong/30"
                 aria-hidden="true"
               />
             ) : null}
