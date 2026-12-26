@@ -33,6 +33,7 @@ import { monitorStartup, reportStartupBlocked } from "./startup.js";
 import { createWorldbookUpdater, verifyWorldbookSave } from "./worldbook-host.js";
 import {
   createTavernWorldbookManager,
+  disableNativeBookEntries,
   dispatchWorldbookManagerAction,
   readTavernWorldbookContext,
 } from "./worldbook-manager.js";
@@ -364,12 +365,12 @@ function openingAdapter() {
 }
 const opening = openingAdapter();
 const installationHost: InstallHost = {
-  character() {
-    return selectedCharacter(getSillyTavernContext())?.avatar ?? null;
-  },
+  character: () => selectedCharacter(getSillyTavernContext())?.avatar ?? null,
   names: () => getWorldbookNames(),
   bindings: () => getCharWorldbookNames("current"),
   book: (name) => getWorldbook(name),
+  disableBookEntries: (name, select) =>
+    disableNativeBookEntries(name, getSillyTavernContext(), () => getWorldbook(name), select),
   verifyBookSave: (name) =>
     verifyWorldbookSave(name, getSillyTavernContext(), (url, init) => hostWindow().fetch(url, init)),
   // Resolve host globals lazily so an older helper without them fails the regex
@@ -393,10 +394,7 @@ const installationHost: InstallHost = {
   },
   packs: () => readCharacterPacks(getVariables),
   ...opening,
-  updateBook: createWorldbookUpdater(
-    (name, update) => updateWorldbookWith(name, update),
-    () => getSillyTavernContext(),
-  ),
+  updateBook: createWorldbookUpdater((name, update) => updateWorldbookWith(name, update), getSillyTavernContext),
   createBook: (name) => createWorldbook(name, []),
   records: () => readInstallRecords() as Record<string, RecordSet>,
   saveRecords: saveInstallRecords,

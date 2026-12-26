@@ -1,6 +1,6 @@
 import { assert, clientAuth, closeContext, closePage, tokens } from "./harness.mjs";
 
-function embeddedHost(base, projectId, { longPreview = false, toolbar = false } = {}) {
+function embeddedHost(base, projectId, { longPreview = false, toolbar = false, copies = null } = {}) {
   const context = {
     connected: true,
     characterName: "E2E character",
@@ -53,6 +53,12 @@ function embeddedHost(base, projectId, { longPreview = false, toolbar = false } 
     installWriteProtocol: clientAuth.writeProtocol,
     installCompatibility: { state: "compatible" },
   };
+  if (copies) {
+    context.characterName = "旅人";
+    context.worldbooks = { primary: "战略地图", additional: [], available: ["战略地图", "远征笔记", "冒险备忘"] };
+    context.installationScan.scope = { character: "旅人", worldbooks: context.worldbooks.available };
+    context.installationScan.instances = copies;
+  }
   const instance = context.installationScan.instances[0];
   const preview = {
     previewId: "e2e-uninstall-preview",
@@ -86,9 +92,19 @@ function embeddedHost(base, projectId, { longPreview = false, toolbar = false } 
           source.postMessage({ type: "cw:context", requestId: data.requestId, ...${JSON.stringify(context)} }, origin);
           return;
         }
-        if (!${JSON.stringify(longPreview)} || typeof data?.requestId !== "string") return;
+        if (!${JSON.stringify(longPreview || Boolean(copies))} || typeof data?.requestId !== "string") return;
         window.installRequests.push(data.type);
-        if (data.type === "cw:preview-install" && data.intent?.action === "uninstall") {
+        if (data.type === "cw:preview-install" && data.intent?.action === "update" && ${Boolean(copies)}) {
+          const intent = data.intent, selected = ${JSON.stringify(copies)}.find((i) => i.instanceId === intent.instanceId);
+          window.lastUpdate = { id: intent.instanceId, book: intent.targetWorldbook, files: Object.keys(intent.files) };
+          const result = { instance: selected, instanceId: selected.instanceId, action: "update", previewId: "copy-check",
+            target: { worldbook: intent.targetWorldbook || selected.location.worldbook, character: "旅人" }, playerChanges: [],
+            changes: [
+              { kind: "worldbook", key: "地图索引", before: null, after: "新图" },
+              { kind: "regex", key: "地图标注", before: "旧标注", after: "新标注" }
+            ] };
+          source.postMessage({ type: "cw:preview-install-result", requestId: data.requestId, ok: true, result }, origin);
+        } else if (data.type === "cw:preview-install" && data.intent?.action === "uninstall") {
           source.postMessage({ type: "cw:preview-install-result", requestId: data.requestId, ok: true, result: ${JSON.stringify(preview)} }, origin);
         } else if (data.type === "cw:cancel-install") {
           source.postMessage({ type: "cw:cancel-install-result", requestId: data.requestId, ok: true, result: { cancelled: true } }, origin);
@@ -384,4 +400,72 @@ export async function runInstalledDialogScrollCheck({ api, base, browser, observ
       },
     );
   }
+}
+
+export async function runInstalledCopyCheck({ base, browser, observePage, check, screenshot }, project) {
+  await check("updating a card-only copy requires an explicit book before previewing the whole release", async () => {
+    const bookCopy = (book) => ({
+      instanceId: book,
+      projectId: project.id,
+      version: "older",
+      source: "native",
+      state: "clean",
+      location: { worldbook: book, character: "旅人" },
+      entryCount: 2,
+      regexCount: 0,
+      startCount: 0,
+    });
+    const card = { ...bookCopy(null), instanceId: "card-copy", version: "unknown", entryCount: 0, regexCount: 1 };
+    const viewport = { width: 390, height: 844 };
+    const page = await browser.newPage({ viewport, isMobile: true, hasTouch: true });
+    try {
+      await observePage(page);
+      await page.addInitScript((token) => localStorage.setItem("cw_session_token", token), tokens.member);
+      const copies = [bookCopy("战略地图"), bookCopy("远征笔记"), card];
+      await page.route(`${base}/copy-check`, (route) =>
+        route.fulfill({
+          contentType: "text/html; charset=utf-8",
+          body: embeddedHost(base, project.id, { copies }),
+        }),
+      );
+      await page.goto(`${base}/copy-check`);
+      const site = page.frameLocator("iframe");
+      await site.getByRole("button", { name: /账号菜单/ }).waitFor();
+      await site
+        .getByRole("region", { name: "作品目录" })
+        .getByRole("button", { name: project.title, exact: true })
+        .click();
+      const detail = site.getByRole("dialog", { name: project.title, exact: true });
+      await detail.getByRole("button", { name: "更新", exact: true }).click();
+      const dialog = site.getByRole("dialog").last();
+      for (const name of ["战略地图", "远征笔记"]) {
+        const copy = dialog.getByRole("button", { name: new RegExp(name) });
+        assert(!(await copy.innerText()).includes("旅人"), "a pure book does not offer a card destination");
+      }
+      await screenshot(page, "installed-copies-touch");
+      await dialog.getByRole("button", { name: /旅人.*正则/ }).click();
+      const book = dialog.getByRole("combobox", { name: "目标世界书" });
+      assert((await book.inputValue()) === "", "no book chosen on behalf of the player");
+      assert(
+        await dialog.getByRole("button", { name: "更新", exact: true }).isDisabled(),
+        "explicit destination required",
+      );
+      await book.selectOption("冒险备忘");
+      await dialog.getByRole("button", { name: "更新", exact: true }).click();
+      await dialog.getByRole("region", { name: "变更预览" }).waitFor();
+      const sent = await page.evaluate(() => window.lastUpdate);
+      assert(sent.id === card.instanceId && sent.book === "冒险备忘", "preview addresses selected copy and book");
+      assert(
+        sent.files.includes("worldbook") && sent.files.includes("regex"),
+        "preview still uses whole published release",
+      );
+      await dialog.getByRole("button", { name: "取消", exact: true }).click();
+      assert(
+        !(await page.evaluate(() => window.installRequests.includes("cw:confirm-install"))),
+        "cancel performs no writes",
+      );
+    } finally {
+      await closePage(page);
+    }
+  });
 }

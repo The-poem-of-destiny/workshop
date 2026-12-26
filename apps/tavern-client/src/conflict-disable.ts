@@ -29,7 +29,7 @@ import {
   readWorldbookRowEnabled,
   readWorldbookRowName,
 } from "./host-entry-primitives.js";
-import { hasCharacterRegexFailure } from "./install-discovery.js";
+import { hasCharacterRegexFailure, manualRegexClaims } from "./install-discovery.js";
 import { copy, type Discovery, type InstallHost, type Row, type Snapshot } from "./install-model.js";
 import { worldbookEntries } from "./lib.js";
 
@@ -553,7 +553,7 @@ function appendRequirementConflictDeclaration(
         status: "unmatched",
         reason: !context.character
           ? "未检测到当前角色卡，无法定位原卡正则，请安装后手动检查。"
-          : "当前角色卡正则读取失败，无法定位原卡正则，请安装后手动检查。",
+          : "无法核对当前角色卡正则或旧版归属，请安装后手动检查。",
       });
       return;
     }
@@ -651,7 +651,7 @@ function appendEntryRelationConflict(
           rule.reason,
           !context.character
             ? "未检测到当前角色卡，无法定位原卡正则，请安装后手动检查。"
-            : "当前角色卡正则读取失败，无法定位原卡正则，请安装后手动检查。",
+            : "无法核对当前角色卡正则或旧版归属，请安装后手动检查。",
         ),
       });
       return;
@@ -759,7 +759,16 @@ export async function prepareConflictPlan(
   const protectedRegexIds = hasRegexOriginal
     ? collectProtectedRegexIds(snapshot.records, context?.found, context?.incomingRegex)
     : new Set<string>();
-  const hasRegexFailure = hasRegexOriginal && hasCharacterRegexFailure(snapshot);
+  let hasRegexFailure =
+    hasRegexOriginal && (hasCharacterRegexFailure(snapshot) || snapshot.books.size !== snapshot.availableNames?.length);
+  if (hasRegexOriginal && !hasRegexFailure) {
+    try {
+      // Competing manifest claims do not form an install group, but still veto automatic edits.
+      for (const id of manualRegexClaims(snapshot)) protectedRegexIds.add(id);
+    } catch {
+      hasRegexFailure = true;
+    }
+  }
   const scannedRegexRows =
     hasRegexOriginal && !hasRegexFailure
       ? scanOriginalRegexRows(snapshot.character, snapshot.regex, protectedRegexIds)

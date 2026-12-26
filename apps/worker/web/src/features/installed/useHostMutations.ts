@@ -1,4 +1,4 @@
-import type { InstallIntent } from "@workshop/contracts";
+import type { InstallInstance, InstallIntent } from "@workshop/contracts";
 import type { ConflictProjectRequirements } from "@workshop/domain";
 import { useEffect, useRef, useState } from "react";
 import { api, formatUserErrorDetail, type MeResponse, type ProjectDetail, type ProjectSummary } from "../../api";
@@ -18,6 +18,7 @@ import type { InstalledItem } from "./Installed";
 import { downloadRelease } from "./releaseFiles";
 
 type HostMutationOptions = {
+  instances: InstallInstance[] | undefined;
   getInstallBlock: () => string | null;
   getClientAuth: () => { version: string; channel: "stable" | "staging" | "compatibility"; buildToken: string } | null;
   bridge: InstallBridge | null;
@@ -192,6 +193,7 @@ export function runBatchInstall(projects: ProjectSummary[], options: BatchInstal
 }
 
 export function useHostMutations({
+  instances,
   getInstallBlock,
   getClientAuth,
   bridge,
@@ -329,13 +331,16 @@ export function useHostMutations({
   function install(project: ProjectSummary): void {
     void prepareInstall(project);
   }
-  function requestUpdate(project: ProjectSummary): void {
+  function chooseCopy(project: ProjectSummary, action: "update" | "uninstall"): void {
     if (!operationUser()) return;
-    setInstanceChoice({ project, action: "update" });
-  }
-  function requestUninstall(project: ProjectSummary): void {
-    if (!operationUser()) return;
-    setInstanceChoice({ project, action: "uninstall" });
+    const copies = instances?.filter((item) => item.projectId === project.id) ?? [];
+    if (!copies.length) {
+      setError("没有找到已安装的副本，请在「已安装」重新扫描。");
+      return;
+    }
+    if (copies.length > 1) setInstanceChoice({ project, action });
+    else if (action === "update") void prepareInstall(project, action, copies[0]!.instanceId);
+    else instanceOperation({ project, instance: copies[0]!, failed: false }, action);
   }
   function instanceOperation(item: InstalledItem, action: "uninstall" | "migrate"): void {
     if (!operationUser()) return;
@@ -364,8 +369,8 @@ export function useHostMutations({
     setInstanceChoice,
     prepareInstall,
     install,
-    requestUpdate,
-    requestUninstall,
+    requestUpdate: (project: ProjectSummary) => chooseCopy(project, "update"),
+    requestUninstall: (project: ProjectSummary) => chooseCopy(project, "uninstall"),
     instanceOperation,
     completeInstall,
   };

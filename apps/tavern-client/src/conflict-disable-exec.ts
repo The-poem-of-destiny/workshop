@@ -24,6 +24,7 @@ import {
   setRegexRowEnabledPreservingFields,
 } from "./host-entry-primitives.js";
 import type { InstallHost, Row } from "./install-model.js";
+import { requireVerifiedWorldbook } from "./worldbook-host.js";
 
 type TargetExecutionOutcome =
   | { status: "disabled"; entryKind: InstallConflictEntryKind; location: string; entryName: string }
@@ -269,6 +270,7 @@ async function disableTargetsInWorldbook(
   outcomesByTarget: Map<string, TargetExecutionOutcome>,
 ): Promise<boolean> {
   const pendingUids = new Map<number, ConflictWorldbookSnapshotEntry>();
+  let failure = `写入世界书「${bookName}」失败，请手动关闭该条目。`;
   try {
     const currentRows = await host.book(bookName);
     for (const [uid, snapshotEntry] of entries) {
@@ -281,9 +283,15 @@ async function disableTargetsInWorldbook(
     }
     if (pendingUids.size === 0) return false;
 
+    try {
+      await requireVerifiedWorldbook(bookName, host.verifyBookSave);
+    } catch (error) {
+      failure = "无法核实世界书是否已保存，未执行关闭，请重新加载酒馆后手动核对。";
+      throw error;
+    }
     const writtenUids = new Set<number>();
     let skippedInUpdater = new Map<string, TargetExecutionOutcome>();
-    await host.updateBook(bookName, (rows) => {
+    const select = (rows: Row[]) => {
       writtenUids.clear();
       skippedInUpdater = new Map();
       if (host.character() !== expectedCharacter) {
@@ -291,22 +299,27 @@ async function disableTargetsInWorldbook(
       }
       // Never compare the whole worldbook against the pre-install snapshot:
       // when the MOD itself was installed into this same book, MOD rows were just added.
-      const actionable = new Set<number>();
       for (const [uid, snapshotEntry] of pendingUids) {
         const verdict = validateWorldbookTargetRow(rows, bookName, snapshotEntry, "写入前");
         if (verdict.action === "skip") {
           skippedInUpdater.set(conflictWorldbookTargetKey(bookName, uid), verdict.outcome);
         } else {
-          actionable.add(uid);
           writtenUids.add(uid);
         }
       }
-      if (actionable.size === 0) return rows;
-      return rows.map((row) => {
-        const uid = parseExactUid(row.uid);
-        return uid !== null && actionable.has(uid) ? disableRowPreservingFields(row) : row;
+      return writtenUids;
+    };
+    if (host.disableBookEntries) {
+      await host.disableBookEntries(bookName, select);
+    } else {
+      await host.updateBook(bookName, (rows) => {
+        const actionable = select(rows);
+        return rows.map((row) => {
+          const uid = parseExactUid(row.uid);
+          return uid !== null && actionable.has(uid) ? disableRowPreservingFields(row) : row;
+        });
       });
-    });
+    }
     for (const [key, outcome] of skippedInUpdater) {
       outcomesByTarget.set(key, outcome);
     }
@@ -314,7 +327,7 @@ async function disableTargetsInWorldbook(
 
     let verifyFailed = false;
     try {
-      await host.verifyBookSave?.(bookName);
+      await requireVerifiedWorldbook(bookName, host.verifyBookSave);
     } catch {
       verifyFailed = true;
     }
@@ -371,7 +384,7 @@ async function disableTargetsInWorldbook(
           entryKind: "worldbook",
           location: bookName,
           entryName: snapshotEntry.entryName,
-          reason: `写入世界书「${bookName}」失败，请手动关闭该条目。`,
+          reason: failure,
         });
       }
     }

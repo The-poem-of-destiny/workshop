@@ -3,12 +3,8 @@ import test from "node:test";
 import { rawRegex, regex, worldbook } from "./host-fixture.mjs";
 import { loadClient } from "./load-client.mjs";
 
-const { createWorldbookManager, characterRegexHost, entryIdentity, MANIFEST, REGEX_RECORD } = await loadClient(
-  "worldbook-manager",
-  "regex-host",
-  "workshop-yaml",
-  "install-model",
-);
+const { createWorldbookManager, disableNativeBookEntries, characterRegexHost, entryIdentity, MANIFEST, REGEX_RECORD } =
+  await loadClient("worldbook-manager", "regex-host", "workshop-yaml", "install-model");
 
 function makeBaseHost(overrides = {}) {
   const lockCalls = [];
@@ -273,7 +269,7 @@ test("toggleWorldbooks native lossless path flips only disable, preserves unknow
     { name: "BookA", immediately: true },
     { name: "BookFail", immediately: true },
   ]);
-  assert.deepEqual(verifiedBooks, ["BookA"]);
+  assert.deepEqual(verifiedBooks, ["BookA", "BookA", "BookFail"]);
   assert.deepEqual(result.booksSaved, ["BookA"]);
   assert.deepEqual(result.updated, [{ bookName: "BookA", uid: 1, name: "条目甲", enabled: false }]);
   assert.equal(result.skipped.length, 2);
@@ -292,6 +288,46 @@ test("toggleWorldbooks native lossless path flips only disable, preserves unknow
   assert.equal(savedBookA.entries[2].disable, false);
   assert.equal(savedBookA.entries[2].unknownTag, "keep-me");
   assert.deepEqual(savedBookA.bookExtensionData, { untouched: "yes" });
+});
+
+test("conflict deactivation preserves fields missing from TavernHelper's projection", async () => {
+  const original = { entries: { 1: { uid: 1, disable: false }, 2: { uid: 2, delayUntilRecursion: true } }, extra: 42 };
+  let saved;
+  await disableNativeBookEntries(
+    "Book",
+    {
+      loadWorldInfo: async () => structuredClone(original),
+      saveWorldInfo: async (_, data) => {
+        saved = data;
+      },
+    },
+    async () => [worldbook({ uid: 1 }), worldbook({ uid: 2 })],
+    (rows) => new Set([rows[0].uid]),
+  );
+  assert.deepEqual(saved, { ...original, entries: { ...original.entries, 1: { uid: 1, disable: true } } });
+});
+
+test("a stale cache cannot replace the disk copy when toggling a different entry", async () => {
+  const cache = { entries: { 1: { uid: 1, comment: "甲" }, 2: { uid: 2, content: "旧稿" } } };
+  let disk = structuredClone(cache);
+  disk.entries[2].content = "新稿";
+  const { host } = makeBaseHost({
+    context: {
+      loadWorldInfo: async () => structuredClone(cache),
+      saveWorldInfo: async (_, data) => {
+        disk = data;
+      },
+    },
+    hostOverrides: {
+      verifyWorldbookSave: async () => JSON.stringify(disk) === JSON.stringify(cache),
+    },
+  });
+  const result = await createWorldbookManager(host).toggleWorldbooks([
+    { bookName: "BookA", uid: 1, expectedName: "甲", enabled: false },
+  ]);
+  assert.equal(result.failures.length, 1);
+  assert.deepEqual(result.booksSaved, []);
+  assert.equal(disk.entries[2].content, "新稿");
 });
 
 test("toggleWorldbooks fallback path uses updateWorldbookWith when native load/saveWorldInfo are absent and skips writing when nothing matches", async () => {

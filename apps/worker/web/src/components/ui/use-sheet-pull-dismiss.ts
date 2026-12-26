@@ -255,7 +255,10 @@ export function useSheetPullDismiss({ enabled, onDismiss }: { enabled: boolean; 
       },
       onPointerUp: (event: ReactPointerEvent<HTMLElement>) => finishPointer(event, false),
       onPointerCancel: (event: ReactPointerEvent<HTMLElement>) => finishPointer(event, true),
-      onLostPointerCapture: (event: ReactPointerEvent<HTMLElement>) => finishPointer(event, true),
+      onLostPointerCapture(event: ReactPointerEvent<HTMLElement>) {
+        // Ignore the child's implicit touch capture transferring to the handle or header.
+        if (event.target === event.currentTarget) finishPointer(event, true);
+      },
     }),
     [clearSnapbackTimer, enabled, finishPointer],
   );
