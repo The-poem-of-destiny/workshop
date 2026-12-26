@@ -23,7 +23,8 @@ function findingVisibility(ruleId) {
     ruleId === "CHECKER-LIMIT" ||
     ruleId === "VAR1" ||
     ruleId === "VAR2" ||
-    ruleId === "VAR3"
+    ruleId === "VAR3" ||
+    ruleId === "DESTINED-META"
   )
     return "uploader_detailed";
   if (["M1", "M2", "M5"].includes(ruleId)) return "uploader_generic";

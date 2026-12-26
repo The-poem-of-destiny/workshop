@@ -8,7 +8,7 @@
 
 页面优先从 `hostOrigin` 查询参数、否则从 `document.referrer` 或会话存储取得允许的宿主 origin（HTTP(S) origin 或精确 `tauri://localhost`）；无有效 origin 或没有父窗口时不创建安装桥。桥要求精确 origin，不接受 `*`、`null` 或其他非允许协议 URL。页面每次向 `window.parent`（目标 origin 为 `hostOrigin`）发送 `cw:ready` 或 `cw:request-context` 均附带一次性 `requestId`，宿主回显同一 `requestId` 返回 `cw:context`；`cw:close` 请求关闭 iframe。宿主对非自身活动 iframe 发来的工坊上下文探测会返回 `duplicateHost: true` 冲突告警，自身实例检查到同一宿主窗口存在多个存活客户端实例时也会拒绝并返回冲突告警；页面只跟踪最近 32 次探测。缺失、未知或已淘汰的请求号不更新连接，也不触发冲突。仍在跟踪的请求收到 `duplicateHost: true` 或多份应答时，当前会话停止写入，移除重复脚本后重新打开。宿主安装请求只接受当前活动 iframe 的 `source` 和配置工坊 origin 均匹配的消息，回复也发送到该 origin。页面仅当 `event.origin === hostOrigin` 且 `event.source` 为 `window.parent` 或 `window.parent` 的同源子 frame（如 TavernHelper 脚本运行所在的 iframe，即 `event.source.parent === window.parent`）时接受宿主上下文与桥接回复；安装响应还必须匹配请求 ID、响应类型和布尔 `ok`。这些校验用于拦截重复或野生套壳脚本并限制通信对象，并不替代对工坊地址的信任或服务端权限检查（因客户端脚本运行在本地浏览器环境，无法从密码学上阻止蓄意逆向提取构建令牌）。
 
-成功的 `cw:context` 包含 `requestId`、`connected: true`、`characterName`、可选的当前角色卡标识 `characterAvatar`（未打开角色时为 null）、`worldbooks: { primary, additional, available }`、`installationScan`、`clientVersion`、`clientChannel`、`clientBuildToken`、`installWriteProtocol`、可选 `clientBuiltAt`（客户端构建 ISO 时间）、可选 `canOpenExternalUrl`（宿主具备原生外部打开器如 Tauri `plugin:opener|open_url` 或 TauriTavern 宿主标识/移动端兼容层时为 `true`，普通浏览器 SillyTavern 为 `false`）与 `installCompatibility: { state, required?, publishedAt? }`；获取失败或检测到多脚本冲突时返回 `connected: false`、`error`（冲突时带 `duplicateHost: true`）。上下文与扫描会暴露当前角色名称及卡标识、世界书名称和安装实例摘要给可信工坊页面；不是完整宿主数据的传输。
+成功的 `cw:context` 包含 `requestId`、`connected: true`、`characterName`、可选的当前角色卡标识 `characterAvatar`（未打开角色时为 null）、`worldbooks: { primary, additional, chat, global, available }`、`installationScan`、`clientVersion`、`clientChannel`、`clientBuildToken`、`installWriteProtocol`、可选 `worldbookManagerProtocol`（`workshop-wb-manager-v1`）、可选 `clientBuiltAt`（客户端构建 ISO 时间）、可选 `canOpenExternalUrl`（宿主具备原生外部打开器如 Tauri `plugin:opener|open_url` 或 TauriTavern 宿主标识/移动端兼容层时为 `true`，普通浏览器 SillyTavern 为 `false`）与 `installCompatibility: { state, required?, publishedAt? }`；获取失败或检测到多脚本冲突时返回 `connected: false`、`error`（冲突时带 `duplicateHost: true`）。上下文与扫描会暴露当前角色名称及卡标识、世界书名称和安装实例摘要给可信工坊页面；不是完整宿主数据的传输。
 
 `installCompatibility.state` 取值为 `compatible`、`version_mismatch`、`client_unverified`、`channel_unavailable` 或 `unverified`；版本不符时附上 `required`。工坊页面仅在 `state === "compatible"` 且同时具备非空 `clientVersion`、`clientChannel` 与 `clientBuildToken` 且写入协议匹配时允许发起宿主写入和获取请求；缺少兼容状态时仍可浏览和扫描。
 
@@ -60,8 +60,8 @@
 
 ## 世界书归属数据
 
-每本含工坊项目的世界书使用名为 `[工坊]创意工坊项目注册表` 的条目记录项目索引（读取时兼容旧名 `[WS]创意工坊项目注册表`）；同一本世界书中同一项目最多安装一份。注册表正文整体是 EJS 注释，注释内为 YAML，顶层命名空间是 `workshop_index`，包含 `version: 1` 和 `projects` 列表。列表元素包含 `project_id`、`title`、`description`、`author`（含 `id`、`name`）、`version_id` 和 `version_label`，缺失的资料为 null，`project_id` 在同一本书内唯一。项目内容条目以 EJS 注释包裹 YAML 元数据，顶层 `workshop_entry` 包含 `version: 1`、`project_id`、`entry_key` 和 `version_id`。这些标记用于识别归属，不应手工补写或按名称推断归属。
-仅 YAML 根映射中的键是工坊命名空间；其他命名空间内的同名键或文本不是归属标记。损坏或重复的工坊根命名空间不能用于识别或写入。
+每本含工坊项目的世界书使用名为 `[工坊]创意工坊项目注册表` 的条目记录项目索引（读取时兼容旧名 `[WS]创意工坊项目注册表`）；同一本世界书中同一项目最多安装一份。注册表正文整体是 EJS 注释，注释内为 YAML，顶层命名空间是 `workshop_index`，包含 `version: 1` 和 `projects` 列表。列表元素包含 `project_id`、`title`、`description`、`author`（含 `id`、`name`）、`version_id` 和 `version_label`，缺失的资料为 null，`project_id` 在同一本书内唯一。项目内容条目以 EJS 注释（同时兼容 `<%# ... %>` 与 `<%# ... -%>` 闭合符）包裹 YAML 元数据，顶层 `workshop_entry` 包含 `version: 1`、`project_id`、`entry_key` 和 `version_id`。这些标记用于识别归属，不应手工补写或按名称推断归属。
+仅 YAML 根映射中的键是工坊命名空间；其他命名空间内的同名键或文本不是归属标记。读取先按目标命名空间做正文与注释块两级子串剪枝，不解析无关人类注释；损坏或重复的工坊根命名空间不能用于识别或写入。`destined_meta`（`version: 1`，可选 `relations` 依赖/冲突/覆盖声明）可与 `workshop_entry` 作为平级顶层命名空间同块或分块共存：写入 `workshop_entry` 时原样保留 `destined_meta`，剥离工坊身份或基线比对时仅移除 `workshop_entry` 键并保留同块中的 `destined_meta` 与其他顶层命名空间。
 
 安装或更新下载的副本时，只在单个闭合的 EJS 注释内移除位于边界的旧版 v1 标记。仅含旧身份字段的 JSON 可随标记去掉，其他内容保留在原注释内。分隔在不同注释之间的正文、普通文字中引用的标记前缀和原始下载文件均保留。新归属来自当前安装。无法确定注释边界时不写入。扫描玩家已有的旧条目仍须校验原归属，不能凭损坏的身份块认领内容。
 
@@ -122,3 +122,19 @@
 - `cw:manual-associate` 仅接受同一次查找中的确切选择。保存关联前重读选定内容，在锁内重验当前酒馆账号，并检查所有权冲突。失效、改写或重复编号不自动切换到同名条目。
 - `cw:manual-list` 和 `cw:manual-unlink` 只读／移除此浏览器中当前酒馆账号的关联。账号键只留在酒馆来源下；不使用兼容账号回退，也不使用每标签缓冲、延迟保存的 Tavern 设置存储。关联不进入安装日志、自动更新、卸载或迁移，不改写角色卡、正则或世界书，不把账号键、本地名称或摘要上传到工坊服务器。清除浏览器站点数据只会清掉关联。存储失败时先重开核对，不自动重试。
 - 世界书沿用既有命名。新手工正则可采用 `[工坊][组名]规则名`，组名只是查找线索；不批量重命名、无前缀的规则也可以手选。宿主不需要支持真实可折叠分组。
+
+## 世界书与正则管理（`workshop-wb-manager-v1`）
+
+世界书与正则管理使用独立协议 `worldbookManagerProtocol: "workshop-wb-manager-v1"`（类型定义见 [`worldbook-manager.ts`](../../packages/contracts/src/worldbook-manager.ts)），与安装写入协议 `workshop-release-v1` 独立协商，不依赖联网安装兼容校验，但仍执行来源/活动 iframe 校验、协议版本校验与多脚本实例冲突阻断。本地世界书与正则正文仅在浏览器宿主与本地工坊页面之间按需传递，绝不上传工坊服务端。
+
+| 请求 | 附加载荷 | 成功结果 |
+| --- | --- | --- |
+| `cw:wb-snapshot` | `worldbookManagerProtocol`、可选 `worldbooks: string[]` | `WorldbookManagerSnapshot`（含每本摘要与不含正文的轻量条目目录） |
+| `cw:wb-read-entry` | `worldbookManagerProtocol`、`bookName: string`、`uid: number` | `WorldbookManagerEntryDetail`（按需返回单条完整只读详情与 `content`） |
+| `cw:wb-toggle` | `worldbookManagerProtocol`、`changes: WorldbookToggleChange[]` | `WorldbookToggleResult`（`updated`、`skipped`、`failures`、`booksSaved`） |
+| `cw:regex-snapshot` | `worldbookManagerProtocol` | `RegexManagerSnapshot`（当前角色与只读全局正则摘要、`rewriteWarning`） |
+| `cw:regex-toggle` | `worldbookManagerProtocol`、`expectedCharacter: string`、`changes: RegexToggleChange[]` | `RegexToggleResult`（`character`、`updated`、`skipped`、`failures`） |
+
+- **读取与裁剪**：`cw:wb-snapshot` 默认扫描当前生效绑定书（`primary`、`additional`、`chat`、`global` 去重；全空时回退 `available`），条目摘要不含长正文，附带静态 token 估算、工坊归属 ID、`destined_meta` 解析结果与首行正文缩进层级 `indentLevel`。`cw:regex-snapshot` 仅返回截断后的 `replaceStringPreview`（最多 160 字符）与 `replacementLength`，不传输超大替换 HTML。
+- **世界书无损开关**：`cw:wb-toggle` 在 `withInstallLock` 内按世界书串行执行。优先走 SillyTavern 原生 `loadWorldInfo` / `saveWorldInfo(name, data, true)` + `verifyWorldbookSave` 路径，逐条核对 `uid` 与当前条目名（`comment || name || ""`）等于 `expectedName`（不匹配则记入 `skipped`），仅翻转 `entry.disable = !enabled` 以 100% 无损保留未知与第三方扩展字段；缺少原生接口时回退 `updateWorldbookWith` + `flushWorldbookSave`。
+- **角色正则安全开关**：`cw:regex-toggle` 在 `withInstallLock` 内严格校验当前选中角色卡 `avatar === expectedCharacter`（切卡即拒绝），核对每条目标 `id` 唯一且 `script_name === expectedName`（不匹配记入 `skipped`），复用 `characterRegexHost` 的 `preflightRegex` 与 `updateRegex` 仅更新 `enabled`，绝不修改全局正则。

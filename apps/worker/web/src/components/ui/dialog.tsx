@@ -1,10 +1,32 @@
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { clsx } from "clsx";
 import { X } from "lucide-react";
-import { type ComponentPropsWithoutRef, type ElementRef, forwardRef, type HTMLAttributes, useEffect } from "react";
+import {
+  type ComponentPropsWithoutRef,
+  createContext,
+  type ElementRef,
+  forwardRef,
+  type HTMLAttributes,
+  useContext,
+  useEffect,
+  useMemo,
+} from "react";
+import { useMediaQuery, useSheetPullDismiss } from "./use-sheet-pull-dismiss";
 
 const Dialog = DialogPrimitive.Root;
 const DialogPortal = DialogPrimitive.Portal;
+
+type SheetContextValue = {
+  dismissible: boolean;
+  registerScrollBody: (node: HTMLElement | null) => void;
+  dragHandleHandlers: ReturnType<typeof useSheetPullDismiss>["dragHandleHandlers"];
+};
+
+const SheetContext = createContext<SheetContextValue | null>(null);
+
+export function useSheetScrollBodyRef(): ((node: HTMLElement | null) => void) | undefined {
+  return useContext(SheetContext)?.registerScrollBody;
+}
 
 const DialogOverlay = forwardRef<
   ElementRef<typeof DialogPrimitive.Overlay>,
@@ -50,12 +72,14 @@ const surfaceHeights = {
   collection: "max-h-[90dvh]",
 } as const;
 
-type DialogSurfaceOptions = {
+type MobileSheetOption =
+  { mobileSheet?: boolean; onSheetDismiss?: never } | { mobileSheet: "dismissible"; onSheetDismiss: () => void };
+
+type DialogSurfaceOptions = MobileSheetOption & {
   layout?: keyof typeof surfaceLayouts;
   heightLimit?: keyof typeof surfaceHeights;
   maxWidth?: DialogMaxWidth;
   compactGutter?: boolean;
-  mobileSheet?: boolean;
   overlayClassName?: string;
 };
 
@@ -87,11 +111,13 @@ const DialogContent = forwardRef<
 >(function DialogContent(
   {
     className,
+    style,
     maxWidth = "max-w-[860px]",
     layout = "grid",
     heightLimit,
     compactGutter,
     mobileSheet,
+    onSheetDismiss,
     overlayClassName,
     children,
     onPointerDownOutside,
@@ -102,18 +128,56 @@ const DialogContent = forwardRef<
   ref,
 ) {
   useDismissableLayerSync();
+  const dismissible = mobileSheet === "dismissible";
+  const mobilePullActive = useMediaQuery("(max-width: 768px)", dismissible);
+  const pull = useSheetPullDismiss({
+    enabled: mobilePullActive,
+    onDismiss: onSheetDismiss,
+  });
+
+  const sheetContextValue = useMemo<SheetContextValue | null>(
+    () =>
+      dismissible
+        ? {
+            dismissible: true,
+            registerScrollBody: pull.registerScrollBody,
+            dragHandleHandlers: pull.dragHandleHandlers,
+          }
+        : null,
+    [dismissible, pull.dragHandleHandlers, pull.registerScrollBody],
+  );
+
+  const pullingStyle =
+    mobilePullActive && (pull.dragging || pull.offsetY > 0)
+      ? { ...style, transform: `translate3d(0, ${pull.offsetY}px, 0)` }
+      : style;
+
+  const overlayStyle =
+    mobilePullActive && (pull.dragging || pull.offsetY > 0)
+      ? { opacity: Math.max(0.2, 1 - pull.progress * 0.6) }
+      : undefined;
+
   return (
     <DialogPortal>
-      <DialogOverlay className={overlayClassName} />
+      <DialogOverlay
+        className={clsx(overlayClassName, mobilePullActive && !pull.dragging && "transition-opacity duration-200")}
+        style={overlayStyle}
+      />
       <DialogPrimitive.Content
         ref={ref}
+        style={pullingStyle}
         className={clsx(
           "dialog-surface fixed left-1/2 top-1/2 z-50 -translate-x-1/2 -translate-y-1/2 rounded-[12px] border border-border-strong bg-surface text-ink shadow-[0_24px_72px_rgba(0,0,0,.55)]",
           compactGutter ? "w-[calc(100vw_-_24px)]" : "w-[calc(100vw_-_32px)]",
           surfaceLayouts[layout],
           heightLimit && surfaceHeights[heightLimit],
-          mobileSheet &&
+          mobileSheet === true &&
             "mobile-sheet max-sheet:inset-0 max-sheet:left-0 max-sheet:top-0 max-sheet:flex max-sheet:h-dvh max-sheet:max-h-dvh max-sheet:w-full max-sheet:max-w-none max-sheet:translate-x-0 max-sheet:translate-y-0 max-sheet:flex-col max-sheet:rounded-none max-sheet:border-0 max-sheet:shadow-none max-sheet:[&>button.close]:size-10 has-[.mobile-sheet-back]:max-sheet:[&>button.close]:hidden",
+          dismissible &&
+            "mobile-sheet mobile-sheet-dismissible max-sheet:inset-x-0 max-sheet:bottom-0 max-sheet:left-0 max-sheet:top-[max(12px,env(safe-area-inset-top))] max-sheet:flex max-sheet:h-auto max-sheet:max-h-none max-sheet:w-full max-sheet:max-w-none max-sheet:translate-x-0 max-sheet:translate-y-0 max-sheet:flex-col max-sheet:rounded-t-2xl max-sheet:rounded-b-none max-sheet:border-x-0 max-sheet:border-b-0 max-sheet:border-t max-sheet:border-white/15 max-sheet:shadow-[0_-12px_40px_rgba(0,0,0,0.65)] max-sheet:overscroll-y-contain max-sheet:[&>button.close]:hidden",
+          mobilePullActive &&
+            !pull.dragging &&
+            "max-sheet:transition-transform max-sheet:duration-200 max-sheet:ease-out",
           className,
           maxWidth,
         )}
@@ -122,7 +186,33 @@ const DialogContent = forwardRef<
         onInteractOutside={guardFloatingLayer(onInteractOutside)}
         {...props}
       >
-        {children}
+        <SheetContext.Provider value={sheetContextValue}>
+          {dismissible ? (
+            <button
+              type="button"
+              data-sheet-drag-handle
+              className="sheet-drag-handle hidden w-full flex-none touch-none select-none flex-col items-center justify-center gap-1 border-0 bg-surface/95 pb-1.5 pt-2.5 text-[11px] leading-none text-muted/85 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent max-sheet:flex"
+              aria-label="下滑退出"
+              {...pull.dragHandleHandlers}
+              onClick={() => {
+                if (pull.consumeSuppressedClick()) return;
+                onSheetDismiss?.();
+              }}
+            >
+              <span
+                className={clsx(
+                  "h-1 w-9 rounded-full transition-colors",
+                  pull.readyToDismiss ? "bg-accent" : "bg-white/25",
+                )}
+                aria-hidden="true"
+              />
+              <span className={clsx("transition-colors", pull.readyToDismiss && "text-accent-strong")}>
+                {pull.readyToDismiss ? "松开退出" : "下滑退出"}
+              </span>
+            </button>
+          ) : null}
+          {children}
+        </SheetContext.Provider>
         <DialogPrimitive.Close className="close absolute right-2.5 top-2.5 inline-grid size-9 place-items-center rounded-md text-muted transition-colors hover:bg-surface-hover hover:text-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent">
           <X className="size-4" />
           <span className="sr-only">关闭</span>
@@ -133,14 +223,51 @@ const DialogContent = forwardRef<
 });
 DialogContent.displayName = DialogPrimitive.Content.displayName;
 
-function DialogHeader({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
-  return <div className={clsx("border-b border-border px-5 py-4", className)} {...props} />;
+function DialogHeader({
+  className,
+  onPointerDown,
+  onPointerMove,
+  onPointerUp,
+  onPointerCancel,
+  onLostPointerCapture,
+  ...props
+}: HTMLAttributes<HTMLDivElement>) {
+  const sheet = useContext(SheetContext);
+  const handlers = sheet?.dismissible ? sheet.dragHandleHandlers : undefined;
+  return (
+    <div
+      className={clsx("border-b border-border px-5 py-4", sheet?.dismissible && "max-sheet:touch-none", className)}
+      onPointerDown={(event) => {
+        onPointerDown?.(event);
+        handlers?.onPointerDown(event);
+      }}
+      onPointerMove={(event) => {
+        onPointerMove?.(event);
+        handlers?.onPointerMove(event);
+      }}
+      onPointerUp={(event) => {
+        onPointerUp?.(event);
+        handlers?.onPointerUp(event);
+      }}
+      onPointerCancel={(event) => {
+        onPointerCancel?.(event);
+        handlers?.onPointerCancel(event);
+      }}
+      onLostPointerCapture={(event) => {
+        onLostPointerCapture?.(event);
+        handlers?.onLostPointerCapture(event);
+      }}
+      {...props}
+    />
+  );
 }
 
 /** The single reachable reading area in a stacked dialog; header/footer stay outside it. */
 function DialogBody({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
+  const registerScrollBody = useSheetScrollBodyRef();
   return (
     <div
+      ref={registerScrollBody}
       className={clsx(
         "min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent",
         className,

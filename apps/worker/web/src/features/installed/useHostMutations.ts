@@ -1,6 +1,7 @@
 import type { InstallInstance, InstallIntent } from "@workshop/contracts";
+import type { ConflictProjectRequirements } from "@workshop/domain";
 import { useEffect, useRef, useState } from "react";
-import { api, formatUserErrorDetail, type MeResponse, type ProjectSummary } from "../../api";
+import { api, formatUserErrorDetail, type MeResponse, type ProjectDetail, type ProjectSummary } from "../../api";
 import type { ToastInput } from "../../components/ui/toast";
 import type { InstallBridge, InstallCompletion } from "../../lib/install-bridge";
 import { writeCachedAuthorTokenEstimate } from "./authorTokenEstimateCache";
@@ -210,7 +211,11 @@ export function useHostMutations({
   currentUser.current = me;
   const currentBridge = useRef(bridge);
   currentBridge.current = bridge;
-  const [installTarget, setInstallTarget] = useState<{ title: string; intent: InstallIntent } | null>(null);
+  const [installTarget, setInstallTarget] = useState<{
+    title: string;
+    intent: InstallIntent;
+    requirements?: ConflictProjectRequirements | null;
+  } | null>(null);
   const currentInstallTarget = useRef(installTarget);
   currentInstallTarget.current = installTarget;
   const [instanceChoice, setInstanceChoice] = useState<{
@@ -301,6 +306,7 @@ export function useHostMutations({
         setError(blocked);
         return;
       }
+      const maybeDetail = project as ProjectSummary & Partial<Pick<ProjectDetail, "requirements">>;
       setInstanceChoice(null);
       setInstallTarget({
         title: project.title,
@@ -310,6 +316,7 @@ export function useHostMutations({
           project: projectMeta,
           files,
         },
+        ...(maybeDetail.requirements !== undefined ? { requirements: maybeDetail.requirements } : {}),
       });
     } catch (reason) {
       if (currentUser.current?.id === user.id && currentBridge.current === activeBridge) {

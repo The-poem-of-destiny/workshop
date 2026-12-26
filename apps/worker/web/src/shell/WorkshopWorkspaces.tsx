@@ -4,6 +4,7 @@ import { api, formatUserErrorDetail, type ProjectSummary, type ReportError } fro
 import { Button } from "../components/ui/button";
 import { DiagnosticDetails } from "../components/ui/diagnostic-details";
 import type { InstalledItem } from "../features/installed/Installed";
+import { InstalledWorkspace, type InstalledWorkspaceCommand } from "../features/installed/InstalledWorkspace";
 import { ManualContentWorkspace } from "../features/installed/ManualContent";
 import type { useHostConnection } from "../features/installed/useHostConnection";
 import { ensureBatchLogin, runBatchInstall, runBatchUpdate } from "../features/installed/useHostMutations";
@@ -122,6 +123,13 @@ export function WorkshopWorkspaces({
   installedAvailable,
   installedItems,
   context,
+  worldbookBridge,
+  worldbookManagerSupported,
+  installedCommand,
+  onClearInstalledCommand,
+  onOpenWorldbookEntries,
+  onHostMutated,
+  isMobile,
   installBlock,
   installedLoading,
   installedPending,
@@ -166,6 +174,13 @@ export function WorkshopWorkspaces({
   installedAvailable: boolean;
   installedItems: ReturnType<typeof useInstalledProjects>["installedItems"];
   context: ReturnType<typeof useHostConnection>["context"];
+  worldbookBridge: ReturnType<typeof useHostConnection>["worldbookBridge"];
+  worldbookManagerSupported: boolean;
+  installedCommand: InstalledWorkspaceCommand | null;
+  onClearInstalledCommand: () => void;
+  onOpenWorldbookEntries: (item: InstalledItem) => void;
+  onHostMutated: () => void;
+  isMobile: boolean;
   installBlock: string | null;
   installedLoading: ReturnType<typeof useInstalledProjects>["installedLoading"];
   installedPending: ReturnType<typeof useInstalledProjects>["installedPending"];
@@ -324,50 +339,66 @@ export function WorkshopWorkspaces({
         }}
       />
     </DeferredView>
-  ) : view === "installed" && installedAvailable ? (
-    <DeferredView key="installed" title="已安装">
-      <Installed
-        items={installedItems}
-        scan={context?.installationScan ?? null}
-        worldbooks={context?.worldbooks ?? null}
-        characterName={context?.characterName ?? null}
-        installBlock={installBlock}
-        error={hostContextError.message}
-        errorDetail={hostContextError.detail}
-        loading={installedLoading || installedPending || (embedded && context === null)}
-        scanning={scanning}
-        converting={converting}
-        conversionReceipt={conversionReceipt}
-        onConvertLegacy={convertLegacy}
-        repairing={repairing}
-        repairReceipt={repairReceipt}
-        onRepairAmbiguous={repairAmbiguous}
-        mutating={installing}
-        onScan={rescanInstalls}
-        onRetry={() => {
-          reloadInstalledProjects();
-          if (context?.installationScan) {
-            void rescanInstalls(context.installationScan.scope.worldbooks);
-          }
-        }}
-        onOpen={(item) => {
-          if (!item.project) return;
-          detailOpener.current = null;
-          setSelected(item.project);
-        }}
-        onUpdate={(item) => {
-          if (!item.project) return;
-          void prepareInstall(item.project, "update", item.instance.instanceId);
-        }}
-        onUninstall={(item) => instanceOperation(item, "uninstall")}
-        onMigrate={(item) => instanceOperation(item, "migrate")}
-        onReinstall={() => void setView("browse")}
-        onInspect={inspectInstall}
-        onBeforeBatchUpdate={ensureBatchLogin}
-        onBatchUpdate={runBatchUpdate}
-      />
-      {import.meta.env.VITE_WORKSHOP_MANUAL_ASSOCIATION === "1" ? <ManualContentWorkspace /> : null}
-    </DeferredView>
+  ) : view === "installed" && (installedAvailable || import.meta.env.DEV) ? (
+    <InstalledWorkspace
+      key="installed"
+      command={installedCommand}
+      onClearCommand={onClearInstalledCommand}
+      onDirtyChange={onDirtyChange}
+      DeferredWrapper={DeferredView}
+      context={context}
+      worldbookBridge={worldbookBridge}
+      worldbookManagerSupported={worldbookManagerSupported}
+      installedItems={installedItems}
+      isMobile={isMobile}
+      onHostMutated={onHostMutated}
+      installedPanel={
+        <DeferredView title="已安装">
+          <Installed
+            items={installedItems}
+            scan={context?.installationScan ?? null}
+            worldbooks={context?.worldbooks ?? null}
+            characterName={context?.characterName ?? null}
+            installBlock={installBlock}
+            error={hostContextError.message}
+            errorDetail={hostContextError.detail}
+            loading={installedLoading || installedPending || (embedded && context === null)}
+            scanning={scanning}
+            converting={converting}
+            conversionReceipt={conversionReceipt}
+            onConvertLegacy={convertLegacy}
+            repairing={repairing}
+            repairReceipt={repairReceipt}
+            onRepairAmbiguous={repairAmbiguous}
+            mutating={installing}
+            onScan={rescanInstalls}
+            onRetry={() => {
+              reloadInstalledProjects();
+              if (context?.installationScan) {
+                void rescanInstalls(context.installationScan.scope.worldbooks);
+              }
+            }}
+            onOpen={(item) => {
+              if (!item.project) return;
+              detailOpener.current = null;
+              setSelected(item.project);
+            }}
+            onOpenWorldbookEntries={worldbookManagerSupported ? onOpenWorldbookEntries : undefined}
+            onUpdate={(item) => {
+              if (!item.project) return;
+              void prepareInstall(item.project, "update", item.instance.instanceId);
+            }}
+            onUninstall={(item) => instanceOperation(item, "uninstall")}
+            onMigrate={(item) => instanceOperation(item, "migrate")}
+            onReinstall={() => void setView("browse")}
+            onInspect={inspectInstall}
+            onBeforeBatchUpdate={ensureBatchLogin}
+            onBatchUpdate={runBatchUpdate}
+          />
+          {import.meta.env.VITE_WORKSHOP_MANUAL_ASSOCIATION === "1" ? <ManualContentWorkspace /> : null}
+        </DeferredView>
+      }
+    />
   ) : (
     children
   );

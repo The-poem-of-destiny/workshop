@@ -329,6 +329,7 @@ function DiffList({ changes, empty }: { changes: InstallDiff[]; empty: string })
 export function InstallPreviewStep({
   label,
   stale,
+  busy,
   preview,
   risk,
   intent,
@@ -338,9 +339,11 @@ export function InstallPreviewStep({
   conflictSelection,
   onToggleConflict,
   onSetAllAutoConflicts,
+  showUninstallOverrideHint = false,
 }: {
   label: string;
   stale: boolean;
+  busy: boolean;
   preview: InstallPreview;
   risk: ReturnType<typeof localChangeRisk>;
   intent: InstallIntent;
@@ -350,6 +353,7 @@ export function InstallPreviewStep({
   conflictSelection: ConflictSelectionMap;
   onToggleConflict: (target: InstallConflictSelection) => void;
   onSetAllAutoConflicts: (checked: boolean) => void;
+  showUninstallOverrideHint?: boolean;
 }) {
   const visibleChanges = preview.changes.filter((change) => !isInternalRegistryDiff(change));
   const visiblePlayerChanges = preview.instance?.state === "baselineUnknown" ? [] : preview.playerChanges;
@@ -433,12 +437,20 @@ export function InstallPreviewStep({
           {create ? "新建目标世界书" : "写入现有世界书"} · {bindText}
         </p>
       ) : null}
+      {isUninstall && showUninstallOverrideHint ? (
+        <div
+          role="status"
+          className="mt-3 rounded-lg border border-accent/35 bg-accent/10 px-3 py-2 text-xs leading-relaxed text-accent-strong"
+        >
+          本作品曾标注替代某些本体条目或正则，卸载后如需恢复，可在「已安装 → 世界书条目」或「角色正则」中手动重新开启。
+        </div>
+      ) : null}
       <InstallConflictPreviewSection
         key={preview.previewId}
         intent={intent}
         preview={preview}
         selection={conflictSelection}
-        disabled={stale}
+        disabled={stale || busy}
         onToggle={onToggleConflict}
         onSetAllAuto={onSetAllAutoConflicts}
       />

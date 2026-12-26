@@ -1,10 +1,37 @@
 import assert from "node:assert/strict";
-import test from "node:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import test, { after } from "node:test";
+import { pathToFileURL } from "node:url";
+import { build } from "esbuild";
 import { worldbook as persistBook, regex as persistRegex, rawRegex } from "./host-fixture.mjs";
 import { loadClient } from "./load-client.mjs";
 
-const { createInstallManager, normalizeConflictEntryName, conflictRegexMatchKeys, characterRegexHost, MANIFEST } =
-  await loadClient("install", "conflict-disable", "regex-host", "install-model");
+async function loadDestinedMeta() {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "cw-meta-"));
+  after(() => rm(dir, { recursive: true, force: true }));
+  const outfile = path.join(dir, "destined-meta.mjs");
+  await build({
+    stdin: { contents: 'export * from "@workshop/domain/destined-meta";', resolveDir: process.cwd() },
+    bundle: true,
+    format: "esm",
+    platform: "node",
+    outfile,
+    logLevel: "silent",
+  });
+  return import(pathToFileURL(outfile).href);
+}
+
+const { conflictRegexMatchKeys, normalizeConflictEntryName } = await loadDestinedMeta();
+const { createInstallManager, characterRegexHost, MANIFEST, isIndex, isProtectedWorkshopRow } = await loadClient(
+  "install",
+  "conflict-disable",
+  "regex-host",
+  "install-model",
+  "workshop-yaml",
+  "host-entry-primitives",
+);
 
 const clone = (value) => structuredClone(value);
 
@@ -855,4 +882,544 @@ test("real characterRegexHost native persistence preserves raw substituteRegex w
   const savedOrig = disk.regex_scripts.find((item) => item.id === "orig-rx-native");
   assert.equal(savedOrig?.disabled, true);
   assert.equal(savedOrig?.substituteRegex, 2);
+});
+
+test("destined_meta worldbook and regex conflicts (exact, prefix, tag, id, [本体]) flow through preparePlan -> confirm -> conflictReport and protect Workshop items", async () => {
+  const legacyManifest = {
+    schemaVersion: 1,
+    characterAvatar: "主角.png",
+    pending: [],
+    projects: [
+      {
+        schemaVersion: 1,
+        projectId: "legacy-rx-mod",
+        installedVersion: "v1",
+        entries: [{ regexId: "legacy-protected-rx", entryKey: "status", installedVersion: "v1" }],
+      },
+    ],
+  };
+  const { state, manager } = makeHarness({
+    books: {
+      主世界书: [
+        makeOriginalEntry(100, "[DLC][玩法机制][命运抽卡]卡池核心", { enabled: true }),
+        makeOriginalEntry(101, "[DLC][玩法机制][命运抽卡]保底规则", { enabled: true }),
+        makeOriginalEntry(102, "旧版数值系统", { enabled: true }),
+        makeOriginalEntry(103, "[旧版界面]UI配置", { enabled: true }),
+        {
+          uid: 104,
+          name: "[工坊][DLC][玩法机制][命运抽卡]已装工坊条目",
+          enabled: true,
+          content: [
+            "<%#",
+            "workshop_entry:",
+            "  version: 1",
+            "  project_id: another-mod",
+            "  entry_key: k1",
+            "  version_id: v1",
+            "%>",
+            "工坊内容",
+          ].join("\n"),
+          strategy: { type: "constant", keys: [] },
+          position: { type: "at_depth", role: "system", depth: 4, order: 100 },
+          probability: 100,
+        },
+        {
+          uid: 105,
+          name: "旧版工坊正则清单",
+          enabled: false,
+          content: `${MANIFEST}${JSON.stringify(legacyManifest)}`,
+          strategy: { type: "selective", keys: [] },
+          position: { type: "at_depth", role: "system", depth: 4, order: 100 },
+          probability: 100,
+        },
+      ],
+      扩展书: [],
+    },
+    regex: [
+      makeOriginalRegex("orig-rx-exact", "[本体]旧状态栏", { enabled: true }),
+      makeOriginalRegex("orig-rx-prefix-1", "[旧UI]顶部面板", { enabled: true }),
+      makeOriginalRegex("orig-rx-prefix-2", "[旧UI]侧边栏", { enabled: true }),
+      makeOriginalRegex("orig-rx-tag", "战斗[旧标签]动画", { enabled: true }),
+      makeOriginalRegex("orig-rx-id", "保留名字但按ID禁用", { enabled: true }),
+      makeOriginalRegex("legacy-protected-rx", "[旧UI]受保护正则", { enabled: true }),
+    ],
+  });
+
+  const preview = await manager.preview({
+    action: "install",
+    targetWorldbook: "扩展书",
+    project: {
+      id: "mod-destined-meta-conflicts",
+      title: "新命运系统",
+      version: "v1",
+      entries: { worldbook: 2, regex: 0, start: 0 },
+    },
+    files: {
+      worldbook: JSON.stringify({
+        entries: {
+          0: {
+            uid: 0,
+            comment: "启用中的新条目",
+            constant: true,
+            disable: false,
+            content: [
+              "<%#",
+              "destined_meta:",
+              "  version: 1",
+              "  relations:",
+              "    conflicts:",
+              "      - mode: override",
+              "        kind: worldbook",
+              '        target: "[DLC][玩法机制][命运抽卡]"',
+              "        match: prefix",
+              "      - mode: conflict",
+              "        kind: worldbook",
+              '        target: "「旧版数值系统」"',
+              "      - mode: conflict",
+              "        kind: worldbook",
+              '        target: "[旧版界面]"',
+              "      - mode: override",
+              "        kind: regex",
+              '        target: "旧状态栏"',
+              "      - mode: conflict",
+              "        kind: regex",
+              '        target: "[旧UI]"',
+              "        match: prefix",
+              "      - mode: conflict",
+              "        kind: regex",
+              '        target: "[旧标签]"',
+              "        match: tag",
+              "      - mode: override",
+              "        kind: regex",
+              '        target: "orig-rx-id"',
+              "        match: id",
+              "%>",
+              "新系统正文",
+            ].join("\n"),
+          },
+          1: {
+            uid: 1,
+            comment: "默认关闭的可选条目",
+            constant: true,
+            disable: true,
+            content: [
+              "<%#",
+              "destined_meta:",
+              "  version: 1",
+              "  relations:",
+              "    conflicts:",
+              "      - mode: conflict",
+              "        kind: regex",
+              '        target: "不应触发的正则"',
+              "%>",
+              "禁用条目",
+            ].join("\n"),
+          },
+        },
+      }),
+    },
+  });
+
+  // Protected entry 104 and legacy-protected-rx must NEVER appear in conflictPlan.
+  const willDisableItems = (preview.conflictPlan ?? []).filter((item) => item.status === "will_disable");
+  assert.equal(willDisableItems.length, 9);
+  assert.equal(preview.conflictPlan?.length, 9);
+  assert.equal(
+    willDisableItems.some(
+      (item) =>
+        (item.matches?.[0]?.entryKind === "regex" && item.matches[0].regexId === "legacy-protected-rx") ||
+        (item.matches?.[0]?.entryKind !== "regex" && item.matches?.[0]?.uid === 104),
+    ),
+    false,
+  );
+
+  const completion = await manager.confirm(preview.previewId, selectAutoMatches(preview));
+  assert.equal(completion.conflictReport?.length, 9);
+  assert.equal(
+    completion.conflictReport?.every((item) => item.status === "disabled"),
+    true,
+  );
+  for (const uid of [100, 101, 102, 103]) {
+    assert.equal(state.books.主世界书.find((row) => row.uid === uid)?.enabled, false);
+  }
+  assert.equal(state.books.主世界书.find((row) => row.uid === 104)?.enabled, true);
+  for (const rxId of ["orig-rx-exact", "orig-rx-prefix-1", "orig-rx-prefix-2", "orig-rx-tag", "orig-rx-id"]) {
+    assert.equal(state.regex.find((row) => row.id === rxId)?.enabled, false);
+  }
+  assert.equal(state.regex.find((row) => row.id === "legacy-protected-rx")?.enabled, true);
+});
+
+test("deduplicates conflicts declared in both requirements.conflicts and destined_meta, and supports legacy [!] / [>] title declarations", async () => {
+  const { state, manager } = makeHarness({
+    books: {
+      主世界书: [
+        makeOriginalEntry(200, "重复声明条目", { enabled: true }),
+        makeOriginalEntry(201, "[DLC][旧战斗]动作描述", { enabled: true }),
+        makeOriginalEntry(202, "[DLC][旧面板]状态显示", { enabled: true }),
+      ],
+      扩展书: [],
+    },
+    regex: [makeOriginalRegex("rx-dedup", "[本体]重复声明正则", { enabled: true })],
+  });
+
+  const preview = await manager.preview({
+    action: "install",
+    targetWorldbook: "扩展书",
+    project: {
+      id: "mod-dedup-legacy",
+      title: "去重与旧标题标记",
+      version: "v1",
+      entries: { worldbook: 1, regex: 0, start: 0 },
+      conflicts: [
+        { mode: "override", target: { kind: "original-entry", entryKind: "worldbook", key: "重复声明条目" } },
+        { mode: "override", target: { kind: "original-entry", entryKind: "regex", key: "重复声明正则" } },
+      ],
+    },
+    files: {
+      worldbook: JSON.stringify({
+        entries: {
+          0: {
+            uid: 0,
+            comment: "[!旧战斗][>旧面板]新版战斗与面板",
+            constant: true,
+            disable: false,
+            content: [
+              "<%#",
+              "destined_meta:",
+              "  version: 1",
+              "  relations:",
+              "    conflicts:",
+              "      - mode: conflict",
+              "        kind: worldbook",
+              '        target: "「重复声明条目」"',
+              "      - mode: conflict",
+              "        kind: regex",
+              '        target: "[本体]重复声明正则"',
+              "%>",
+              "正文",
+            ].join("\n"),
+          },
+        },
+      }),
+    },
+  });
+
+  // 2 from requirements + 2 from legacy title markers ([!旧战斗] and [>旧面板]) = 4 total (no duplicates).
+  assert.equal(preview.conflictPlan?.length, 4);
+  assert.equal(
+    preview.conflictPlan?.every((item) => item.status === "will_disable"),
+    true,
+  );
+  assert.equal(preview.conflictPlan?.[2]?.mode, "conflict");
+  assert.equal(preview.conflictPlan?.[2]?.label, "[旧战斗]");
+  assert.equal(preview.conflictPlan?.[3]?.mode, "override");
+  assert.equal(preview.conflictPlan?.[3]?.label, "[旧面板]");
+
+  const completion = await manager.confirm(preview.previewId, selectAutoMatches(preview));
+  assert.equal(completion.conflictReport?.length, 4);
+  assert.equal(
+    completion.conflictReport?.every((item) => item.status === "disabled"),
+    true,
+  );
+  for (const uid of [200, 201, 202]) {
+    assert.equal(state.books.主世界书.find((row) => row.uid === uid)?.enabled, false);
+  }
+  assert.equal(state.regex.find((row) => row.id === "rx-dedup")?.enabled, false);
+});
+
+test("physical-target dedup merges overlapping requirements.conflicts and destined_meta prefix/tag into one will_disable item and upgrades mode to override", async () => {
+  const { state, manager } = makeHarness({
+    books: {
+      主世界书: [
+        makeOriginalEntry(300, "[DLC][旧体系]核心规则", { enabled: true }),
+        makeOriginalEntry(301, "[DLC][旧体系]扩展规则", { enabled: true }),
+      ],
+      扩展书: [],
+    },
+  });
+
+  const preview = await manager.preview({
+    action: "install",
+    targetWorldbook: "扩展书",
+    project: {
+      id: "mod-physical-dedup",
+      title: "物理目标去重",
+      version: "v1",
+      entries: { worldbook: 1, regex: 0, start: 0 },
+      conflicts: [
+        {
+          mode: "conflict",
+          target: { kind: "original-entry", entryKind: "worldbook", key: "[DLC][旧体系]核心规则" },
+        },
+      ],
+    },
+    files: {
+      worldbook: JSON.stringify({
+        entries: {
+          0: {
+            uid: 0,
+            comment: "新版体系",
+            constant: true,
+            disable: false,
+            content: [
+              "<%#",
+              "destined_meta:",
+              "  version: 1",
+              "  relations:",
+              "    conflicts:",
+              "      - mode: override",
+              "        kind: worldbook",
+              '        target: "[DLC][旧体系]"',
+              "        match: prefix",
+              "      - mode: conflict",
+              "        kind: worldbook",
+              '        target: "[旧体系]"',
+              "        match: tag",
+              "%>",
+              "正文",
+            ].join("\n"),
+          },
+        },
+      }),
+    },
+  });
+
+  // uid 300 matched by requirements (conflict) + prefix (override) + tag (conflict) -> 1 item, mode upgraded to override.
+  // uid 301 matched by prefix (override) + tag (conflict) -> 1 item, mode override.
+  assert.equal(preview.conflictPlan?.length, 2);
+  assert.deepEqual(
+    preview.conflictPlan?.map((item) => item.ruleIndex),
+    [0, 1],
+  );
+  assert.equal(preview.conflictPlan?.[0]?.status, "will_disable");
+  assert.equal(preview.conflictPlan?.[0]?.mode, "override");
+  assert.equal(preview.conflictPlan?.[0]?.matches?.[0]?.uid, 300);
+  assert.equal(preview.conflictPlan?.[1]?.status, "will_disable");
+  assert.equal(preview.conflictPlan?.[1]?.mode, "override");
+  assert.equal(preview.conflictPlan?.[1]?.matches?.[0]?.uid, 301);
+
+  const completion = await manager.confirm(preview.previewId, selectAutoMatches(preview));
+  assert.equal(completion.conflictReport?.length, 2);
+  assert.equal(
+    completion.conflictReport?.every((item) => item.status === "disabled"),
+    true,
+  );
+  assert.equal(state.books.主世界书.find((row) => row.uid === 300)?.enabled, false);
+  assert.equal(state.books.主世界书.find((row) => row.uid === 301)?.enabled, false);
+});
+
+test("will_disable rule without direct ruleIndex selection reports actual execution failure instead of unchecked message when another rule selected the same target", async () => {
+  const { manager } = makeHarness({
+    books: {
+      主世界书: [
+        makeOriginalEntry(320, "「同名冲突条目」", { enabled: true }),
+        makeOriginalEntry(321, "同名冲突条目", { enabled: true }),
+      ],
+      扩展书: [],
+    },
+    hooks: {
+      onUpdateBook: async (name) => {
+        if (name === "主世界书") throw new Error("disk write failed");
+      },
+    },
+  });
+
+  const preview = await manager.preview({
+    action: "install",
+    targetWorldbook: "扩展书",
+    project: {
+      id: "mod-shared-outcome-fail-2",
+      title: "共享失败状态",
+      version: "v1",
+      entries: { worldbook: 1, regex: 0, start: 0 },
+      conflicts: [
+        { mode: "conflict", target: { kind: "original-entry", entryKind: "worldbook", key: "同名冲突条目" } },
+      ],
+    },
+    files: {
+      worldbook: JSON.stringify({
+        entries: {
+          0: {
+            uid: 0,
+            comment: "启用条目",
+            constant: true,
+            disable: false,
+            content: [
+              "<%#",
+              "destined_meta:",
+              "  version: 1",
+              "  relations:",
+              "    conflicts:",
+              "      - mode: conflict",
+              "        kind: worldbook",
+              '        target: "「同名"',
+              "        match: prefix",
+              "%>",
+              "正文",
+            ].join("\n"),
+          },
+        },
+      }),
+    },
+  });
+
+  assert.equal(preview.conflictPlan?.length, 2);
+  assert.equal(preview.conflictPlan?.[0]?.status, "unmatched");
+  assert.equal(preview.conflictPlan?.[1]?.status, "will_disable");
+  assert.equal(preview.conflictPlan?.[1]?.matches?.[0]?.uid, 320);
+
+  // User checks uid 320 only under ruleIndex 0 (leaving ruleIndex 1 without chosenKeys).
+  const completion = await manager.confirm(preview.previewId, {
+    disableConflictTargets: [{ entryKind: "worldbook", location: "主世界书", uid: 320, ruleIndex: 0 }],
+  });
+  assert.equal(completion.conflictReport?.length, 2);
+  assert.equal(completion.conflictReport?.[0]?.status, "not_disabled");
+  assert.match(completion.conflictReport?.[0]?.reason ?? "", /写入世界书/);
+  assert.equal(completion.conflictReport?.[1]?.status, "not_disabled");
+  assert.match(completion.conflictReport?.[1]?.reason ?? "", /写入世界书/);
+  assert.doesNotMatch(completion.conflictReport?.[1]?.reason ?? "", /未勾选/);
+});
+
+test("stripWorkshopEntryWrapper prevents phantom legacy relations from project titles starting with > / ! / < while keeping real entry markers", async () => {
+  const { state, manager } = makeHarness({
+    books: {
+      主世界书: [
+        makeOriginalEntry(400, "[2.0重制版]其他设定", { enabled: true }),
+        makeOriginalEntry(401, "[DLC][旧战斗]动作", { enabled: true }),
+      ],
+      扩展书: [],
+    },
+  });
+
+  const previewClean = await manager.preview({
+    action: "install",
+    targetWorldbook: "扩展书",
+    project: {
+      id: "mod-title-gt",
+      title: ">2.0重制版",
+      version: "v1",
+      entries: { worldbook: 1, regex: 0, start: 0 },
+    },
+    files: {
+      worldbook: makeWorldbookJson([{ name: "普通条目" }]),
+    },
+  });
+  assert.equal(previewClean.conflictPlan, undefined);
+  assert.equal(state.books.主世界书.find((row) => row.uid === 400)?.enabled, true);
+
+  const previewWithRealMarker = await manager.preview({
+    action: "install",
+    targetWorldbook: "扩展书",
+    project: {
+      id: "mod-title-gt-real",
+      title: ">2.0重制版",
+      version: "v1",
+      entries: { worldbook: 1, regex: 0, start: 0 },
+    },
+    files: {
+      worldbook: makeWorldbookJson([{ name: "[>旧战斗]新战斗" }]),
+    },
+  });
+  assert.equal(previewWithRealMarker.conflictPlan?.length, 1);
+  assert.equal(previewWithRealMarker.conflictPlan?.[0]?.mode, "override");
+  assert.equal(previewWithRealMarker.conflictPlan?.[0]?.label, "[旧战斗]");
+  assert.equal(previewWithRealMarker.conflictPlan?.[0]?.status, "will_disable");
+  assert.equal(previewWithRealMarker.conflictPlan?.[0]?.matches?.[0]?.uid, 401);
+});
+
+test("resolveEntryConflictDedupKey preserves case-sensitivity for prefix/tag and deduplicates [本体] regex with bare regex name", async () => {
+  const { manager } = makeHarness({
+    books: {
+      主世界书: [
+        makeOriginalEntry(500, "[DLC][Abc]条目一", { enabled: true }),
+        makeOriginalEntry(501, "[DLC][abc]条目二", { enabled: true }),
+      ],
+      扩展书: [],
+    },
+    regex: [makeOriginalRegex("rx-case-1", "[本体]状态栏", { enabled: true })],
+  });
+
+  const preview = await manager.preview({
+    action: "install",
+    targetWorldbook: "扩展书",
+    project: {
+      id: "mod-dedup-parity",
+      title: "去重精度测试",
+      version: "v1",
+      entries: { worldbook: 2, regex: 0, start: 0 },
+    },
+    files: {
+      worldbook: JSON.stringify({
+        entries: {
+          0: {
+            uid: 0,
+            comment: "条目A",
+            constant: true,
+            disable: false,
+            content: [
+              "<%#",
+              "destined_meta:",
+              "  version: 1",
+              "  relations:",
+              "    conflicts:",
+              "      - mode: conflict",
+              "        kind: worldbook",
+              '        target: "[DLC][Abc]"',
+              "        match: prefix",
+              "      - mode: conflict",
+              "        kind: regex",
+              '        target: "[本体]状态栏"',
+              "%>",
+              "正文A",
+            ].join("\n"),
+          },
+          1: {
+            uid: 1,
+            comment: "条目B",
+            constant: true,
+            disable: false,
+            content: [
+              "<%#",
+              "destined_meta:",
+              "  version: 1",
+              "  relations:",
+              "    conflicts:",
+              "      - mode: conflict",
+              "        kind: worldbook",
+              '        target: "[DLC][abc]"',
+              "        match: prefix",
+              "      - mode: override",
+              "        kind: regex",
+              '        target: "状态栏"',
+              "%>",
+              "正文B",
+            ].join("\n"),
+          },
+        },
+      }),
+    },
+  });
+
+  // Case-sensitive prefix rules [DLC][Abc] and [DLC][abc] both stay; "[本体]状态栏" and "状态栏" deduplicate to 1 (upgraded to override).
+  assert.equal(preview.conflictPlan?.length, 3);
+  assert.deepEqual(
+    preview.conflictPlan?.map((item) => item.label),
+    ["[DLC][Abc]", "状态栏", "[DLC][abc]"],
+  );
+  assert.equal(preview.conflictPlan?.[0]?.matches?.[0]?.uid, 500);
+  assert.equal(preview.conflictPlan?.[1]?.mode, "override");
+  assert.equal(preview.conflictPlan?.[1]?.matches?.[0]?.regexId, "rx-case-1");
+  assert.equal(preview.conflictPlan?.[2]?.matches?.[0]?.uid, 501);
+});
+
+test("isIndex and isProtectedWorkshopRow recognize registry entries with empty name and non-empty comment", () => {
+  const registryRow = {
+    uid: 999,
+    name: "",
+    comment: "[工坊]创意工坊项目注册表",
+    disable: true,
+    content: "<%#\nworkshop_index:\n  version: 1\n  projects: []\n%>",
+  };
+  assert.equal(isIndex(registryRow), true);
+  assert.equal(isProtectedWorkshopRow(registryRow), true);
 });
