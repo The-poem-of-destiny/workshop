@@ -1,11 +1,21 @@
-import type { InstallIntent, InstallPreview } from "@workshop/contracts/install";
+import type {
+  InstallIntent,
+  InstallPreview,
+  InstallPreviewAnomaly,
+  InstallPreviewNotice,
+} from "@workshop/contracts/install";
 import { formatRegexScriptName, normalizeRegexBaseName } from "@workshop/domain/regex-format";
-import { normalizeStartContentPack, type StartContentPack } from "@workshop/domain/start-pack";
+import {
+  normalizeStartContentPack,
+  PACK_SLOTS,
+  parseStartContentPack,
+  type StartContentPack,
+} from "@workshop/domain/start-pack";
 import { formatWorldbookEntryName } from "@workshop/domain/worldbook-format";
-import { planOpening, planRuleRemoval } from "./card-ownership.js";
+import { findPeerRegexCopy, planOpening, planRuleRemoval, retainReferencedCopy } from "./card-ownership.js";
 import { checkCharacterFilename } from "./character-target.js";
 import { hasIncomingWorldbookRegexConflict, prepareConflictPlan } from "./conflict-disable.js";
-import { projectRegex, projectWorldbook } from "./host-projection.js";
+import { coerceOptionalDepth, coerceSubstituteRegex, projectRegex, projectWorldbook } from "./host-projection.js";
 import {
   bookInstanceId,
   capture,
@@ -17,6 +27,7 @@ import {
 import { startInstanceId } from "./install-discovery-helpers.js";
 import { extractDiagnostic, InstallDiagnosticError } from "./install-error.js";
 import {
+  type CleanupTargets,
   copy,
   countStartEntries,
   type Discovery,
@@ -30,15 +41,20 @@ import {
   type Plan,
   REGEX_RECORD,
   type Row,
-  regexIdentity,
   requireOpeningWriter,
   type SessionComparison,
   type Snapshot,
   stable,
   startDifferences,
-  unversionedRegexProject,
 } from "./install-model.js";
 import { regexEntries, worldbookEntries } from "./lib.js";
+import { inspectExternalPackContainer } from "./pack-host.js";
+import {
+  classifyRegexRow,
+  cleanLegacyRegexManifestRows,
+  collectProjectCleanupTargets,
+  REGEX_PANEL_GUIDANCE,
+} from "./project-ownership.js";
 import { planRuleIds, regexBehavior, ruleIdentity, standaloneRegexTarget, verifyRuleScope } from "./regex-identity.js";
 import {
   cleanIncomingLegacy,
@@ -158,24 +174,34 @@ function incomingRegex(intent: InstallIntent) {
     );
   }
   try {
-    return regexEntries(raw).map((row) => ({
-      script_name: formatRegexScriptName(row.scriptName, { projectTitle: intent.project?.title }),
-      enabled: row.disabled !== true && row.disable !== true && row.enabled !== false,
-      find_regex: String(row.findRegex ?? row.find_regex ?? ""),
-      replace_string: row.replaceString,
-      trim_strings: row.trimStrings ?? row.trim_strings ?? [],
-      source: row.source ?? {
-        user_input: Array.isArray(row.placement) && row.placement.includes(1),
-        ai_output: Array.isArray(row.placement) && row.placement.includes(2),
-        slash_command: Array.isArray(row.placement) && row.placement.includes(3),
-        world_info: Array.isArray(row.placement) && row.placement.includes(5),
-        reasoning: Array.isArray(row.placement) && row.placement.includes(6),
-      },
-      destination: row.destination ?? { display: Boolean(row.markdownOnly), prompt: Boolean(row.promptOnly) },
-      run_on_edit: Boolean(row.runOnEdit ?? row.run_on_edit),
-      min_depth: row.minDepth ?? row.min_depth ?? null,
-      max_depth: row.maxDepth ?? row.max_depth ?? null,
-    }));
+    return regexEntries(raw).map((row) => {
+      const placementCodes = new Set(
+        Array.isArray(row.placement) ? row.placement.map((v) => Number(v)).filter(Number.isFinite) : [],
+      );
+      const hasSubstitute = row.substituteRegex !== undefined || row.substitute_regex !== undefined;
+      const substituteRegex = hasSubstitute
+        ? coerceSubstituteRegex(row.substituteRegex ?? row.substitute_regex)
+        : undefined;
+      return {
+        script_name: formatRegexScriptName(row.scriptName, { projectTitle: intent.project?.title }),
+        enabled: row.disabled !== true && row.disable !== true && row.enabled !== false,
+        find_regex: String(row.findRegex ?? row.find_regex ?? ""),
+        replace_string: row.replaceString,
+        trim_strings: row.trimStrings ?? row.trim_strings ?? [],
+        source: row.source ?? {
+          user_input: placementCodes.has(1),
+          ai_output: placementCodes.has(2),
+          slash_command: placementCodes.has(3),
+          world_info: placementCodes.has(5),
+          reasoning: placementCodes.has(6),
+        },
+        destination: row.destination ?? { display: Boolean(row.markdownOnly), prompt: Boolean(row.promptOnly) },
+        run_on_edit: Boolean(row.runOnEdit ?? row.run_on_edit),
+        min_depth: coerceOptionalDepth(row.minDepth ?? row.min_depth),
+        max_depth: coerceOptionalDepth(row.maxDepth ?? row.max_depth),
+        ...(substituteRegex !== undefined ? { substitute_regex: substituteRegex } : {}),
+      };
+    });
   } catch (error) {
     throw new InstallDiagnosticError(
       "正则文件格式有误，无法解析，请重新获取整个版本。",
@@ -240,12 +266,16 @@ function incoming(intent: InstallIntent, old: Group | null | undefined, compatib
       throw new Error("作品条目数量与所选版本不符，请重新获取整个版本");
   }
   book = book.map((row) => projectWorldbook(row));
-  regex = regex.map((row) => projectRegex(row));
+  regex = regex.map((row) => {
+    const projected = projectRegex(row);
+    return row.substitute_regex !== undefined ? { ...projected, substitute_regex: row.substitute_regex } : projected;
+  });
   return { book, regex, start };
 }
 
 function validateIntent(intent: InstallIntent, snapshot: Snapshot, old: Group | null | undefined) {
-  if (intent.action !== "install" && (!old || old.invalid)) throw new Error("找不到对应的已装记录，请重新扫描");
+  if (intent.action !== "install" && (!old || (intent.action === "migrate" && old.invalid)))
+    throw new Error("找不到对应的已装记录，请重新扫描");
   if (intent.action !== "install" && !intent.instanceId) throw new Error("缺少对应的已装记录");
   if (
     intent.action !== "migrate" &&
@@ -304,141 +334,41 @@ function isLegacyRegexManifest(row: Row): boolean {
   return String(row.content ?? "").startsWith(MANIFEST);
 }
 
-function shouldCleanLegacyRegexManifest(old: Group | null | undefined, intent: InstallIntent): old is Group {
-  return (
-    old?.instance.source === "legacy" &&
-    old.regex.length > 0 &&
-    (intent.action === "uninstall" || intent.action === "update")
+function legacyRegexManifestBooks(
+  snapshot: Snapshot,
+  old: Group | null | undefined,
+  cleanup?: CleanupTargets,
+): string[] {
+  if (!snapshot.character || !cleanup?.manifestProjectId) return [];
+  return [...snapshot.books].flatMap(([name, rows]) =>
+    cleanLegacyRegexManifestRows(rows, snapshot.character, old, cleanup).changed ? [name] : [],
   );
-}
-
-function cleanLegacyRegexManifestRows(
-  rows: Row[],
-  character: string | null,
-  old: Group,
-): { rows: Row[]; changed: boolean } {
-  if (!character || old.instance.location.character !== character) return { rows, changed: false };
-  const selectedIds = new Set(old.regex.map((rule) => rule.id));
-  let changed = false;
-  const next: Row[] = [];
-  for (const row of rows) {
-    const content = String(row.content ?? "");
-    if (!content.startsWith(MANIFEST) || row.enabled !== false) {
-      next.push(row);
-      continue;
-    }
-    let manifest: unknown;
-    try {
-      manifest = JSON.parse(content.slice(MANIFEST.length));
-    } catch {
-      next.push(row);
-      continue;
-    }
-    if (
-      !isRow(manifest) ||
-      manifest.schemaVersion !== 1 ||
-      manifest.characterAvatar !== character ||
-      !Array.isArray(manifest.pending) ||
-      manifest.pending.length > 0 ||
-      !Array.isArray(manifest.projects)
-    ) {
-      next.push(row);
-      continue;
-    }
-    // The same project can have another copy on this card. Keep its ownership evidence intact.
-    const remaining = manifest.projects.filter(
-      (record) =>
-        !isRow(record) ||
-        record.schemaVersion !== 1 ||
-        record.projectId !== old.instance.projectId ||
-        !Array.isArray(record.entries) ||
-        !record.entries.length ||
-        !record.entries.every(
-          (entry) =>
-            typeof entry?.regexId === "string" &&
-            selectedIds.has(entry.regexId) &&
-            (entry.installedVersion ?? record.installedVersion) === old.instance.version,
-        ),
-    );
-    if (remaining.length === manifest.projects.length) {
-      next.push(row);
-      continue;
-    }
-    changed = true;
-    if (remaining.length > 0) {
-      next.push({
-        ...row,
-        content: `${MANIFEST}${JSON.stringify({ ...manifest, projects: remaining })}`,
-      });
-    }
-  }
-  return { rows: changed ? next : rows, changed };
-}
-
-function legacyRegexManifestBooks(snapshot: Snapshot, old: Group | null | undefined, intent: InstallIntent): string[] {
-  if (!shouldCleanLegacyRegexManifest(old, intent) || !snapshot.character) return [];
-  const books: string[] = [];
-  for (const [name, rows] of snapshot.books) {
-    if (cleanLegacyRegexManifestRows(rows, snapshot.character, old).changed) {
-      books.push(name);
-    }
-  }
-  return books;
 }
 
 export function hasLegacyRegexManifestCleanup(
   snapshot: Snapshot,
   old: Group | null | undefined,
-  intent: InstallIntent,
+  cleanup?: CleanupTargets,
 ): boolean {
-  return legacyRegexManifestBooks(snapshot, old, intent).length > 0;
+  return legacyRegexManifestBooks(snapshot, old, cleanup).length > 0;
 }
 
 export function touchedBookNames(
   snapshot: Snapshot,
   old: Group | null | undefined,
-  intent: InstallIntent,
   target: string | null,
   book: Row[],
+  cleanup?: CleanupTargets,
 ): string[] {
   const source = old?.instance.location.worldbook ?? null;
   return [
     ...new Set([
       ...(book.length && target ? [target] : []),
       ...(source ? [source] : []),
-      ...legacyRegexManifestBooks(snapshot, old, intent),
+      ...(cleanup ? [...cleanup.bookRowsByBook.keys()] : []),
+      ...legacyRegexManifestBooks(snapshot, old, cleanup),
     ]),
   ];
-}
-
-function characterBlockerMessage(
-  intent: InstallIntent,
-  found: Discovery,
-  old: Group | null | undefined,
-  usesRegex: boolean,
-  usesStart: boolean,
-): string | null {
-  const isUninstall = intent.action === "uninstall";
-  const projectId = intent.project?.id ?? old?.instance.projectId;
-  const reasons = new Set<string>();
-  if (usesRegex && projectId) {
-    for (const reason of found.regexProjectBlockers.get(projectId.toLowerCase()) ?? []) {
-      reasons.add(reason);
-    }
-  }
-  if (usesStart) {
-    for (const reason of found.startContainerReasons) {
-      reasons.add(reason);
-    }
-    if (!isUninstall && projectId) {
-      for (const reason of found.startProjectBlockers.get(projectId) ?? []) {
-        reasons.add(reason);
-      }
-    }
-  }
-  if (reasons.size === 0) return null;
-  const shown = [...reasons].slice(0, 2).join("、");
-  return `当前角色卡${shown ? `（${shown}）` : ""}`;
 }
 
 function validateTarget(
@@ -465,35 +395,11 @@ function validateTarget(
   if (sourceBook && !snapshot.names.includes(sourceBook)) throw new Error("来源世界书不存在");
   if (sourceBook && (snapshot.failures.some((f) => f.location === sourceBook) || !snapshot.books.has(sourceBook)))
     throw new Error("来源世界书读取失败");
-  const isUninstall = intent.action === "uninstall";
-  const projectId = intent.project?.id ?? old?.instance.projectId;
-  const blockers: string[] = [];
-  const seenBooks = new Set<string>();
-  const addBook = (name: string | null | undefined, label: string) => {
-    if (!name || !projectId || seenBooks.has(name)) return;
-    const projectReasons = found.bookProjectBlockers.get(name)?.get(projectId);
-    if (!projectReasons || projectReasons.size === 0) return;
-    seenBooks.add(name);
-    // Render a limited display label only; use the exact book name for all matching above.
-    const clean = name.replace(/[\p{Cc}\p{Cf}]/gu, " ").trim();
-    const chars = Array.from(clean);
-    const displayName = chars.length > 48 ? `${chars.slice(0, 48).join("")}…` : clean || "未命名";
-    const reasons = [...projectReasons].slice(0, 2).join("、");
-    blockers.push(`${label}「${displayName}」${reasons ? `（${reasons}）` : ""}`);
-  };
-  if (!isUninstall) {
-    addBook(target.worldbook, sourceBook === target.worldbook ? "来源和目标世界书" : "目标世界书");
-    addBook(sourceBook, "来源世界书");
-  }
-  const characterBlocker = characterBlockerMessage(intent, found, old, usesRegex, usesStart);
-  if (characterBlocker) blockers.push(characterBlocker);
-  if (blockers.length) {
-    const shown = blockers.slice(0, 3).join("；");
-    const extra = blockers.length > 3 ? `；另有 ${blockers.length - 3} 处` : "";
-    const scan = seenBooks.size > 0 ? "在「已安装模组」勾选涉及的世界书并开始扫描" : "在「已安装模组」开始扫描";
-    const context = snapshot.character ? "请在同一张角色卡中，" : "请";
+  // Floor (2a): corrupted shared start-pack container cannot be scoped safely without risking user/other packs.
+  if (usesStart && found.startContainerReasons.size > 0) {
+    const shown = [...found.startContainerReasons].slice(0, 2).join("、");
     throw new Error(
-      `安装位置存在冲突或无法识别的记录：${shown}${extra}。${context}${scan}，在「待核对内容」中查看具体条目名称并勾选确认一键修复或清理。`,
+      `当前角色卡的开局设定存储区异常（${shown}），为避免影响个人开局设定或其他模组，请先在「已安装模组」扫描并在「待核对内容」中确认重置后再重试。`,
     );
   }
 }
@@ -523,6 +429,43 @@ function updateBookIndexWithContext(
   }
 }
 
+function applyBookIndexUpdate(
+  next: Row[],
+  snapshot: Snapshot,
+  old: Group | null | undefined,
+  intent: InstallIntent,
+  name: string,
+  rows: Row[],
+  book: Row[],
+  removingFromBook: boolean,
+  adding: boolean,
+): Row[] {
+  const projectId = intent.project?.id ?? old?.instance.projectId;
+  if (!projectId || (!removingFromBook && !adding)) return next;
+  const source = old?.instance.location.worldbook;
+  const sourcePrior = source
+    ? safeReadIndex(snapshot.books.get(source) ?? []).find((item) => item.project_id === projectId)
+    : undefined;
+  const prior =
+    sourcePrior && sourcePrior.version_id === old?.instance.version
+      ? sourcePrior
+      : safeReadIndex(rows).find((item) => item.project_id === projectId && item.version_id === old?.instance.version);
+  const details = intent.project
+    ? indexProject(projectId, intent.project.version, intent.project)
+    : (prior ?? indexProject(projectId, old!.instance.version));
+  const links = adding && book[0] ? identity(book[0]) : undefined;
+  if (links?.regexCopy) details.regex_copy = links.regexCopy;
+  if (links?.startSlot) details.start_slot = links.startSlot;
+  if (intent.action === "uninstall") {
+    try {
+      return updateIndex(next, removingFromBook ? projectId : null, null);
+    } catch {
+      return next;
+    }
+  }
+  return updateBookIndexWithContext(next, name, removingFromBook ? projectId : null, adding ? details : null);
+}
+
 export function plannedBookRows(
   snapshot: Snapshot,
   old: Group | null | undefined,
@@ -531,45 +474,28 @@ export function plannedBookRows(
   book: Row[],
   name: string,
   rows: Row[],
+  cleanup?: CleanupTargets,
 ): Row[] {
   const source = old?.instance.location.worldbook;
   const oldRows = new Set((old?.book ?? []).map((row) => stable(row)));
-  let next = [
-    ...rows.filter((row) => !(name === source && oldRows.has(stable(row)))),
-    ...(name === target ? book : []),
-  ];
-  const projectId = intent.project?.id ?? old?.instance.projectId;
-  const adding = name === target && book.length > 0;
-  if (projectId && (name === source || adding)) {
-    const sourcePrior = source
-      ? safeReadIndex(snapshot.books.get(source) ?? []).find((item) => item.project_id === projectId)
-      : undefined;
-    const prior =
-      sourcePrior && sourcePrior.version_id === old?.instance.version
-        ? sourcePrior
-        : safeReadIndex(rows).find(
-            (item) => item.project_id === projectId && item.version_id === old?.instance.version,
-          );
-    const details = intent.project
-      ? indexProject(projectId, intent.project.version, intent.project)
-      : (prior ?? indexProject(projectId, old!.instance.version));
-    const links = adding && book[0] ? identity(book[0]) : undefined;
-    if (links?.regexCopy) details.regex_copy = links.regexCopy;
-    if (links?.startSlot) details.start_slot = links.startSlot;
-    if (intent.action === "uninstall") {
-      try {
-        next = updateIndex(next, name === source ? projectId : null, null);
-      } catch {
-        // Uninstalling a valid mod must not be blocked by an unrelated damaged index entry.
-      }
-    } else {
-      next = updateBookIndexWithContext(next, name, name === source ? projectId : null, adding ? details : null);
-    }
-  }
-  if (shouldCleanLegacyRegexManifest(old, intent)) {
-    next = cleanLegacyRegexManifestRows(next, snapshot.character, old).rows;
-  }
-  return next;
+  const cleanupRows = new Set((cleanup?.bookRowsByBook.get(name) ?? []).map((row) => stable(row)));
+  const filtered = rows.filter((row) => {
+    const sig = stable(row);
+    return !(name === source && oldRows.has(sig)) && !cleanupRows.has(sig);
+  });
+  let next = [...filtered, ...(name === target ? book : [])];
+  next = applyBookIndexUpdate(
+    next,
+    snapshot,
+    old,
+    intent,
+    name,
+    rows,
+    book,
+    name === source || cleanupRows.size > 0,
+    name === target && book.length > 0,
+  );
+  return cleanLegacyRegexManifestRows(next, snapshot.character, old, cleanup).rows;
 }
 
 function safeDecodeURIComponent(value: string): string {
@@ -678,52 +604,24 @@ function independentMove(snapshot: Snapshot, old: Group | null | undefined, targ
   return targets.length === 1 && isBookHistory(record) ? id : undefined;
 }
 
-// Saving a new pending record also copies script snapshots into shared storage.
-// Replace a vacant claim in place so an interrupted write has only one owner.
-function vacantScriptTarget(
-  snapshot: Snapshot,
-  found: Discovery,
-  intent: InstallIntent,
-  target: InstallPreview["target"],
-) {
-  if (intent.action !== "install") return;
-  let replacement: string | undefined;
-  for (const [id, record] of Object.entries(snapshot.records)) {
-    if (
-      !record.scriptSnapshot ||
-      record.pending ||
-      isBookHistory(record) ||
-      record.instance.projectId !== intent.project?.id ||
-      found.groups.has(id)
-    )
-      continue;
-    const { worldbook, character } = record.instance.location;
-    const sameBook = worldbook && worldbook === target.worldbook;
-    const sameSlot = intent.files?.start && record.baseline.start && character === target.character;
-    if (!sameBook && !sameSlot) continue;
-    if (replacement || worldbook !== target.worldbook || !found.vacantRecords.includes(id))
-      throw new Error("无法核实旧安装记录，请在原角色卡重新扫描并核对世界书和开局设定");
-    replacement = id;
-  }
-  return replacement;
-}
-
 function standaloneBookTarget(
   snapshot: Snapshot,
   intent: InstallIntent,
   old: Group | null | undefined,
   target: InstallPreview["target"],
+  cleanupRecordIds: ReadonlySet<string>,
+  hasLegacyRegexKeys: boolean,
 ) {
   const name = target.worldbook;
-  if (!name || intent.bindWorldbook || intent.action === "migrate") return null;
-  if (intent.files?.regex && !intent.project?.regexKeys) return null;
-  if (old?.regex.some((row) => !ruleIdentity(row.id, ""))) return null;
-  if (old && (old.instance.location.worldbook !== name || old.instance.source !== "native")) return null;
+  if (!name || intent.bindWorldbook || intent.action === "migrate" || hasLegacyRegexKeys) return null;
+  if (old && old.instance.location.worldbook !== name) return null;
   const projectId = intent.project?.id ?? old?.instance.projectId;
   if (!projectId) return null;
   const related = Object.entries(snapshot.records).filter(
-    ([, record]) =>
-      record.instance.projectId === projectId && (record.pending || record.instance.location.worldbook === name),
+    ([id, record]) =>
+      !cleanupRecordIds.has(id) &&
+      record.instance.projectId === projectId &&
+      (record.pending || record.instance.location.worldbook === name),
   );
   if (related.length) {
     const [id, record] = related[0]!;
@@ -741,11 +639,22 @@ function standaloneBookTarget(
       return null;
     return id;
   }
-  const id = bookInstanceId(projectId, name, snapshot.records);
-  return !snapshot.records[id] && (!old || old.instance.instanceId === id) ? id : null;
+  const remainingRecords = Object.fromEntries(
+    Object.entries(snapshot.records).filter(([id]) => !cleanupRecordIds.has(id)),
+  );
+  const id = bookInstanceId(projectId, name, remainingRecords);
+  return !remainingRecords[id] &&
+    (!old || cleanupRecordIds.has(old.instance.instanceId) || old.instance.instanceId === id)
+    ? id
+    : null;
 }
 
-function standaloneStartTarget(snapshot: Snapshot, intent: InstallIntent, old: Group | null | undefined) {
+function standaloneStartTarget(
+  snapshot: Snapshot,
+  intent: InstallIntent,
+  old: Group | null | undefined,
+  cleanupRecordIds: ReadonlySet<string>,
+) {
   const projectId = intent.project?.id ?? old?.instance.projectId;
   const character = snapshot.character;
   if (
@@ -761,13 +670,17 @@ function standaloneStartTarget(snapshot: Snapshot, intent: InstallIntent, old: G
   )
     return null;
   if (
-    Object.values(snapshot.records).some(
-      (r) => r.instance.projectId === projectId && r.instance.location.character === character,
+    Object.entries(snapshot.records).some(
+      ([id, r]) =>
+        !cleanupRecordIds.has(id) && r.instance.projectId === projectId && r.instance.location.character === character,
     )
   )
     return null;
   const id = startInstanceId(projectId, character);
-  return !snapshot.records[id] && (!old || old.instance.instanceId === id) ? id : null;
+  return !snapshot.records[id] &&
+    (!old || cleanupRecordIds.has(old.instance.instanceId) || old.instance.instanceId === id)
+    ? id
+    : null;
 }
 
 function linkBook(book: Row[], regex: Row[], start: StartContentPack | null) {
@@ -803,40 +716,21 @@ async function inspectTargets(
   if (intent.files?.start) return inspect(await capture(host));
   const initial = await inspect(await capture(host, scopeWorldbooksForIntent(host, intent, extraWorldbooks)));
   const { old, snapshot } = initial;
-  if (intent.action === "migrate" || !(old?.start || old?.regexCopy || old?.regex.length)) return initial;
+  const touchesExistingRules = Boolean(intent.files?.regex && snapshot.regex.length);
+  if (intent.action === "migrate" || !(old?.start || old?.regexCopy || old?.regex.length || touchesExistingRules))
+    return initial;
   if (snapshot.availableNames?.length === snapshot.names.length) return initial;
   return inspect(await capture(host, undefined, snapshot));
 }
 
-function isRecognizedWorkshopRegex(row: Row): boolean {
-  if (ruleIdentity(row.id, "")) return true;
-  try {
-    if (regexIdentity(row)) return true;
-  } catch {
-    if (unversionedRegexProject(row)) return true;
-  }
-  return false;
-}
-
-function unclaimedRegexConflictWarning(
+function unclaimedRegexConflictNotice(
   snapshot: Snapshot,
   found: Discovery,
-  old: Group | null | undefined,
+  cleanupRegexRows: readonly Row[],
   incoming: Row[],
-): string | null {
+): InstallPreviewNotice | null {
   if (!incoming.length || !snapshot.regex.length) return null;
-  const claimedIds = new Set<string>();
-  const claimedRows = new Set<string>();
-  const markClaimed = (rows: readonly Row[]) => {
-    for (const row of rows) {
-      if (row.id) claimedIds.add(row.id);
-      claimedRows.add(stable(row));
-    }
-  };
-  markClaimed(old?.regex ?? []);
-  for (const group of found.groups.values()) {
-    if (group.regex.length) markClaimed(group.regex);
-  }
+  const cleanedRows = new Set(cleanupRegexRows.map(stable));
 
   const incomingBehaviors = new Set<string>();
   const incomingExactNames = new Set<string>();
@@ -851,9 +745,10 @@ function unclaimedRegexConflictWarning(
 
   const conflicts: string[] = [];
   for (const existing of snapshot.regex) {
-    if ((existing.id && claimedIds.has(existing.id)) || claimedRows.has(stable(existing))) continue;
+    if (cleanedRows.has(stable(existing))) continue;
     if (String(existing.replace_string ?? "").startsWith(REGEX_RECORD)) continue;
-    if (isRecognizedWorkshopRegex(existing)) continue;
+    const ownership = classifyRegexRow(existing, snapshot.character, found.regexClaims);
+    if (ownership.kind !== "unknown") continue;
     const exact = typeof existing.script_name === "string" ? existing.script_name.trim() : "";
     const base = normalizeRegexBaseName(exact);
     const sameBehavior = incomingBehaviors.has(regexBehavior(projectRegex(existing)));
@@ -871,54 +766,97 @@ function unclaimedRegexConflictWarning(
     .map((name) => `「${name}」`)
     .join("、");
   const suffix = conflicts.length > 3 ? `等 ${conflicts.length} 条` : "";
-  return `当前角色卡已存在未绑定的同名或同内容正则${shown}${suffix}。继续安装会保留原规则并新增一条；如果它们是此前安装的旧版，建议先在角色正则中删除旧规则后再安装，以免重复生效。`;
+  return {
+    kind: "unknown_ownership",
+    message: `当前角色卡已存在未绑定归属的同名或同内容正则${shown}${suffix}。工坊不会自动修改或删除这些规则，将继续正常安装。${REGEX_PANEL_GUIDANCE}`,
+  };
 }
 
-function collectPlanWarnings(
+function collectPlanNotices(
   host: InstallHost,
   intent: InstallIntent,
   snapshot: Snapshot,
   found: Discovery,
-  old: Group | null | undefined,
+  cleanupRegexRows: readonly Row[],
+  cleanupNotices: readonly InstallPreviewNotice[],
   openingWarnings: readonly string[],
   rules: { keepRegex: boolean; warnings: readonly string[] },
   regex: Row[],
   regexChanges: readonly unknown[],
   startChanges: readonly unknown[],
-): string[] {
-  const warnings = [...openingWarnings, ...rules.warnings];
-  if (intent.action === "migrate") return warnings;
-  if (startChanges.length) requireOpeningWriter(host);
-  if (regexChanges.length && snapshot.regexRewriteWarning) warnings.unshift(snapshot.regexRewriteWarning);
-  if (!rules.keepRegex && regex.length > 0) {
-    const conflictWarning = unclaimedRegexConflictWarning(snapshot, found, old, regex);
-    if (conflictWarning) warnings.push(conflictWarning);
+): InstallPreviewNotice[] {
+  const notices: InstallPreviewNotice[] = [];
+  const pushUnique = (notice: InstallPreviewNotice) => {
+    if (!notices.some((item) => item.kind === notice.kind && item.message === notice.message)) {
+      notices.push(notice);
+    }
+  };
+  for (const msg of [...openingWarnings, ...rules.warnings]) {
+    pushUnique({ kind: "shared_scope", message: msg });
   }
-  return warnings;
+  for (const notice of cleanupNotices) {
+    pushUnique(notice);
+  }
+  if (intent.action === "migrate") return notices;
+  if (startChanges.length) requireOpeningWriter(host);
+  if (regexChanges.length && snapshot.regexRewriteWarning) {
+    notices.unshift({ kind: "host_write_risk", message: snapshot.regexRewriteWarning });
+  }
+  if (!rules.keepRegex && regex.length > 0) {
+    const conflictNotice = unclaimedRegexConflictNotice(snapshot, found, cleanupRegexRows, regex);
+    if (conflictNotice) pushUnique(conflictNotice);
+  }
+  return notices;
 }
 
-function assertNotAlreadyInTargetWorldbook(
+function existingValidStartPack(snapshot: Snapshot, projectId: string): StartContentPack | null {
+  if (!snapshot.character) return null;
+  const inspected = inspectExternalPackContainer("start", snapshot.packs?.start ?? null);
+  if (!inspected.ok) return null;
+  const raw = inspected.external[`${PACK_SLOTS.start.idPrefix}${projectId}`];
+  if (!raw) return null;
+  const parsed = parseStartContentPack(raw);
+  return parsed.ok ? parsed.value : null;
+}
+
+function appendUpdateStateAnomalies(
   intent: InstallIntent,
-  found: Discovery,
   old: Group | null | undefined,
-  projectId: string | undefined,
-  targetWorldbook: string | null,
+  playerChanges: readonly unknown[],
+  anomalies: InstallPreviewAnomaly[],
 ) {
-  if (!targetWorldbook) return;
-  const duplicate = found.scan.instances.some(
-    (i) =>
-      i.instanceId !== old?.instance.instanceId &&
-      i.projectId === projectId &&
-      i.location.worldbook === targetWorldbook &&
-      !(
-        intent.action === "install" &&
-        i.entryCount === 0 &&
-        i.regexCount === 0 &&
-        i.startCount === 0 &&
-        !i.location.character
-      ),
-  );
-  if (duplicate) throw new Error("目标世界书已安装过此作品");
+  if (intent.action !== "update" || !old) return;
+  const scope = old.book.length ? "worldbook" : old.regex.length ? "regex" : "start";
+  if (old.instance.state === "localChanged" || (old.instance.state !== "baselineUnknown" && playerChanges.length > 0)) {
+    anomalies.push({
+      kind: "local_modified",
+      scope,
+      count: playerChanges.length || undefined,
+      summary: "检测到本地修改，确认更新后将按新版本覆盖旧内容，不会保留本地修改。",
+    });
+  } else if (old.instance.state === "baselineUnknown") {
+    anomalies.push({
+      kind: "baseline_unknown",
+      scope,
+      summary: "缺少上次安装时的原始内容基线，无法核对是否有手改；确认后将直接替换为新版本。",
+    });
+  }
+}
+
+function collectBeforeBookRows(
+  intent: InstallIntent,
+  old: Group | null | undefined,
+  targetWorldbook: string | null,
+  cleanup: CleanupTargets,
+): Row[] {
+  if (intent.action === "migrate") return old?.book ?? [];
+  const sourceBook = old?.instance.location.worldbook;
+  const rows = [
+    ...(old?.book ?? []),
+    ...((targetWorldbook ? cleanup.bookRowsByBook.get(targetWorldbook) : undefined) ?? []),
+    ...((sourceBook && sourceBook !== targetWorldbook ? cleanup.bookRowsByBook.get(sourceBook) : undefined) ?? []),
+  ];
+  return [...new Map(rows.map((row) => [stable(row), row])).values()];
 }
 
 export async function preparePlan(
@@ -933,28 +871,56 @@ export async function preparePlan(
   const project = validateIntent(intent, snapshot, old);
   const target = resolveTarget(intent, snapshot, old);
   validateTarget(intent, snapshot, found, old, target);
+  const projectId = project?.id ?? old!.instance.projectId;
   const content = incoming(intent, old, compatibilityMode);
   const start = content.start;
   let book = content.book;
-  const { rows: regex, regexRuleKeys } =
+
+  const collected = collectProjectCleanupTargets(snapshot, found, projectId, target, intent, old);
+  const { cleanup } = collected;
+  const anomalies: InstallPreviewAnomaly[] = [...collected.anomalies];
+
+  const peerRegex = findPeerRegexCopy(found, old, projectId, target.worldbook);
+  const plannedRules =
     intent.action === "migrate"
-      ? { rows: content.regex, regexRuleKeys: undefined }
-      : planRuleIds(host, snapshot, found, intent, old, content.regex);
-  if (intent.action !== "migrate") verifyRuleScope(host, old?.regex ?? [], regex, snapshot);
+      ? { rows: content.regex, regexRuleKeys: undefined, omittedKeysAnomaly: false }
+      : planRuleIds(host, snapshot, found, intent, old, content.regex, {
+          previousRows: cleanup.regexRows,
+          reusableCopyId: collected.reusableCopyId,
+          peerCopyId: peerRegex.copyId,
+          forceFreshCopy: collected.forceFreshRegexCopy,
+        });
+  const regex = plannedRules.rows;
+  const retainedBy = retainReferencedCopy(snapshot, old, regex, cleanup);
+  const regexRuleKeys = plannedRules.regexRuleKeys;
+  if (plannedRules.omittedKeysAnomaly) {
+    anomalies.push({
+      kind: "legacy_format",
+      scope: "regex",
+      summary: "该版本缺少正则跟踪标识，确认后将清理原有规则并重新写入，部分正则开关可能重置。",
+    });
+  }
+  if (intent.action !== "migrate") verifyRuleScope(host, cleanup.regexRows, regex, snapshot);
+
+  const cleanupRecordIdSet = new Set(cleanup.recordIds);
   const movedBookId =
     intent.action === "migrate" && !intent.bindWorldbook ? independentMove(snapshot, old, target) : undefined;
-  const replacement = vacantScriptTarget(snapshot, found, intent, target);
-  const standaloneBook = standaloneBookTarget(snapshot, intent, old, target);
-  // A migration journal changes persistence, not an already verified book-to-opening link.
+  const standaloneBook = standaloneBookTarget(
+    snapshot,
+    intent,
+    old,
+    target,
+    cleanupRecordIdSet,
+    Boolean(regexRuleKeys),
+  );
   const linkedOpening = Boolean(standaloneBook || (target.worldbook && start && old?.startSlot === start.id));
   const opening = planOpening(intent, snapshot, found, old, start, linkedOpening);
   if (intent.action !== "migrate") book = linkBook(book, regex, linkedOpening ? start : null);
-  const standalone = replacement
-    ? null
-    : (standaloneBook ??
-      standaloneRegexTarget(snapshot, intent, old, regex) ??
-      standaloneStartTarget(snapshot, intent, old));
-  const instanceId = standalone ?? old?.instance.instanceId ?? replacement ?? host.uuid();
+  const standalone =
+    standaloneBook ??
+    standaloneRegexTarget(snapshot, intent, old, regex, cleanupRecordIdSet) ??
+    standaloneStartTarget(snapshot, intent, old, cleanupRecordIdSet);
+  const instanceId = old?.instance.instanceId ?? standalone ?? host.uuid();
   const bookKeys = book.map((row) => identity(row)?.key);
   if (bookKeys.some((key) => !key)) throw new Error("世界书条目缺少有效身份");
   if (new Set(bookKeys).size !== book.length) throw new Error("世界书条目身份重复");
@@ -963,43 +929,57 @@ export async function preparePlan(
     (!old!.book.length || !target.worldbook || target.worldbook === old!.instance.location.worldbook)
   )
     throw new Error("请选择不同的迁移目标");
-  assertNotAlreadyInTargetWorldbook(intent, found, old, project?.id ?? old?.instance.projectId, target.worldbook);
   if (book.length && target.worldbook) {
-    const targetRows = snapshot.books.get(target.worldbook) ?? [];
-    const nextUid = worldbookUidAllocator(targetRows);
+    const nextUid = worldbookUidAllocator(snapshot.books.get(target.worldbook) ?? []);
     book = book.map((row) => ({ ...row, uid: nextUid() }));
   }
-  // Without a reference, show all owned content so the player can decide.
+
   const playerChanges = old ? (old.comparison?.changes ?? installedDifferences(old)) : [];
-  const touched = touchedBookNames(snapshot, old, intent, target.worldbook, book);
+  appendUpdateStateAnomalies(intent, old, playerChanges, anomalies);
+
+  const visibleBeforeRegex = cleanup.regexRows.filter(
+    (row) => !String(row.replace_string ?? "").startsWith(REGEX_RECORD),
+  );
+  const delta = differences("regex", visibleBeforeRegex, regex, snapshot.regexSubstitutions);
+  const rules = planRuleRemoval(
+    intent,
+    snapshot,
+    old,
+    delta.length > 0,
+    retainedBy,
+    plannedRules.shared ? peerRegex.peerBooks : undefined,
+  );
+  if (rules.keepRegex) delete cleanup.manifestProjectId;
+  const touched = touchedBookNames(snapshot, old, target.worldbook, book, cleanup);
   const registryChanges = touched.flatMap((name) => {
     const rows = snapshot.books.get(name) ?? [];
-    const next = plannedBookRows(snapshot, old, intent, target.worldbook, book, name, rows);
+    const next = plannedBookRows(snapshot, old, intent, target.worldbook, book, name, rows, cleanup);
     return differences(
       "worldbook",
       rows.filter((row) => isIndex(row) || isLegacyRegexManifest(row)),
       next.filter((row) => isIndex(row) || isLegacyRegexManifest(row)),
-    ).map((change) => ({
-      ...change,
-      key: `${name} / 注册表 / ${change.key}`,
-    }));
+    ).map((change) => ({ ...change, key: `${name} / 注册表 / ${change.key}` }));
   });
-  const delta = differences("regex", old?.regex ?? [], regex);
-  const rules = planRuleRemoval(intent, snapshot, old, delta.length > 0);
+
+  const beforeBookRows = collectBeforeBookRows(intent, old, target.worldbook, cleanup);
   const regexChanges = rules.keepRegex ? [] : delta;
-  const startChanges = opening.keepStart ? [] : startDifferences(old?.start, start);
-  const warnings = collectPlanWarnings(
+  const startChanges = opening.keepStart
+    ? []
+    : startDifferences(old?.start ?? existingValidStartPack(snapshot, projectId), start);
+  const notices = collectPlanNotices(
     host,
     intent,
     snapshot,
     found,
-    old,
+    cleanup.regexRows,
+    collected.notices,
     opening.warnings,
     rules,
     regex,
     regexChanges,
     startChanges,
   );
+  const warnings = [...new Set(notices.map((n) => n.message))];
   const conflictPlanState = await prepareConflictPlan(host, snapshot, intent, target.worldbook, {
     found,
     incomingRegex: regex,
@@ -1013,7 +993,9 @@ export async function preparePlan(
     target,
     ...(intent.bindWorldbook && snapshot.character ? { bindingCharacter: snapshot.character } : {}),
     playerChanges,
-    changes: [...differences("worldbook", old?.book ?? [], book), ...registryChanges, ...regexChanges, ...startChanges],
+    changes: [...differences("worldbook", beforeBookRows, book), ...registryChanges, ...regexChanges, ...startChanges],
+    ...(anomalies.length > 0 ? { anomalies } : {}),
+    ...(notices.length > 0 ? { notices } : {}),
     ...(warnings.length > 0 ? { warnings } : {}),
     ...(conflictPlanState ? { conflictPlan: conflictPlanState.plan } : {}),
     ...(conflictPlanState?.candidates ? { conflictCandidates: conflictPlanState.candidates } : {}),
@@ -1021,9 +1003,9 @@ export async function preparePlan(
   return {
     keepStart: opening.keepStart,
     keepRegex: rules.keepRegex,
-    journalFree: standalone !== null || !!movedBookId,
-    movedBookId,
+    standaloneId: movedBookId ?? standalone,
     regexRuleKeys,
+    cleanup,
     snapshot,
     scopeWorldbooks,
     old,

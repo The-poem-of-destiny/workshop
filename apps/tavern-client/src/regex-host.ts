@@ -1,6 +1,6 @@
 import { cloneValue, hasOwn } from "@workshop/domain";
 import { CharacterWriteConflict } from "./character-target.js";
-import { projectRegex } from "./host-projection.js";
+import { coerceSubstituteRegex, projectRegex } from "./host-projection.js";
 import { stable } from "./install-model.js";
 import { type RegexPersistence, rawRule, runNativeRules } from "./regex-persistence.js";
 
@@ -179,6 +179,23 @@ export function characterRegexHost(
         typeof row.id === "string" && row.id.length ? [row.id] : [],
       ),
     regex: read,
+    // Keep the TavernHelper row shape for toggles and preflight. Only the
+    // native writer can change this hidden option during installation.
+    regexSubstitutions(character: string) {
+      const context = io?.context();
+      if (!context?.writeExtensionFieldBulk || !context.getRequestHeaders) return;
+      const card = context.characters?.[Number(context.characterId)];
+      if (card?.avatar !== character) return;
+      const raw = card.data?.extensions?.regex_scripts ?? [];
+      if (!Array.isArray(raw)) return;
+      return Object.fromEntries(
+        raw.flatMap((row) =>
+          record(row) && typeof row.id === "string" && row.id
+            ? [[row.id, coerceSubstituteRegex(row.substituteRegex)]]
+            : [],
+        ),
+      );
+    },
     async preflightRegex(before: Row[], after: Row[]): Promise<void> {
       const expected = stable(before);
       const verify = (current: Row[]) => {

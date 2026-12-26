@@ -62,8 +62,18 @@ function yamlErrorDetail(doc: Document): string {
   const detail = doc.errors[0]?.message.split(/\r?\n/, 1)[0]?.trim();
   return detail ? `（${detail}）` : "";
 }
+// BLOCK only matches closed comments. A truncated second identity must
+// prevent the first one from authorizing deletion of the entire row.
+function hasUnclosedEntry(content: string) {
+  const start = content.lastIndexOf("<%#");
+  if (start < 0 || content.indexOf("%>", start) !== -1) return false;
+  const { yamlPart } = splitDestinedMetaFrontmatter(content.slice(start + 3));
+  return /(?:^|[{,])[ \t]*["']?workshop_entry["']?[ \t]*:/m.test(yamlPart);
+}
+
 function documentFor(content: string, namespace: string) {
   if (!content.includes(namespace)) return null;
+  if (namespace === "workshop_entry" && hasUnclosedEntry(content)) throw new Error("workshop_entry 身份块未闭合");
   let found: { start: number; end: number; doc: Document } | null = null;
   for (const match of content.matchAll(BLOCK)) {
     const raw = match[1]!;
@@ -161,6 +171,122 @@ export function entryIdentity(content: string): Identity | null {
       : {}),
   };
 }
+export function inspectEntryMetadataProjects(content: string): {
+  projectIds: string[];
+  hasMarker: boolean;
+  hasUnparseable: boolean;
+} {
+  const projectIds = new Set<string>();
+  let hasUnparseable = hasUnclosedEntry(content);
+  let hasMarker = hasUnparseable;
+
+  if (content.includes("poem-workshop-meta:v1-start") || content.includes("poem-workshop-meta:v1-end")) {
+    hasMarker = true;
+    const blocks = [...content.matchAll(LEGACY_META_BLOCK)];
+    const startCount = [...content.matchAll(LEGACY_META_START)].length;
+    const endCount = [...content.matchAll(LEGACY_META_END)].length;
+    if (
+      !blocks.length ||
+      startCount !== blocks.length ||
+      endCount !== blocks.length ||
+      content.split("poem-workshop-meta:v1-start").length - 1 !== blocks.length ||
+      content.split("poem-workshop-meta:v1-end").length - 1 !== blocks.length
+    ) {
+      hasUnparseable = true;
+    }
+    for (const block of blocks) {
+      try {
+        const parsed: unknown = JSON.parse(block[1]!);
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          const id = (parsed as Record<string, unknown>).cw_project_id;
+          if (typeof id === "string" && id.trim()) projectIds.add(id);
+          else hasUnparseable = true;
+        } else {
+          hasUnparseable = true;
+        }
+      } catch {
+        hasUnparseable = true;
+      }
+    }
+  }
+
+  for (const match of content.matchAll(BLOCK)) {
+    const raw = match[1]!;
+    if (!raw.includes("workshop_entry")) continue;
+    const doc = parseDocument(raw, { uniqueKeys: true });
+    const hasRootEntry =
+      isMap(doc.contents) &&
+      doc.contents.items.some((pair) => isScalar(pair.key) && pair.key.value === "workshop_entry");
+    if (!hasRootEntry) {
+      if (doc.errors.length > 0) {
+        hasMarker = true;
+        hasUnparseable = true;
+      }
+      continue;
+    }
+    hasMarker = true;
+    if (doc.errors.length > 0) {
+      hasUnparseable = true;
+      continue;
+    }
+    try {
+      const value = (doc.toJS() as Record<string, unknown>).workshop_entry;
+      if (value && typeof value === "object" && !Array.isArray(value)) {
+        const id = (value as Record<string, unknown>).project_id;
+        if (typeof id === "string" && id.trim()) projectIds.add(id);
+        else hasUnparseable = true;
+      } else {
+        hasUnparseable = true;
+      }
+    } catch {
+      hasUnparseable = true;
+    }
+  }
+
+  return { projectIds: [...projectIds], hasMarker, hasUnparseable };
+}
+
+function stripLegacyMetaBlock(content: string): string {
+  // Strip a single preceding newline only when the legacy block was appended after body text;
+  // preserve any newline following a top-placed legacy block (matching legacy writeEntry semantics).
+  return content
+    .replace(
+      /\r?\n<%#[ \t]*poem-workshop-meta:v1-start[ \t]*\r?\n(?:(?!%>)[\s\S])*?\r?\n[ \t]*poem-workshop-meta:v1-end[ \t]*%>/g,
+      "",
+    )
+    .replace(LEGACY_META_BLOCK, "");
+}
+
+export function stripCanonicalEntryContent(content: string): string {
+  // Strip legacy v1 metadata blocks along with one adjacent separating newline.
+  const text = stripLegacyMetaBlock(content);
+  let block: ReturnType<typeof documentFor> = null;
+  try {
+    block = documentFor(text, "workshop_entry");
+  } catch {
+    return text;
+  }
+  if (!block) return text;
+  const doc = block.doc;
+  if (isMap(doc.contents)) {
+    if (doc.contents.items.length === 1 && !doc.comment && !doc.commentBefore) {
+      let before = text.slice(0, block.start);
+      const after = text.slice(block.end);
+      // Strip only the single separator newline inserted by setNamespace before workshop_entry.
+      if (before.endsWith("\n")) before = before.replace(/\r?\n$/, "");
+      return `${before}${after}`;
+    }
+    doc.delete("workshop_entry");
+    try {
+      const replacement = encode(doc);
+      return `${text.slice(0, block.start)}${replacement}${text.slice(block.end)}`;
+    } catch {
+      return text;
+    }
+  }
+  return text;
+}
+
 export function stripEntryIdentity(content: string, options?: { keepLegacy?: boolean }): string {
   const base = options?.keepLegacy ? content : content.replace(LEGACY_META_BLOCK, "");
   let block: ReturnType<typeof documentFor> = null;
@@ -187,7 +313,8 @@ export function stripEntryIdentity(content: string, options?: { keepLegacy?: boo
 }
 export function writeEntry(row: Row, id: Identity): Row {
   const result = cloneValue(row);
-  result.content = setNamespace(String(result.content ?? "").replace(LEGACY_META_BLOCK, ""), "workshop_entry", {
+  const cleanedContent = stripLegacyMetaBlock(String(result.content ?? ""));
+  result.content = setNamespace(cleanedContent, "workshop_entry", {
     version: 1,
     project_id: id.projectId,
     entry_key: id.key,
@@ -198,6 +325,8 @@ export function writeEntry(row: Row, id: Identity): Row {
   for (const field of [result.extra, result.extensions])
     if (field)
       for (const key of ["cw_project_id", "cw_project_version", "cw_entry_key", "cw_instance_id"]) delete field[key];
+  if (result.extra && Object.keys(result.extra).length === 0) delete result.extra;
+  if (result.extensions && Object.keys(result.extensions).length === 0) delete result.extensions;
   return result;
 }
 export function isIndex(row: Row) {

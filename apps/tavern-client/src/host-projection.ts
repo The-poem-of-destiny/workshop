@@ -26,6 +26,19 @@ const implicit: Row = {
 function keywords(value: unknown) {
   return (Array.isArray(value) ? value : []).map((item) => {
     if (isRegExp(item)) return new RegExp(item.source, item.flags);
+    if (
+      item &&
+      typeof item === "object" &&
+      !Array.isArray(item) &&
+      typeof (item as Row).$regexp === "string" &&
+      typeof (item as Row).flags === "string"
+    ) {
+      try {
+        return new RegExp((item as Row).$regexp as string, (item as Row).flags as string);
+      } catch {
+        /* Fall back to literal handling if serialized descriptor is invalid. */
+      }
+    }
     const text = String(item);
     const match = /^\/(.*)\/([a-z]*)$/.exec(text);
     if (match) {
@@ -103,6 +116,27 @@ export function projectWorldbook(row: Row) {
   for (const [key, value] of Object.entries(implicit)) result[key] = row[key] ?? cloneValue(value);
   return result;
 }
+export function coerceOptionalDepth(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) return value;
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (trimmed !== "") {
+      const parsed = Number(trimmed);
+      if (Number.isFinite(parsed)) return parsed;
+    }
+  }
+  return null;
+}
+
+export function coerceSubstituteRegex(value: unknown): number {
+  if (typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 2) return value;
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (trimmed === "0" || trimmed === "1" || trimmed === "2") return Number(trimmed);
+  }
+  return 0;
+}
+
 // TavernHelper only persists these explicit TavernRegex fields (no extensions/scope).
 export function projectRegex(row: Row): Row {
   const source = object(row.source),
@@ -119,7 +153,7 @@ export function projectRegex(row: Row): Row {
     ),
     destination: { display: Boolean(destination.display), prompt: Boolean(destination.prompt) },
     run_on_edit: Boolean(row.run_on_edit),
-    min_depth: typeof row.min_depth === "number" ? row.min_depth : null,
-    max_depth: typeof row.max_depth === "number" ? row.max_depth : null,
+    min_depth: coerceOptionalDepth(row.min_depth),
+    max_depth: coerceOptionalDepth(row.max_depth),
   };
 }

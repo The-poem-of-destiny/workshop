@@ -157,9 +157,13 @@ export function CardMoreMenu({
     });
   }
 
-  const showInstall = installState === "notInstalled" && Boolean(onInstall);
-  const showUpdate = installState !== "notInstalled" && installState !== "upToDate" && Boolean(onUpdate);
-  const showUninstall = installState !== "notInstalled" && Boolean(onUninstall);
+  const showInstall = (installState === "notInstalled" || installState === "needsRepair") && Boolean(onInstall);
+  const showUpdate =
+    installState !== "notInstalled" &&
+    installState !== "upToDate" &&
+    installState !== "needsRepair" &&
+    Boolean(onUpdate);
+  const showUninstall = installState !== "notInstalled" && installState !== "needsRepair" && Boolean(onUninstall);
   const showManage = (canEdit && Boolean(onEdit)) || (canHide && Boolean(onHide));
 
   return (
@@ -222,7 +226,7 @@ export function CardMoreMenu({
               onInstall?.(project);
             }}
           >
-            安装
+            {installState === "needsRepair" ? "修复并重新安装" : "安装"}
           </button>
         ) : null}
         {showUpdate ? (

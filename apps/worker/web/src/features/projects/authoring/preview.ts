@@ -47,6 +47,7 @@ export type RegexAsset = {
   file: File;
   text: string;
   raw: unknown[];
+  needsArraySerialization?: boolean;
   entries: RegexEntryPreview[];
 };
 
@@ -152,7 +153,9 @@ function normalizeRegexEntry(value: unknown, index: number): RegexEntryPreview {
   };
 }
 
-function parseRegexText(text: string): ParseResult<{ raw: unknown[]; entries: RegexEntryPreview[] }> {
+function parseRegexText(
+  text: string,
+): ParseResult<{ raw: unknown[]; needsArraySerialization: boolean; entries: RegexEntryPreview[] }> {
   let root: unknown;
   try {
     root = JSON.parse(text);
@@ -160,10 +163,30 @@ function parseRegexText(text: string): ParseResult<{ raw: unknown[]; entries: Re
     const message = reason instanceof Error ? reason.message : String(reason);
     return { ok: false, error: `不是有效的 JSON：${message}` };
   }
-  const validation = validateProjectContent(root, "regex");
+  // Export containers are an import format. Storage and per-rule deletion expect a rule or a flat array.
+  const record = asRecord(root);
+  let wrapped: unknown[] | undefined;
+  if (record && !["scriptName", "script_name", "replaceString", "replace_string"].some((key) => key in record)) {
+    const lists = ["regex_scripts", "regexScripts", "scripts"].filter((key) => key in record);
+    if (lists.length) {
+      const rules = record[lists[0]!];
+      if (lists.length !== 1 || "entries" in record || !Array.isArray(rules)) {
+        return { ok: false, error: "无法确定正则文件中的规则列表" };
+      }
+      wrapped = rules;
+    }
+  }
+  const validation = validateProjectContent(wrapped ?? root, "regex");
   if (!validation.valid) return { ok: false, error: validation.error };
-  const raw = Array.isArray(root) ? root : [root];
-  return { ok: true, value: { raw, entries: raw.map((entry, index) => normalizeRegexEntry(entry, index)) } };
+  const raw = wrapped ?? (Array.isArray(root) ? root : [root]);
+  return {
+    ok: true,
+    value: {
+      raw,
+      needsArraySerialization: Boolean(wrapped),
+      entries: raw.map((entry, index) => normalizeRegexEntry(entry, index)),
+    },
+  };
 }
 
 export async function loadWorldbookAsset(
@@ -220,7 +243,17 @@ export async function loadRegexAsset(file: File): Promise<ParseResult<RegexAsset
   }
   const parsed = parseRegexText(text);
   if (!parsed.ok) return { ok: false, error: `${file.name}：${parsed.error}` };
-  return { ok: true, value: { kind: "regex", file, text, raw: parsed.value.raw, entries: parsed.value.entries } };
+  return {
+    ok: true,
+    value: {
+      kind: "regex",
+      file,
+      text: parsed.value.needsArraySerialization ? JSON.stringify(parsed.value.raw) : text,
+      raw: parsed.value.raw,
+      needsArraySerialization: parsed.value.needsArraySerialization,
+      entries: parsed.value.entries,
+    },
+  };
 }
 
 function toStartEntryPreview(item: ExtractedStartEntry): StartEntryPreview {
@@ -268,11 +301,15 @@ export async function loadStartAsset(file: File, projectId?: string | null): Pro
   };
 }
 
-/** Backend stores one regex asset per revision, so multiple files are merged into one JSON array. */
+/** Backend stores one regex asset per revision, so multiple files or wrapper containers become one JSON array. */
 export function mergedRegexUpload(assets: readonly RegexAsset[]): File | null {
   const first = assets[0];
   if (!first) return null;
-  if (assets.length === 1) return first.file;
+  if (assets.length === 1) {
+    return first.needsArraySerialization
+      ? new File([first.text], first.file.name, { type: "application/json" })
+      : first.file;
+  }
   const raw = assets.flatMap((asset) => asset.raw);
   return new File([JSON.stringify(raw, null, 2)], `merged-regex-${assets.length}-files.json`, {
     type: "application/json",

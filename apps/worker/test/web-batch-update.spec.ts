@@ -176,6 +176,83 @@ describe("bulk updates only write clean, previously selected installations", () 
     }
   });
 
+  it("allows localChanged overwrite only when explicitly opted in while rejecting newly drifted items and unconfirmed anomalies", async () => {
+    const edited: InstallInstance = { ...installed, state: "localChanged" };
+    const defaultSkipped = host({
+      instance: edited,
+      playerChanges: [{ kind: "worldbook", key: "k1", before: "old", after: "edited" }],
+      anomalies: [{ kind: "local_modified", scope: "worldbook", summary: "检测到 1 条本地修改" }],
+    });
+    expect((await updateBatchItem(edited, load, defaultSkipped, () => false)).status).toBe("skipped");
+    expect(defaultSkipped.preview).not.toHaveBeenCalled();
+
+    const optedIn = host({
+      instance: edited,
+      playerChanges: [{ kind: "worldbook", key: "k1", before: "old", after: "edited" }],
+      anomalies: [{ kind: "local_modified", scope: "worldbook", summary: "检测到 1 条本地修改" }],
+    });
+    expect((await updateBatchItem(edited, load, optedIn, () => false, { allowLocalChanged: true })).status).toBe(
+      "succeeded",
+    );
+    expect(optedIn.confirm).toHaveBeenCalledWith("pending");
+
+    // A clean item that drifted to localChanged before preview must still skip even if allowLocalChanged is set.
+    const cleanDrifted = host({
+      instance: { ...installed, state: "localChanged" },
+      playerChanges: [{ kind: "worldbook", key: "k1", before: "old", after: "edited" }],
+    });
+    expect(
+      (await updateBatchItem(installed, load, cleanDrifted, () => false, { allowLocalChanged: true })).status,
+    ).toBe("skipped");
+    expect(cleanDrifted.cancel).toHaveBeenCalledExactlyOnceWith("pending");
+    expect(cleanDrifted.confirm).not.toHaveBeenCalled();
+
+    // Unconfirmed anomaly kinds (e.g., duplicate_entries) still skip to single preview.
+    const unexpectedAnomaly = host({
+      instance: edited,
+      anomalies: [
+        { kind: "local_modified", scope: "worldbook", summary: "检测到本地修改" },
+        { kind: "duplicate_entries", scope: "worldbook", summary: "世界书存在重复条目" },
+      ],
+    });
+    const skippedAnomaly = await updateBatchItem(edited, load, unexpectedAnomaly, () => false, {
+      allowLocalChanged: true,
+    });
+    expect(skippedAnomaly).toMatchObject({ status: "skipped", detail: expect.stringContaining("重复条目") });
+    expect(unexpectedAnomaly.cancel).toHaveBeenCalledExactlyOnceWith("pending");
+    expect(unexpectedAnomaly.confirm).not.toHaveBeenCalled();
+  });
+
+  it("proceeds on unknown_ownership and shared_scope notices (attaching detail) while skipping host_write_risk", async () => {
+    const noticeMsg = "检测到 1 条同名未归属正则，未自动删除；安装后如有重复效果请在酒馆正则面板关闭。";
+    const sharedMsg = "当前角色卡上还有其他世界书共用该组件。";
+    const nonBlockingBridge = host({
+      notices: [
+        { kind: "unknown_ownership", message: noticeMsg },
+        { kind: "shared_scope", message: sharedMsg },
+      ],
+      warnings: [noticeMsg, sharedMsg],
+    });
+    const okStep = await updateBatchItem(installed, load, nonBlockingBridge, () => false);
+    expect(okStep.status).toBe("succeeded");
+    if (okStep.status === "succeeded") {
+      expect(okStep.detail).toContain(noticeMsg);
+      expect(okStep.detail).toContain(sharedMsg);
+    }
+    expect(nonBlockingBridge.confirm).toHaveBeenCalledWith("pending");
+
+    const riskBridge = host({
+      notices: [
+        { kind: "unknown_ownership", message: noticeMsg },
+        { kind: "host_write_risk", message: "旧版酒馆脚本写入正则可能丢失部分选项。" },
+      ],
+    });
+    const skippedRisk = await updateBatchItem(installed, load, riskBridge, () => false);
+    expect(skippedRisk).toMatchObject({ status: "skipped", detail: expect.stringContaining("可能丢失部分选项") });
+    expect(riskBridge.cancel).toHaveBeenCalledExactlyOnceWith("pending");
+    expect(riskBridge.confirm).not.toHaveBeenCalled();
+  });
+
   it("partitions batch update items by state and selects execution targets accurately", () => {
     const items = [
       { id: "a", instance: { ...installed, instanceId: "a", state: "clean" as const } },
@@ -187,8 +264,12 @@ describe("bulk updates only write clean, previously selected installations", () 
     expect(plan.clean.map((x) => x.id)).toEqual(["a", "d"]);
     expect(plan.baselineUnknown.map((x) => x.id)).toEqual(["b"]);
     expect(plan.localChanged.map((x) => x.id)).toEqual(["c"]);
-    expect(selectBatchUpdateItems(plan, false).map((x) => x.id)).toEqual(["a", "d"]);
-    expect(selectBatchUpdateItems(plan, true).map((x) => x.id)).toEqual(["a", "d", "b"]);
+    expect(selectBatchUpdateItems(plan).map((x) => x.id)).toEqual(["a", "d"]);
+    expect(selectBatchUpdateItems(plan, { includeBaselineUnknown: true }).map((x) => x.id)).toEqual(["a", "d", "b"]);
+    expect(selectBatchUpdateItems(plan, { includeLocalChanged: true }).map((x) => x.id)).toEqual(["a", "d", "c"]);
+    expect(
+      selectBatchUpdateItems(plan, { includeBaselineUnknown: true, includeLocalChanged: true }).map((x) => x.id),
+    ).toEqual(["a", "d", "b", "c"]);
   });
 });
 
@@ -301,6 +382,69 @@ describe("batch write boundary", () => {
     expect(bridge.preview).toHaveBeenNthCalledWith(1, expect.objectContaining({ createWorldbook: true }));
     expect(bridge.preview).toHaveBeenNthCalledWith(2, expect.objectContaining({ createWorldbook: false }));
     expect(bridge.preview).not.toHaveBeenCalledWith(expect.objectContaining({ bindWorldbook: true }));
+  });
+
+  it("respects allowOverwriteAnomalies on batch install and never skips for unknown_ownership notices", async () => {
+    const item = {
+      id: "P",
+      title: "作品 P",
+      load: async () => ({ project: { id: "P", version: "2" }, files: { worldbook: "[]" } }),
+    };
+    const anomalyPreview: Partial<InstallPreview> = {
+      ...newBookEntry,
+      changes: [
+        { kind: "worldbook", key: "e1", before: "old", after: "new" },
+        { kind: "regex", key: "old-rule", before: "old-regex", after: null },
+      ],
+      anomalies: [{ kind: "existing_copy", scope: "worldbook", summary: "目标世界书已存在该作品的 1 条旧条目" }],
+      notices: [{ kind: "unknown_ownership", message: "发现 1 条同名未确认归属正则，已保留原样。" }],
+      warnings: ["发现 1 条同名未确认归属正则，已保留原样。"],
+    };
+
+    // Unchecked (default): skips cleanly pointing to single preview.
+    const defaultBridge = host(anomalyPreview);
+    const c1 = controls();
+    const skippedRes = await runBatchQueue(installJobs([item], target, defaultBridge, c1.isCancelled), c1);
+    expect(skippedRes.skipped).toHaveLength(1);
+    expect(skippedRes.skipped[0]?.detail).toContain("目标世界书已存在该作品的 1 条旧条目");
+    expect(defaultBridge.cancel).toHaveBeenCalledExactlyOnceWith("pending");
+    expect(defaultBridge.confirm).not.toHaveBeenCalled();
+
+    // Checked: proceeds and attaches unknown_ownership notice to succeeded detail.
+    const optInBridge = host(anomalyPreview);
+    const c2 = controls();
+    const okRes = await runBatchQueue(
+      installJobs([item], { ...target, allowOverwriteAnomalies: true }, optInBridge, c2.isCancelled),
+      c2,
+    );
+    expect(okRes.succeeded).toHaveLength(1);
+    expect(okRes.succeeded[0]?.detail).toContain("发现 1 条同名未确认归属正则");
+    expect(optInBridge.confirm).toHaveBeenCalledExactlyOnceWith("pending");
+
+    // Without anomalies, unknown_ownership notice alone never skips batch install.
+    const noticeOnlyBridge = host({
+      ...newBookEntry,
+      notices: [{ kind: "unknown_ownership", message: "发现 1 条未确认归属正则，已跳过修改。" }],
+      warnings: ["发现 1 条未确认归属正则，已跳过修改。"],
+    });
+    const c3 = controls();
+    const noticeRes = await runBatchQueue(installJobs([item], target, noticeOnlyBridge, c3.isCancelled), c3);
+    expect(noticeRes.succeeded).toHaveLength(1);
+    expect(noticeRes.succeeded[0]?.detail).toContain("未确认归属正则");
+
+    // host_write_risk still skips even with allowOverwriteAnomalies: true.
+    const riskBridge = host({
+      ...anomalyPreview,
+      notices: [{ kind: "host_write_risk", message: "旧版酒馆脚本写入存在选项丢失风险。" }],
+    });
+    const c4 = controls();
+    const riskRes = await runBatchQueue(
+      installJobs([item], { ...target, allowOverwriteAnomalies: true }, riskBridge, c4.isCancelled),
+      c4,
+    );
+    expect(riskRes.skipped).toHaveLength(1);
+    expect(riskRes.skipped[0]?.detail).toContain("选项丢失风险");
+    expect(riskBridge.confirm).not.toHaveBeenCalled();
   });
 
   it("distinguishes a manual stop before confirmation from an uncertain write", async () => {

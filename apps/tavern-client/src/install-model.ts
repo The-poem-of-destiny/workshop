@@ -8,11 +8,13 @@ import type {
 import { cloneValue, isRegExp } from "@workshop/domain";
 import { extractStartPackEntries, type PackKind, type StartContentPack } from "@workshop/domain/start-pack";
 import type { ConflictPlanState } from "./conflict-disable.js";
+import { projectRegex, projectWorldbook } from "./host-projection.js";
 import {
   entryIdentity,
   LEGACY_META_BLOCK,
   LEGACY_META_END,
   LEGACY_META_START,
+  stripCanonicalEntryContent,
   stripEntryIdentity,
 } from "./workshop-yaml.js";
 export type Row = {
@@ -101,6 +103,7 @@ export type Snapshot = {
   bindings: { primary: string | null; additional: string[] };
   records: Record<string, RecordSet>;
   regexRewriteWarning?: string | null;
+  regexSubstitutions?: Record<string, number>;
   globalRegexIds: string[] | null;
 };
 export type Group = {
@@ -112,6 +115,7 @@ export type Group = {
   regex: Row[];
   start: StartContentPack | null;
   bookFormat?: "native" | "legacy";
+  regexFormat?: "native" | "legacy";
   invalid?: boolean;
   seenBooks?: Set<string>;
 };
@@ -131,10 +135,10 @@ export type Discovery = {
   groups: Map<string, Group>;
   scan: InstallScan;
   ambiguousBooks: Set<string>;
-  bookProjectBlockers: Map<string, Map<string, Set<string>>>;
-  regexProjectBlockers: Map<string, Set<string>>;
   startContainerReasons: Set<string>;
-  startProjectBlockers: Map<string, Set<string>>;
+  regexClaims: Map<string, Identity[]>;
+  // null means another book or malformed record may still claim an ordinary UUID.
+  legacyRegexRecords: Map<Row, string[]> | null;
   repairTargets: Map<string, RepairTarget>;
 };
 export type SessionComparison = {
@@ -157,13 +161,20 @@ export interface ComparisonCache {
   set(instanceId: string, projectId: string, worldbook: string | null, comparison: SessionComparison): void;
   delete(instanceId: string): void;
 }
+export type CleanupTargets = {
+  bookRowsByBook: Map<string, Row[]>;
+  regexRows: Row[];
+  recordIds: string[];
+  manifestProjectId?: string;
+};
 export type Plan = {
   keepStart: boolean;
   keepRegex: boolean;
-  journalFree: boolean;
-  // A move receipt identifies the reviewed source. The scan identifies the new location.
-  movedBookId?: string;
+  // A receipt identifies the reviewed source. The scan identifies the native
+  // destination after moving a book or assigning a new regex copy.
+  standaloneId: string | null;
   regexRuleKeys?: Record<string, string>;
+  cleanup: CleanupTargets;
   snapshot: Snapshot;
   scopeWorldbooks: string[];
   old: Group | null | undefined;
@@ -196,6 +207,7 @@ export interface InstallHost {
   // True only when the raw cache agrees with a fresh server read. Unsupported hosts return false.
   verifyBookSave?(name: string): Promise<boolean>;
   regex(): Row[];
+  regexSubstitutions?(character: string): Record<string, number> | undefined;
   preflightRegex?(before: Row[], after: Row[]): Promise<void>;
   globalRegexIds?(): string[];
   regexRewriteWarning?(character: string | null, rows: readonly Row[]): string | null;
@@ -239,7 +251,28 @@ export function stable(value: unknown): string {
       .join(",")}}`;
   return JSON.stringify(value) ?? "null";
 }
-function payload(row: Row): Row {
+function canonicalWorldbookPayload(row: Row): Row {
+  const cleaned = copy(row);
+  for (const field of [cleaned.extra, cleaned.extensions]) {
+    if (field) {
+      for (const key of ["cw_project_id", "cw_project_version", "cw_entry_key", "cw_instance_id"]) {
+        delete field[key];
+      }
+    }
+  }
+  if (cleaned.extra && Object.keys(cleaned.extra).length === 0) delete cleaned.extra;
+  if (cleaned.extensions && Object.keys(cleaned.extensions).length === 0) delete cleaned.extensions;
+  const projected = projectWorldbook(cleaned);
+  delete projected.uid;
+  if (typeof projected.content === "string") {
+    projected.content = stripCanonicalEntryContent(projected.content);
+  }
+  return projected;
+}
+
+function canonicalPayload(kind: InstallDiff["kind"], row: Row): Row {
+  if (kind === "regex") return projectRegex(row);
+  if (kind === "worldbook") return canonicalWorldbookPayload(row);
   const result = copy(row);
   delete result.uid;
   if (result.extensions) {
@@ -387,20 +420,38 @@ export function startDifferences(
     .filter((k) => a.get(k) !== b.get(k))
     .map((k) => ({ kind: "start" as const, key: k, before: a.get(k) ?? null, after: b.get(k) ?? null }));
 }
-export function differences(kind: InstallDiff["kind"], before: Row[], after: Row[]): InstallDiff[] {
-  const yamlKey = (row: Row) => {
+export function differences(
+  kind: InstallDiff["kind"],
+  before: Row[],
+  after: Row[],
+  regexSubstitutions?: Record<string, number>,
+): InstallDiff[] {
+  const rowEntryKey = (row: Row) => {
     try {
-      return entryIdentity(String(row.content ?? ""))?.key ?? null;
+      return identity(row)?.key ?? entryIdentity(String(row.content ?? ""))?.key ?? null;
     } catch {
-      return null;
+      try {
+        return entryIdentity(String(row.content ?? ""))?.key ?? null;
+      } catch {
+        return null;
+      }
     }
   };
   const key = (row: Row, index: number) =>
     kind === "regex"
       ? String(row.id ?? index)
-      : String(yamlKey(row) ?? row.extensions?.cw_entry_key ?? row.extra?.cw_entry_key ?? row.uid ?? index);
-  const a = new Map(before.map((row, index) => [key(row, index), stable(payload(row))]));
-  const b = new Map(after.map((row, index) => [key(row, index), stable(payload(row))]));
+      : String(rowEntryKey(row) ?? row.extensions?.cw_entry_key ?? row.extra?.cw_entry_key ?? row.uid ?? index);
+  const entry = (row: Row, index: number): [string, string] => {
+    const payload = canonicalPayload(kind, row);
+    if (kind === "regex" && regexSubstitutions && row.id) {
+      // An omitted option preserves the existing raw value.
+      const mode = row.substitute_regex ?? regexSubstitutions[row.id];
+      if (typeof mode === "number") payload.substitute_regex = mode;
+    }
+    return [key(row, index), stable(payload)];
+  };
+  const a = new Map(before.map(entry));
+  const b = new Map(after.map(entry));
   const changes = [...new Set([...a.keys(), ...b.keys()])]
     .filter((k) => a.get(k) !== b.get(k))
     .map((k) => ({ kind, key: k, before: a.get(k) ?? null, after: b.get(k) ?? null }));

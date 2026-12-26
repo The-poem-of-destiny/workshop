@@ -32,11 +32,8 @@ export function startInstanceId(projectId: string, character: string) {
 
 type SuspectScope = {
   book?: string;
-  bookProject?: { book: string; projectId: string };
-  regexProject?: string;
+  projectId?: string;
   startContainer?: boolean;
-  startProject?: string;
-  unversionedRegexProject?: string;
   targetName?: string;
   guidance?: string;
   repair?: {
@@ -219,10 +216,9 @@ function inspectStartPackEntry(
     if (isPlainRecord(rawValue) && typeof rawValue.id === "string" && rawValue.id.startsWith(slot.idPrefix)) {
       const inferredProjectId = rawValue.id.slice(slot.idPrefix.length);
       suspect(`角色:${character} / ${key}`, "工坊开局设定键名与内部标识不一致", {
-        ...(inferredProjectId ? { startProject: inferredProjectId } : {}),
+        ...(inferredProjectId ? { projectId: inferredProjectId } : {}),
         targetName: `当前角色卡 · 开局设定「${packLabel}」`,
-        guidance:
-          "该工坊开局设定的存储键名与内部标识不一致，不影响其他模组或个人开局设定。预览确认后可一键移除，再重新安装对应模组。",
+        guidance: "开局设定的存储键名与内部标识不一致，工坊会保留此槽位。请先备份并核对归属，确认后可在此移除。",
         repair: makeRemoveStartRepair(character, key, packLabel),
       });
     }
@@ -231,10 +227,9 @@ function inspectStartPackEntry(
   const projectId = key.slice(slot.idPrefix.length);
   if (!projectId || !isPlainRecord(rawValue) || rawValue.id !== key) {
     suspect(`角色:${character} / ${key}`, "工坊开局设定缺少有效项目标识", {
-      ...(projectId ? { startProject: projectId } : {}),
+      ...(projectId ? { projectId } : {}),
       targetName: `当前角色卡 · 开局设定「${packLabel}」`,
-      guidance:
-        "该工坊开局设定缺少有效项目标识，不影响其他模组或个人开局设定。预览确认后可一键移除，再重新安装对应模组。",
+      guidance: "请先备份并核对开局设定的归属。若槽位与内部标识指向不同作品，工坊不会自动覆盖，核对后可在此移除。",
       repair: makeRemoveStartRepair(character, key, packLabel),
     });
     return;
@@ -242,9 +237,10 @@ function inspectStartPackEntry(
   const parsed = parseStartContentPack(rawValue);
   if (!parsed.ok) {
     suspect(`角色:${character} / ${key}`, `工坊开局设定格式损坏：${parsed.error}`, {
-      startProject: projectId,
+      projectId,
       targetName: `当前角色卡 · 开局设定「${packLabel}」`,
-      guidance: "该工坊开局设定内容已损坏，不影响其他模组或个人开局设定。预览确认后可一键移除，再重新安装对应模组。",
+      guidance:
+        "该工坊开局设定内容已损坏，不影响其他模组或个人开局设定。重新安装或更新对应模组时可自动清理覆盖，也可在此预览确认后一键移除。",
       repair: makeRemoveStartRepair(character, key, packLabel),
     });
     return;
@@ -264,10 +260,10 @@ function inspectStartPackEntry(
       .sort();
     const repairId = `prune-records:start:${character}:${projectId}:${fnv1aHex(pruneInstanceIds.join(","))}`;
     suspect(`角色:${character} / ${key}`, "同一角色卡存在多个开局设定安装记录", {
-      startProject: projectId,
+      projectId,
       targetName: `当前角色卡 · 开局设定「${packLabel}」`,
       guidance:
-        "该开局设定在本地存在多份重复安装记录，不影响其他模组。预览确认后可一键清理冗余记录，保留开局设定内容与现有正则。",
+        "该开局设定在本地存在多份重复安装记录，不影响其他模组。重新安装或更新时会自动清理冗余记录，也可在此预览确认后一键清理。",
       repair: {
         descriptor: {
           id: repairId,
@@ -323,9 +319,10 @@ function inspectStartPackEntry(
   if (group.instance.projectId !== projectId || group.start !== null) {
     group.invalid = true;
     suspect(`角色:${character} / ${key}`, "开局设定安装记录冲突", {
-      startProject: projectId,
+      projectId,
       targetName: `当前角色卡 · 开局设定「${packLabel}」`,
-      guidance: "该开局设定与本地安装记录存在冲突，不影响其他模组。预览确认后可一键移除该异常开局设定，再重新安装。",
+      guidance:
+        "该开局设定与本地安装记录存在冲突，不影响其他模组。重新安装或更新时可自动清理覆盖，也可在此预览确认后一键移除。",
       repair: makeRemoveStartRepair(
         character,
         key,

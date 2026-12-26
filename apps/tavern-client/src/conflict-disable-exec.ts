@@ -231,7 +231,7 @@ function validateRegexTargetRow(
         entryKind: "regex",
         location: character,
         entryName: snapshotEntry.entryName,
-        reason: "该正则已变更为工坊受保护脚本，未自动关闭。",
+        reason: "该正则受工坊保护或与全局正则同编号，未自动关闭。",
       },
     };
   }
@@ -422,6 +422,7 @@ async function disableTargetsInRegex(
     // Never compare the whole regex list against the pre-install snapshot:
     // the MOD itself may have just installed or updated its own character regexes.
     const currentRows = host.regex();
+    for (const id of host.globalRegexIds?.() ?? []) protectedRegexIds.add(id);
     for (const [regexId, snapshotEntry] of entries) {
       const verdict = validateRegexTargetRow(
         currentRows,
@@ -470,6 +471,7 @@ async function disableTargetsInRegex(
         if (host.character() !== expectedCharacter) {
           throw new Error("当前角色卡已切换，未关闭冲突正则");
         }
+        for (const id of host.globalRegexIds?.() ?? []) protectedRegexIds.add(id);
         const actionable = new Set<string>();
         for (const [regexId, snapshotEntry] of pendingIds) {
           const verdict = validateRegexTargetRow(rows, expectedCharacter, snapshotEntry, "写入前", protectedRegexIds);

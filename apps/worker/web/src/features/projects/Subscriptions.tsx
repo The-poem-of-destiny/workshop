@@ -58,6 +58,8 @@ function BatchInstallDialog({
   bookGroups,
   characterName,
   target,
+  allowOverwriteAnomalies,
+  onAllowOverwriteAnomaliesChange,
   installBlock,
   task,
   onInspect,
@@ -70,6 +72,8 @@ function BatchInstallDialog({
   bookGroups: ReturnType<typeof buildWorldbookGroups>;
   characterName: string | null;
   target: ReturnType<typeof subscriptionTarget>;
+  allowOverwriteAnomalies: boolean;
+  onAllowOverwriteAnomaliesChange: (checked: boolean) => void;
   installBlock: string | null;
   task: ReturnType<typeof useBatchTask>;
   onInspect: () => void;
@@ -141,6 +145,21 @@ function BatchInstallDialog({
           </p>
         )}
       </fieldset>
+
+      <label
+        className={clsx(
+          INSTALL_OPTION_CLASS,
+          "cursor-pointer rounded-lg border px-3 py-2.5 transition-colors",
+          allowOverwriteAnomalies ? "border-warning/45 bg-warning/8" : "border-border bg-surface/60",
+        )}
+      >
+        <input
+          type="checkbox"
+          checked={allowOverwriteAnomalies}
+          onChange={(event) => onAllowOverwriteAnomaliesChange(event.target.checked)}
+        />
+        <span>目标位置已有同作品内容或残留时，清理旧内容并覆盖安装</span>
+      </label>
 
       <div className="flex flex-wrap items-center justify-between gap-2 text-compact">
         <strong>
@@ -234,6 +253,7 @@ export function Subscriptions({
 
   const batch = useBatchTask();
   const [form, dispatch] = useReducer(subscriptionBatch, emptyBatch);
+  const [allowOverwriteAnomalies, setAllowOverwriteAnomalies] = useState(false);
   useEffect(() => {
     let active = true;
     setError(null);
@@ -295,6 +315,7 @@ export function Subscriptions({
 
   function openBatchInstallDialog(): void {
     dispatch({ type: "open", visible: visibleItems, books: bookGroups });
+    setAllowOverwriteAnomalies(false);
     batch.show();
   }
 
@@ -304,6 +325,7 @@ export function Subscriptions({
       onBatchInstall(selectedProjects, {
         ...options,
         ...target.options,
+        allowOverwriteAnomalies,
       }),
     );
   }
@@ -579,6 +601,8 @@ export function Subscriptions({
           bookGroups={bookGroups}
           characterName={characterName}
           target={target}
+          allowOverwriteAnomalies={allowOverwriteAnomalies}
+          onAllowOverwriteAnomaliesChange={setAllowOverwriteAnomalies}
           installBlock={installBlock}
           task={batch}
           onStart={startBatchInstall}

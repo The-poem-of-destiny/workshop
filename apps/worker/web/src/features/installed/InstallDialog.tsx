@@ -28,7 +28,7 @@ import {
   InstallTargetStep,
 } from "./InstallDialogSteps";
 import { hasOverrideRelationInPreview } from "./installConflictHelper";
-import { localChangeRisk, matchesInstallIntent } from "./installReview";
+import { localChangeRisk, matchesInstallIntent, previewAnomalies } from "./installReview";
 
 interface InstallDialogContentProps {
   projectTitle: string;
@@ -70,7 +70,25 @@ export function InstallDialogContent(props: InstallDialogContentProps) {
   );
 }
 
-function reviewActions(action: InstallIntent["action"], risk: ReturnType<typeof localChangeRisk>) {
+export function reviewActions(
+  action: InstallIntent["action"],
+  risk: ReturnType<typeof localChangeRisk>,
+  hasAnomalies = false,
+) {
+  if (hasAnomalies) {
+    const confirmByAction: Record<InstallIntent["action"], string> = {
+      install: "确认清理并覆盖安装",
+      update: "确认清理并更新",
+      uninstall: "确认清理并卸载",
+      migrate: "确认清理并迁移",
+    };
+    return {
+      keep: "取消，保留现状",
+      confirm: confirmByAction[action],
+      keepStyle: "secondary",
+      confirmStyle: "destructive",
+    } as const;
+  }
   if (!risk)
     return {
       keep: "取消",
@@ -180,6 +198,7 @@ function InstallUncertainView({
 
 function renderReviewButton({
   risk,
+  hasAnomalies,
   preview,
   stale,
   worldbookTarget,
@@ -192,6 +211,7 @@ function renderReviewButton({
   onPrepare,
 }: {
   risk: ReturnType<typeof localChangeRisk>;
+  hasAnomalies: boolean;
   preview: InstallPreview | null;
   stale: boolean;
   worldbookTarget: boolean;
@@ -203,7 +223,7 @@ function renderReviewButton({
   onRevise: () => void;
   onPrepare: () => void;
 }) {
-  if (risk && !worldbookTarget) return null;
+  if ((risk || hasAnomalies) && !worldbookTarget) return null;
   if (preview) {
     return (
       <Button type="button" variant="secondary" disabled={busy || (stale && Boolean(installBlock))} onClick={onRevise}>
@@ -271,7 +291,8 @@ function InstallSession({
   const completedDispatched = useRef(false);
   const label = actionLabels[intent.action];
   const risk = preview && !stale ? localChangeRisk(preview) : null;
-  const decision = reviewActions(intent.action, risk);
+  const hasAnomalies = Boolean(preview && !stale && previewAnomalies(preview).length > 0);
+  const decision = reviewActions(intent.action, risk, hasAnomalies);
   const activeConflictSelection = useMemo(
     () =>
       preview && conflictSelectionState?.previewId === preview.previewId
@@ -534,6 +555,7 @@ function InstallSession({
   );
   const reviewButton = renderReviewButton({
     risk,
+    hasAnomalies,
     preview,
     stale,
     worldbookTarget,

@@ -53,11 +53,10 @@ export function reportMatchingRecord(
     .filter(Boolean)
     .join("、");
   suspect(worldbook ?? "角色:" + character, "内容与中断前的记录一致", {
-    ...(worldbook ? { book: worldbook, bookProject: { book: worldbook, projectId } } : {}),
-    ...(group.regex.length ? { regexProject: projectId } : {}),
-    ...(group.start ? { startProject: projectId } : {}),
+    ...(worldbook ? { book: worldbook } : {}),
+    projectId,
     targetName: where + " · " + projectId,
-    guidance: "如要保留现有内容，可只恢复安装记录，无需重装。",
+    guidance: "如要保留现有内容，可只恢复安装记录，无需重装；也可直接重新安装或更新以覆盖清理。",
     repair: {
       descriptor: {
         id: "recover-record:" + id,

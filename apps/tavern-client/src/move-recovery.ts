@@ -34,12 +34,11 @@ export function reportMove(id: string, record: RecordSet, snapshot: Snapshot, su
     (from === "complete" || to === "complete");
   suspect(destination, "世界书迁移中断", {
     book: destination,
-    bookProject: { book: destination, projectId },
-    ...(character && character === snapshot.character ? { regexProject: projectId, startProject: projectId } : {}),
+    projectId,
     targetName: `迁移「${source}」→「${destination}」`,
     guidance: ready
-      ? "只恢复安装记录，保留世界书、正则和开局设定。"
-      : "请切回原角色并同时扫描来源和目标世界书，核对两边的条目。",
+      ? "只恢复安装记录，保留世界书、正则和开局设定；如需直接重装，也可在项目详情中预览确认后覆盖清理。"
+      : "请切回原角色并同时扫描来源和目标世界书，核对两边的条目；也可在项目详情直接预览重装以清理旧记录。",
     ...(ready
       ? {
           repair: {

@@ -114,7 +114,8 @@ function nativeHost() {
   };
   const context = () => ({
     characterId: 0,
-    characters: [{ avatar: "A.png", data: state.raw }],
+    characters: [{ avatar: state.avatar ?? "A.png", data: state.raw }],
+    getOneCharacter: state.refresh,
     getRequestHeaders: () => ({ "X-CSRF-Token": "test" }),
     async writeExtensionFieldBulk(avatars, field, rows) {
       state.writes.push({ avatars, field, rows });
@@ -136,7 +137,7 @@ function nativeHost() {
       state.fallback++;
       throw Error("unexpected whole card save");
     },
-    { context, request },
+    { context, request, editor: () => state.editor },
   );
   return { host, state, special };
 }
@@ -181,6 +182,21 @@ test("a dropped disk write cannot be acknowledged or retried as a whole-card sav
   assert.equal(state.fallback, 0);
 });
 
+test("switching characters during native refresh never mirrors the saved rules into another editor", async () => {
+  const { host, state } = nativeHost();
+  const other = JSON.stringify({ avatar: "B.png", data: { extensions: { regex_scripts: [{ id: "B" }] } } });
+  state.refresh = async () => {
+    state.avatar = "B.png";
+    state.editor = { value: other };
+  };
+  await assert.rejects(
+    host.updateRegex(() => []),
+    /角色卡/,
+  );
+  assert.equal(state.editor.value, other);
+  assert.equal(state.writes.length, 1);
+});
+
 test("legacy whole-card regex changes stop before overwriting a player prompt", async () => {
   const card = { avatar: "A.png", data: { system_prompt: "keep", post_history_instructions: "" } };
   const writes = [];
@@ -193,4 +209,93 @@ test("legacy whole-card regex changes stop before overwriting a player prompt", 
   await assert.rejects(host.preflightRegex([], desired));
   await assert.rejects(async () => host.updateRegex(() => desired));
   assert.deepEqual(writes, []);
+});
+
+test("native regex save syncs card.json_data, editor mirror, preserves substituteRegex, and allows full removal of duplicate target IDs while blocking partial duplicate removal", async () => {
+  const dupRow = regex({
+    id: "cw2_proj_dup",
+    script_name: "dup",
+    enabled: true,
+    find_regex: "/d/",
+    replace_string: "x",
+  });
+  const keepRow = regex({
+    id: "player-keep",
+    script_name: "keep",
+    enabled: true,
+    find_regex: "/k/",
+    replace_string: "y",
+  });
+  const missingIdRow = regex({
+    id: "",
+    script_name: "no-id",
+    enabled: true,
+    find_regex: "/m/",
+    replace_string: "z",
+  });
+  const rawDup = rawRegex(dupRow);
+  const rawKeep = { ...rawRegex(keepRow), substituteRegex: 2, customField: "preserve" };
+  const rawMissing = rawRegex(missingIdRow);
+  const initialData = {
+    extensions: { regex_scripts: [rawDup, structuredClone(rawDup), rawKeep, rawMissing] },
+  };
+  const editorField = { value: JSON.stringify({ data: structuredClone(initialData) }) };
+  const state = {
+    visible: [dupRow, structuredClone(dupRow), keepRow, missingIdRow],
+    raw: structuredClone(initialData),
+    disk: structuredClone(initialData),
+    cardJsonData: JSON.stringify({ data: structuredClone(initialData) }),
+    refreshed: 0,
+  };
+  const context = () => ({
+    characterId: 0,
+    characters: [{ avatar: "A.png", data: state.raw, json_data: state.cardJsonData }],
+    getRequestHeaders: () => ({ "X-CSRF-Token": "test" }),
+    async getOneCharacter(avatar) {
+      assert.equal(avatar, "A.png");
+      state.refreshed += 1;
+      state.cardJsonData = JSON.stringify({ data: structuredClone(state.disk) });
+    },
+    async writeExtensionFieldBulk(_avatars, _field, rows) {
+      state.raw.extensions.regex_scripts = structuredClone(rows);
+      state.disk.extensions.regex_scripts = structuredClone(rows);
+      return { updated: ["A.png"], failed: [], skipped: [] };
+    },
+  });
+  const request = async () => Response.json({ avatar: "A.png", data: state.disk });
+  const host = characterRegexHost(
+    () => state.visible,
+    async () => assert.fail("unexpected fallback"),
+    { context, request, editor: () => editorField },
+  );
+
+  // Partial removal of duplicate ID is still rejected as ambiguous.
+  await assert.rejects(host.preflightRegex(state.visible, [dupRow, keepRow, missingIdRow]), /正则编号缺失或重复/);
+  // Removing a missing-ID row is still rejected as ambiguous.
+  await assert.rejects(
+    host.preflightRegex(state.visible, [dupRow, structuredClone(dupRow), keepRow]),
+    /正则编号缺失或重复/,
+  );
+
+  // Removing ALL copies of a duplicated target ID and adding a new rule with substituteRegex=1 succeeds and syncs mirrors.
+  const added = {
+    ...regex({
+      id: "cw2_proj_fresh",
+      script_name: "[工坊][测试]新规则",
+      enabled: true,
+      find_regex: "/{{user}}/",
+      replace_string: "ok",
+    }),
+    substitute_regex: 1,
+  };
+  await host.updateRegex(() => [keepRow, missingIdRow, added]);
+  assert.equal(state.refreshed, 1);
+  assert.equal(state.disk.extensions.regex_scripts.length, 3);
+  assert.deepEqual(state.disk.extensions.regex_scripts[0], rawKeep);
+  assert.deepEqual(state.disk.extensions.regex_scripts[1], rawMissing);
+  assert.equal(state.disk.extensions.regex_scripts[2].id, "cw2_proj_fresh");
+  assert.equal(state.disk.extensions.regex_scripts[2].substituteRegex, 1);
+  // Both card.json_data and #character_json_data mirror reflect the persisted regex_scripts.
+  assert.deepEqual(JSON.parse(editorField.value).data.extensions.regex_scripts, state.disk.extensions.regex_scripts);
+  assert.deepEqual(JSON.parse(state.cardJsonData).data.extensions.regex_scripts, state.disk.extensions.regex_scripts);
 });

@@ -6,7 +6,7 @@ import { FieldError } from "../../../components/ui/field";
 import { Input } from "../../../components/ui/input";
 import { keyedItems } from "../../../lib/keyedItems";
 import { formatBytes, type RegexAsset, type StartAsset, type WorldbookAsset } from "./preview";
-import { fileKey, initialRegexView, matchingRegexFiles, regexView } from "./regexSelection";
+import { fileKey, initialRegexView, matchingRegexFiles, regexReplacementNotice, regexView } from "./regexSelection";
 import type { useDraftAssetSelection } from "./useDraftAssetSelection";
 import type { useDraftSubmissionActions } from "./useDraftSubmissionActions";
 
@@ -42,6 +42,7 @@ function AssetRowShell({
   accept,
   multiple = false,
   disabled,
+  saveDisabled = false,
   saving = false,
   hasFile,
   uploaded,
@@ -62,6 +63,7 @@ function AssetRowShell({
   accept: string;
   multiple?: boolean;
   disabled: boolean;
+  saveDisabled?: boolean;
   saving?: boolean;
   hasFile: boolean;
   uploaded: boolean;
@@ -136,7 +138,7 @@ function AssetRowShell({
 
         <div className="flex shrink-0 flex-wrap items-center gap-2">
           {hasFile && !uploaded ? (
-            <button type="button" onClick={onSave} disabled={disabled} className={PRIMARY_BTN_CLASS}>
+            <button type="button" onClick={onSave} disabled={disabled || saveDisabled} className={PRIMARY_BTN_CLASS}>
               {saving ? "保存中…" : `保存${title}`}
             </button>
           ) : null}
@@ -355,21 +357,25 @@ function RegexPickerRow({
   regexAssets,
   regexError,
   regexUploaded,
+  savedRegexCount,
   busy,
   saving,
   onPickRegex,
   onRemoveRegex,
   onClearAllRegex,
+  onDismissRegexError,
   onUploadRegex,
 }: {
   regexAssets: readonly RegexAsset[];
   regexError: string | null;
   regexUploaded: boolean;
+  savedRegexCount: number;
   busy: boolean;
   saving: boolean;
   onPickRegex: (files: FileList) => void;
   onRemoveRegex: (index: number) => void;
   onClearAllRegex: () => void;
+  onDismissRegexError: () => void;
   onUploadRegex: () => void;
 }) {
   const [view, dispatch] = useReducer(regexView, initialRegexView);
@@ -386,6 +392,7 @@ function RegexPickerRow({
   const indexedAssets = useMemo(() => matchingRegexFiles(regexAssets, query), [regexAssets, query]);
   const visibleAssets = indexedAssets.slice(0, visibleLimit);
   const singleFile = regexAssets.length === 1 ? regexAssets[0] : null;
+  const replaceNotice = !regexUploaded ? regexReplacementNotice(savedRegexCount, regexCount) : null;
 
   return (
     <AssetRowShell
@@ -396,6 +403,7 @@ function RegexPickerRow({
       accept=".json,application/json,text/plain"
       multiple
       disabled={busy}
+      saveDisabled={Boolean(regexError)}
       saving={saving}
       hasFile={regexAssets.length > 0}
       uploaded={regexUploaded}
@@ -432,7 +440,29 @@ function RegexPickerRow({
         label: expanded ? "收起清单" : `管理文件 (${regexAssets.length})`,
         toggle: () => dispatch({ type: "toggle" }),
       }}
-      alerts={regexError ? <FieldError role="alert">{regexError}</FieldError> : null}
+      alerts={
+        regexError || replaceNotice ? (
+          <div className="flex flex-col gap-2">
+            {regexError ? (
+              <div className="flex flex-col gap-2">
+                <FieldError role="alert">{regexError}</FieldError>
+                {regexAssets.length > 0 ? (
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button type="button" disabled={busy} onClick={onDismissRegexError} className={SECONDARY_BTN_CLASS}>
+                      忽略失败提示，仅保留已选文件
+                    </button>
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
+            {replaceNotice ? (
+              <p className="m-0 rounded-md border border-warning/35 bg-warning/10 px-3 py-2 text-xs leading-relaxed text-warning">
+                {replaceNotice}
+              </p>
+            ) : null}
+          </div>
+        ) : null
+      }
       details={
         regexAssets.length > 0 && expanded ? (
           <>
@@ -660,6 +690,7 @@ export type AssetPickerSelection = Pick<
   | "removeWorldbook"
   | "removeRegex"
   | "clearAllRegex"
+  | "dismissRegexError"
   | "removeStart"
 >;
 
@@ -675,6 +706,7 @@ export function AssetPicker({
   projectTitle,
   projectType,
   metadataUnsaved,
+  savedRegexCount = 0,
   busy,
 }: {
   assets: AssetPickerSelection;
@@ -682,6 +714,7 @@ export function AssetPicker({
   projectTitle: string;
   projectType: ProjectType | "";
   metadataUnsaved: boolean;
+  savedRegexCount?: number;
   busy: boolean;
 }) {
   return (
@@ -703,11 +736,13 @@ export function AssetPicker({
         regexAssets={assets.regexAssets}
         regexError={assets.regexError}
         regexUploaded={assets.regexUploaded}
+        savedRegexCount={savedRegexCount}
         busy={busy}
         saving={writes.savingAsset === "regex"}
         onPickRegex={assets.pickRegex}
         onRemoveRegex={assets.removeRegex}
         onClearAllRegex={assets.clearAllRegex}
+        onDismissRegexError={assets.dismissRegexError}
         onUploadRegex={() => void writes.uploadRegex()}
       />
       <StartPickerRow

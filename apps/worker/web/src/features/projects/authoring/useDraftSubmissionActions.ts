@@ -14,6 +14,7 @@ import {
 import { type DraftCommand, noteWrite, outcomeUnknown, readBack } from "./draftWrite";
 import type { EditableVersionTarget } from "./lazyVersionFork";
 import { mergedRegexUpload } from "./preview";
+import { draftFileErrorBlockReason, regexUploadBlockReason } from "./regexSelection";
 import type { MetadataFeedback } from "./useMetadataFeedback";
 
 interface DraftSubmissionOptions extends DraftFlushOperation {
@@ -280,6 +281,14 @@ function useDraftUploadActions(options: DraftSubmissionOptions) {
 
   async function uploadRegex(): Promise<void> {
     const selected = assets.regexAssets;
+    const regexBlock = regexUploadBlockReason({
+      regexError: assets.regexError,
+      hasPendingRegex: selected.length > 0,
+    });
+    if (regexBlock) {
+      onError(regexBlock);
+      return;
+    }
     const file = mergedRegexUpload(selected);
     if (!file) return;
     await runAssetUpload(
@@ -436,6 +445,17 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
     if (options.metadataFeedback.first) {
       setConfirm(false);
       options.metadataFeedback.locate();
+      return;
+    }
+    const fileBlock = draftFileErrorBlockReason({
+      worldbookError: assets.worldbookError,
+      regexError: assets.regexError,
+      startError: assets.startError,
+      hasPendingRegex: assets.regexAssets.length > 0,
+    });
+    if (fileBlock) {
+      setConfirm(false);
+      onError(fileBlock);
       return;
     }
     const session = getSessionGeneration();

@@ -7,7 +7,7 @@ import {
   type StartAsset,
   type WorldbookAsset,
 } from "./preview";
-import { mergeRegexSelection } from "./regexSelection";
+import { formatRegexBatchPickError, mergeRegexSelection } from "./regexSelection";
 
 function runSingleAssetPick<T>(options: {
   files: FileList;
@@ -76,7 +76,8 @@ function runRegexBatchPick(options: {
       if (generation !== options.assetGeneration.current || clearEpoch !== options.regexClearCounter.current) return;
       const errors = results.flatMap((result) => (result.ok ? [] : [result.error]));
       const loaded = results.flatMap((result) => (result.ok ? [result.value] : []));
-      if (errors.length > 0) options.setRegexError(errors.join(" "));
+      const batchError = formatRegexBatchPickError(incoming.length, loaded.length, errors);
+      if (batchError) options.setRegexError(batchError);
       if (loaded.length === 0) return;
       const { additions, duplicates } = mergeRegexSelection(options.regexAssetsRef.current, loaded);
       if (duplicates > 0) options.onNotice(`${duplicates} 个文件与已选文件重复，已忽略。`);
@@ -197,6 +198,9 @@ export function useDraftAssetSelection(
     setSubmitNotice(null);
     selectionVersion.current += 1;
   };
+  const dismissRegexError = (): void => {
+    setRegexError(null);
+  };
   const removeStart = (): void => {
     start.pickCounter.current += 1;
     clearStart();
@@ -250,6 +254,7 @@ export function useDraftAssetSelection(
     removeWorldbook,
     removeRegex,
     clearAllRegex,
+    dismissRegexError,
     removeStart,
   };
 }

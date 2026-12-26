@@ -1,8 +1,10 @@
 import type {
   InstallAmbiguousRepairKind,
+  InstallAnomalyKind,
   InstallInstance,
   InstallIntent,
   InstallPreview,
+  InstallPreviewNoticeKind,
   InstallScan,
   ManualAssociation,
   ManualCandidatePage,
@@ -116,6 +118,7 @@ function makeFullScan(partial: Partial<InstallScan> = {}): InstallScan {
       location: `命定之诗 / ${idx}`,
       reason: `异常原因 ${idx}`,
       guidance: "预览确认后可一键修复",
+      projectId: idx === 0 ? "proj-1" : undefined,
       targetName: `测试条目 ${idx}`,
       repair: {
         id: `${kind}:${idx}`,
@@ -264,12 +267,19 @@ describe("cw:scan contract validation (isInstallScan & bridge.scan)", () => {
         "authorTokenEstimate invalid payload",
         { ...base, instances: [{ ...baseInst, authorTokenEstimate: { schemaVersion: 1, entries: {} } }] },
       ],
-      // Prototype-key attack on ambiguous repair kinds
+      // Prototype-key attack on ambiguous repair kinds & invalid optional projectId
       [
         "ambiguous prototype repair kind",
         {
           ...base,
           ambiguous: [{ ...base.ambiguous[0]!, repair: { ...base.ambiguous[0]!.repair!, kind: "toString" } }],
+        },
+      ],
+      [
+        "ambiguous non-string projectId",
+        {
+          ...base,
+          ambiguous: [{ ...base.ambiguous[0]!, projectId: 42 }],
         },
       ],
     ];
@@ -302,8 +312,23 @@ describe("cw:scan contract validation (isInstallScan & bridge.scan)", () => {
 });
 
 describe("cw:preview-install contract", () => {
-  it("supports all 4 actions with installWriteProtocol header, warnings, bindingCharacter, diffs, and nullable instance", async () => {
+  it("supports all 4 actions with installWriteProtocol header, anomalies, notices, warnings, bindingCharacter, diffs, and nullable instance", async () => {
     const actions: InstallIntent["action"][] = ["install", "update", "uninstall", "migrate"];
+    const allAnomalyKinds: readonly InstallAnomalyKind[] = [
+      "existing_copy",
+      "duplicate_entries",
+      "legacy_format",
+      "interrupted_record",
+      "corrupted_artifact",
+      "local_modified",
+      "baseline_unknown",
+      "shared_card_component",
+    ];
+    const allNoticeKinds: readonly InstallPreviewNoticeKind[] = [
+      "unknown_ownership",
+      "host_write_risk",
+      "shared_scope",
+    ];
     const previews: Record<InstallIntent["action"], InstallPreview> = {
       install: {
         previewId: "prev-install",
@@ -318,6 +343,16 @@ describe("cw:preview-install contract", () => {
           { kind: "regex", key: "rule-1", before: null, after: '{"script_name":"正则1"}' },
           { kind: "start", key: "opening:1", before: null, after: '{"name":"开局1"}' },
         ],
+        anomalies: allAnomalyKinds.map((kind, idx) => ({
+          kind,
+          scope: (["worldbook", "regex", "start", "record"] as const)[idx % 4]!,
+          summary: `异常摘要 ${idx}`,
+          ...(idx % 2 === 0 ? { count: idx, location: "命定之诗" } : {}),
+        })),
+        notices: allNoticeKinds.map((kind, idx) => ({
+          kind,
+          message: `提示消息 ${idx}`,
+        })),
         warnings: ["写入正则将触发角色卡保存"],
       },
       update: {
@@ -381,6 +416,24 @@ describe("cw:preview-install contract", () => {
   });
 
   it("rejects malformed preview payloads and blocks writes when getInstallBlock returns a reason", async () => {
+    const basePreview = {
+      previewId: "prev-bad",
+      instanceId: "inst-1",
+      action: "update",
+      instance: makeInstance(),
+      target: { worldbook: "A", character: null },
+      playerChanges: [],
+      changes: [],
+    };
+    const malformedPreviews: unknown[] = [
+      { ...basePreview, instance: makeInstance({ enabledRegexCount: -2 }) },
+      { ...basePreview, anomalies: [{ kind: "toString", scope: "worldbook", summary: "bad" }] },
+      { ...basePreview, anomalies: [{ kind: "existing_copy", scope: "unknown", summary: "bad" }] },
+      { ...basePreview, anomalies: [{ kind: "existing_copy", scope: "worldbook", summary: "bad", count: -1 }] },
+      { ...basePreview, notices: [{ kind: "toString", message: "bad" }] },
+      { ...basePreview, notices: [{ kind: "unknown_ownership", message: 123 }] },
+    ];
+    let currentPayload: unknown = malformedPreviews[0];
     const { bridge } = setupBridgeHarness({
       onPostMessage: ({ payload }, dispatch, hostSource) => {
         dispatch({
@@ -390,21 +443,16 @@ describe("cw:preview-install contract", () => {
             type: "cw:preview-install-result",
             requestId: payload.requestId,
             ok: true,
-            result: {
-              previewId: "prev-bad",
-              instanceId: "inst-1",
-              action: "update",
-              instance: makeInstance({ enabledRegexCount: -2 }),
-              target: { worldbook: "A", character: null },
-              playerChanges: [],
-              changes: [],
-            },
+            result: currentPayload,
           },
         });
       },
     });
     try {
-      await expect(bridge.preview({ action: "update", instanceId: "inst-1" })).rejects.toThrow("格式无效");
+      for (const bad of malformedPreviews) {
+        currentPayload = bad;
+        await expect(bridge.preview({ action: "update", instanceId: "inst-1" })).rejects.toThrow("格式无效");
+      }
     } finally {
       bridge.dispose();
     }

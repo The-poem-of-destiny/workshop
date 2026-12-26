@@ -2,11 +2,17 @@ import type { InstallInstance, InstallScan, ProjectSummary } from "@workshop/con
 import { hasPublishedUpdate, isInstalledVersionUnknown } from "./version-match";
 
 export type InstallState =
-  "notInstalled" | "upToDate" | "updateAvailable" | "localChanged" | "scanIncomplete" | "versionUnknown";
+  | "notInstalled"
+  | "upToDate"
+  | "updateAvailable"
+  | "localChanged"
+  | "scanIncomplete"
+  | "needsRepair"
+  | "versionUnknown";
 
 type ProjectVersion = Pick<ProjectSummary, "id" | "publishedVersionId" | "versionLabel">;
 type ProjectInstallEntryTarget = Pick<ProjectSummary, "id" | "entries">;
-export type InstallScanRegexScope = Pick<InstallScan, "instances" | "scope">;
+export type InstallScanRegexScope = Pick<InstallScan, "instances" | "scope"> & Partial<Pick<InstallScan, "ambiguous">>;
 
 /** Whether the detail install card should show the install / "安装到新位置" button. */
 export function canInstallToNewLocation(
@@ -15,6 +21,7 @@ export function canInstallToNewLocation(
   scan: InstallScanRegexScope | null | undefined,
 ): boolean {
   if (installState === "notInstalled") return true;
+  if (installState === "needsRepair") return false;
   if (project.entries.worldbook === 0) return false;
   const hasCurrentCardRegex =
     scan?.instances.some(
@@ -27,17 +34,25 @@ export function canInstallToNewLocation(
 }
 
 // Index one host scan. Published versions can change independently on a catalogue refresh.
-export function createInstallationStateLookup(scan: Pick<InstallScan, "instances" | "failures"> | null | undefined) {
+export function createInstallationStateLookup(
+  scan: (Pick<InstallScan, "instances" | "failures"> & Partial<Pick<InstallScan, "ambiguous">>) | null | undefined,
+) {
   const byProject = new Map<string, InstallInstance[]>();
   for (const instance of scan?.instances ?? []) {
     const group = byProject.get(instance.projectId);
     if (group) group.push(instance);
     else byProject.set(instance.projectId, [instance]);
   }
+  const ambiguousProjects = new Set<string>();
+  for (const item of scan?.ambiguous ?? []) {
+    if (item.projectId) ambiguousProjects.add(item.projectId);
+  }
   const incomplete = Boolean(scan?.failures.length);
   return (project: ProjectVersion): InstallState => {
     const instances = byProject.get(project.id);
-    if (!instances) return "notInstalled";
+    const hasAmbiguous = ambiguousProjects.has(project.id);
+    if (!instances) return hasAmbiguous ? "needsRepair" : "notInstalled";
+    if (hasAmbiguous) return "needsRepair";
     if (instances.some((instance) => hasPublishedUpdate(instance, project))) return "updateAvailable";
     if (instances.some((instance) => instance.state === "localChanged")) return "localChanged";
     if (instances.some(isInstalledVersionUnknown)) return "versionUnknown";

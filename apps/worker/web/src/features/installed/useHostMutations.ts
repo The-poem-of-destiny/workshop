@@ -114,7 +114,7 @@ function finishBatchNotice(runner: ActiveHostRunner, actionLabel: string, summar
 }
 
 type BatchOptions = { onProgress?: (progress: BatchOperationProgress) => void; signal?: AbortSignal };
-type BatchUpdateOptions = BatchOptions & { allowBaselineUnknown?: boolean };
+type BatchUpdateOptions = BatchOptions & { allowBaselineUnknown?: boolean; allowLocalChanged?: boolean };
 
 export function ensureBatchLogin(): boolean {
   const runner = activeHostRunner;
@@ -163,6 +163,7 @@ async function withBatchRunner(
 
 export function runBatchUpdate(items: InstalledItem[], options: BatchUpdateOptions = {}) {
   const allowBaselineUnknown = options.allowBaselineUnknown === true;
+  const allowLocalChanged = options.allowLocalChanged === true;
   return withBatchRunner("批量更新", options, (runner, bridge, isCancelled) =>
     items.map(({ instance, project }) => ({
       id: instance.instanceId,
@@ -171,6 +172,7 @@ export function runBatchUpdate(items: InstalledItem[], options: BatchUpdateOptio
         project
           ? updateBatchItem(instance, () => loadBatchProject(runner, project), bridge, isCancelled, {
               allowBaselineUnknown,
+              allowLocalChanged,
             })
           : { status: "skipped" as const, detail: "缺少项目信息，已跳过。" },
     })),
