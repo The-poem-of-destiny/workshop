@@ -136,5 +136,6 @@
 | `cw:regex-toggle` | `worldbookManagerProtocol`、`expectedCharacter: string`、`changes: RegexToggleChange[]` | `RegexToggleResult`（`character`、`updated`、`skipped`、`failures`） |
 
 - **读取与裁剪**：`cw:wb-snapshot` 默认扫描当前生效绑定书（`primary`、`additional`、`chat`、`global` 去重；全空时回退 `available`），条目摘要不含长正文，附带静态 token 估算、工坊归属 ID、`destined_meta` 解析结果与首行正文缩进层级 `indentLevel`。`cw:regex-snapshot` 仅返回截断后的 `replaceStringPreview`（最多 160 字符）与 `replacementLength`，不传输超大替换 HTML。
-- **世界书无损开关**：`cw:wb-toggle` 在 `withInstallLock` 内按世界书串行执行。优先走 SillyTavern 原生 `loadWorldInfo` / `saveWorldInfo(name, data, true)` + `verifyWorldbookSave` 路径，逐条核对 `uid` 与当前条目名（`comment || name || ""`）等于 `expectedName`（不匹配则记入 `skipped`），仅翻转 `entry.disable = !enabled` 以 100% 无损保留未知与第三方扩展字段；缺少原生接口时回退 `updateWorldbookWith` + `flushWorldbookSave`。
+- **世界书开关**只在 `withInstallLock` 内按书串行执行。`cw:wb-toggle` 核对 `uid` 和 `expectedName`，不匹配时记入 `skipped`。原生路径只改目标条目的 `disable`，用 `saveWorldInfo(name, data, true)` 立即保存。手动切换和安装后关闭冲突条目都要在写入前后核对缓存与独立读取的持久化内容。写前无法核实时跳过写入，写后无法核实时提示重新加载核对。
+- **安装时关闭冲突正则**会核对所有可用世界书的旧版归属记录，包括未绑定书。涉及其他作品的声明、归属有争议或无法完整核对时，保留对应正则并提示手动处理。
 - **角色正则安全开关**：`cw:regex-toggle` 在 `withInstallLock` 内严格校验当前选中角色卡 `avatar === expectedCharacter`（切卡即拒绝），核对每条目标 `id` 唯一且 `script_name === expectedName`（不匹配记入 `skipped`），复用 `characterRegexHost` 的 `preflightRegex` 与 `updateRegex` 仅更新 `enabled`，绝不修改全局正则。
