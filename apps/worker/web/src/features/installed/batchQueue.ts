@@ -1,4 +1,5 @@
 import type { InstallAnomalyKind, InstallFileSet, InstallPreview, InstallProject } from "@workshop/contracts";
+import { requiresManualConflictReview } from "@workshop/domain/conflict-detection";
 import { DiagnosticError, formatUserErrorDetail } from "../../api";
 import {
   type InstallBridge,
@@ -6,7 +7,6 @@ import {
   InstallNotStartedError,
   UncertainInstallError,
 } from "../../lib/install-bridge";
-import { requiresManualConflictReview } from "./conflictSelection";
 import { matchesInstallIntent, previewAnomalies, previewNotices } from "./installReview";
 
 type Item = { id: string; title: string };

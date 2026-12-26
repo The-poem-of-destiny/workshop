@@ -4,6 +4,7 @@ import type {
   InstallPreviewAnomaly,
   InstallPreviewNotice,
 } from "@workshop/contracts/install";
+import { legacyInstallWarnings } from "@workshop/domain/conflict-detection";
 import { formatRegexScriptName, normalizeRegexBaseName } from "@workshop/domain/regex-format";
 import {
   normalizeStartContentPack,
@@ -779,8 +780,8 @@ function collectPlanNotices(
   found: Discovery,
   cleanupRegexRows: readonly Row[],
   cleanupNotices: readonly InstallPreviewNotice[],
-  openingWarnings: readonly string[],
-  rules: { keepRegex: boolean; warnings: readonly string[] },
+  opening: ReturnType<typeof planOpening>,
+  rules: ReturnType<typeof planRuleRemoval>,
   regex: Row[],
   regexChanges: readonly unknown[],
   startChanges: readonly unknown[],
@@ -791,8 +792,11 @@ function collectPlanNotices(
       notices.push(notice);
     }
   };
-  for (const msg of [...openingWarnings, ...rules.warnings]) {
-    pushUnique({ kind: "shared_scope", message: msg });
+  for (const message of opening.warnings) {
+    pushUnique({ kind: opening.affectsPeers && startChanges.length ? "host_write_risk" : "shared_scope", message });
+  }
+  for (const message of rules.warnings) {
+    pushUnique({ kind: rules.affectsPeers ? "host_write_risk" : "shared_scope", message });
   }
   for (const notice of cleanupNotices) {
     pushUnique(notice);
@@ -947,6 +951,7 @@ export async function preparePlan(
     old,
     delta.length > 0,
     retainedBy,
+    visibleBeforeRegex,
     plannedRules.shared ? peerRegex.peerBooks : undefined,
   );
   if (rules.keepRegex) delete cleanup.manifestProjectId;
@@ -973,13 +978,12 @@ export async function preparePlan(
     found,
     cleanup.regexRows,
     collected.notices,
-    opening.warnings,
+    opening,
     rules,
     regex,
     regexChanges,
     startChanges,
   );
-  const warnings = [...new Set(notices.map((n) => n.message))];
   const conflictPlanState = await prepareConflictPlan(host, snapshot, intent, target.worldbook, {
     found,
     incomingRegex: regex,
@@ -996,10 +1000,11 @@ export async function preparePlan(
     changes: [...differences("worldbook", beforeBookRows, book), ...registryChanges, ...regexChanges, ...startChanges],
     ...(anomalies.length > 0 ? { anomalies } : {}),
     ...(notices.length > 0 ? { notices } : {}),
-    ...(warnings.length > 0 ? { warnings } : {}),
     ...(conflictPlanState ? { conflictPlan: conflictPlanState.plan } : {}),
     ...(conflictPlanState?.candidates ? { conflictCandidates: conflictPlanState.candidates } : {}),
   };
+  const warnings = legacyInstallWarnings(result);
+  if (warnings.size) result.warnings = [...warnings];
   return {
     keepStart: opening.keepStart,
     keepRegex: rules.keepRegex,

@@ -68,12 +68,36 @@ export function retainReferencedCopy(
   return owners;
 }
 
+function otherRuleOwners(snapshot: Snapshot, rows: readonly Row[], selectedBook?: string | null) {
+  // cw2s rules explicitly belong to a card-only pair, even if a book is unreadable.
+  const copies = new Set(
+    rows
+      .map((row) => ruleIdentity(row.id, ""))
+      .filter((id) => !id?.startSlot)
+      .map((id) => id?.regexCopy),
+  );
+  const peers = new Set<string>();
+  for (const copy of copies) {
+    if (!copy) continue;
+    for (const name of possibleOwners(snapshot, null, "regex_copy", copy)) {
+      if (name !== selectedBook) peers.add(name);
+    }
+  }
+  return [...peers];
+}
+
+function requireBookForSharedRemoval(intent: InstallIntent, old: Group | null | undefined) {
+  if (intent.action === "update" && !old?.instance.location.worldbook)
+    throw new Error("无法核实该组件是否仍被其他世界书引用，已停止更新。请检查世界书及其索引，重新扫描后再试。");
+}
+
 export function planRuleRemoval(
   intent: InstallIntent,
   snapshot: Snapshot,
   old: Group | null | undefined,
   changed: boolean,
   retainedBy: string[],
+  previousRows: readonly Row[],
   sharedWith?: string[],
 ) {
   if (sharedWith) return { keepRegex: true, warnings: [`将与「${sharedWith.join("、")}」共用相同的角色卡正则。`] };
@@ -81,36 +105,31 @@ export function planRuleRemoval(
     return { keepRegex: false, warnings: [`「${retainedBy.join("、")}」可能引用原有正则，将保留原副本并另建新规则。`] };
   const warnings: string[] = [];
   if (old && !old.instance.location.worldbook && intent.action === "uninstall") {
-    // cw2s rules explicitly belong to a card-only pair, even if a book is unreadable.
-    const copies = new Set(
-      old.regex
-        .map((row) => ruleIdentity(row.id, ""))
-        .filter((id) => !id?.startSlot)
-        .map((id) => id?.regexCopy),
-    );
-    const ownerSet = new Set<string>();
-    for (const copy of copies) {
-      if (!copy) continue;
-      for (const owner of possibleOwners(snapshot, old, "regex_copy", copy)) ownerSet.add(owner);
-    }
-    if (ownerSet.size > 0) {
+    const owners = otherRuleOwners(snapshot, old.regex);
+    if (owners.length) {
       warnings.push(
         "世界书「" +
-          [...ownerSet].join("、") +
+          owners.join("、") +
           "」可能仍引用此正则（或未能读取核实），确认卸载将直接移除当前角色卡上的该正则。",
       );
     }
   }
-  if (old?.regexCopy && intent.action !== "migrate") {
-    const peers = possibleOwners(snapshot, old, "regex_copy", old.regexCopy);
-    if (peers.length) {
-      const reason = "「" + peers.join("、") + "」可能共用此正则副本。";
-      if (intent.action === "uninstall" || !intent.files?.regex) {
-        warnings.push(reason + "将保留角色卡正则。");
-        return { keepRegex: true, warnings };
-      }
-      if (changed) warnings.push(reason + "更新正则也可能影响这些世界书。");
+  if (intent.action === "migrate") return { keepRegex: false, warnings };
+  // Reinstalls and standalone rules can both lack an index. Check the IDs being replaced.
+  const selected = old ? old.instance.location.worldbook : intent.files?.worldbook ? intent.targetWorldbook : null;
+  const peers = old?.regexCopy
+    ? possibleOwners(snapshot, old, "regex_copy", old.regexCopy)
+    : changed && intent.action !== "uninstall"
+      ? otherRuleOwners(snapshot, previousRows, selected)
+      : [];
+  if (peers.length) {
+    const reason = "「" + peers.join("、") + "」可能共用此正则副本。";
+    if (intent.action === "uninstall" || !intent.files?.regex) {
+      requireBookForSharedRemoval(intent, old);
+      warnings.push(reason + "将保留角色卡正则。");
+      return { keepRegex: true, warnings };
     }
+    if (changed) return { keepRegex: false, affectsPeers: true, warnings: [reason + "更新正则也可能影响这些世界书。"] };
   }
   return { keepRegex: false, warnings };
 }
@@ -124,7 +143,7 @@ export function planOpening(
   old: Group | null | undefined,
   start: StartContentPack | null,
   linkedBook: boolean,
-) {
+): { keepStart: boolean; warnings: string[]; affectsPeers?: boolean } {
   const warnings: string[] = [];
   const unchanged = { keepStart: false, warnings };
   if (intent.action === "migrate" || (!start && !old?.start)) return unchanged;
@@ -140,13 +159,12 @@ export function planOpening(
       warnings.push("将与「" + books + "」共用当前角色卡已有的开局设定。");
       return { keepStart: true, warnings };
     }
-    warnings.push("修改开局设定会影响整张角色卡。" + (books ? "「" + books + "」也会使用新内容。" : ""));
-    return unchanged;
   }
   const unreadable = possibleOwners(snapshot, old, "start_slot", start?.id ?? old!.start!.id).filter(
     (name) => !peers.some((g) => g.instance.location.worldbook === name),
   );
   if (!start && (peers.length || unreadable.length)) {
+    requireBookForSharedRemoval(intent, old);
     if (!old?.instance.location.worldbook && !old?.startSlot) {
       const owners = [books, ...unreadable].filter(Boolean).join("、");
       warnings.push(
@@ -161,11 +179,17 @@ export function planOpening(
     );
     return { keepStart: true, warnings };
   }
-  if (start && stable(old?.start) !== stable(start) && (books || unreadable.length))
+  if (start && stable(old?.start) !== stable(start) && (books || unreadable.length)) {
     warnings.push(
       "修改开局设定会影响整张角色卡。" +
         (books ? "「" + books + "」也会使用新内容。" : "") +
         (unreadable.length ? "未能读取或核实「" + unreadable.join("、") + "」。" : ""),
     );
+    const selected = intent.files?.worldbook ? intent.targetWorldbook : null;
+    const affectsPeers =
+      peers.some((g) => g.instance.location.worldbook && g.instance.location.worldbook !== selected) ||
+      unreadable.some((name) => name !== selected);
+    return { ...unchanged, affectsPeers };
+  }
   return unchanged;
 }

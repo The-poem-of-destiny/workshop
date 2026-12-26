@@ -198,7 +198,3 @@ export function formatConflictCompletionToast(
     message: parts.length > 0 ? `${base}：${parts.join("，")}。` : actionNotice,
   };
 }
-
-export function requiresManualConflictReview(preview: InstallPreview): boolean {
-  return Boolean(preview.conflictPlan?.some((item) => item.status === "will_disable" || item.status === "unmatched"));
-}

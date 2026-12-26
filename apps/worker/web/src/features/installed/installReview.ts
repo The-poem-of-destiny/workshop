@@ -8,6 +8,7 @@ import type {
   InstallPreviewNotice,
   ProjectSummary,
 } from "@workshop/contracts";
+import { legacyInstallWarnings } from "@workshop/domain/conflict-detection";
 
 import {
   hasPublishedUpdate,
@@ -65,7 +66,7 @@ export function previewNotices(preview: InstallPreview): InstallPreviewNotice[] 
     seen.add(key);
     notices.push({ kind: notice.kind, message });
   }
-  const structuredMessages = new Set(notices.map((notice) => notice.message));
+  const structuredMessages = legacyInstallWarnings(preview);
   for (const rawWarning of preview.warnings ?? []) {
     const message = rawWarning.trim();
     if (!message || structuredMessages.has(message)) continue;

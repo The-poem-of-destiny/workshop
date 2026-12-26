@@ -328,11 +328,11 @@ describe("InstallPreviewStep anomalies, notices, and worldbook switch reset noti
         { kind: "unknown_ownership", message: unknownMsg },
         { kind: "shared_scope", message: sharedMsg },
       ],
-      warnings: [riskMsg, unknownMsg, sharedMsg],
+      warnings: [riskMsg, unknownMsg, sharedMsg, "目标世界书已存在该作品的 4 条旧条目"],
     });
 
     expect(markup).toContain("将清理并覆盖以下异常或旧内容（2 项）");
-    expect(markup).toContain("目标世界书已存在该作品的 4 条旧条目");
+    expect(markup.split("目标世界书已存在该作品的 4 条旧条目").length - 1).toBe(1);
     expect(markup).toContain("存在 1 条上次中断未完成的安装记录");
     expect(markup).toContain("写入风险提示");
     expect(markup).toContain("备份角色卡");

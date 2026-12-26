@@ -1976,6 +1976,7 @@ test("start-pack slot normalizes cw:<projectId> + [工坊] name, isolates user/t
     files: { start: startPackJson("v2") },
   });
   assert.ok(overwriteStart.anomalies?.some((a) => a.kind === "existing_copy" && a.scope === "start"));
+  assert.ok(overwriteStart.warnings?.includes(overwriteStart.anomalies[0].summary));
   h.manager.cancel(overwriteStart.previewId);
 
   // 2. Local edit inside dp_content.external["cw:start-mod"] is detected as localChanged and surfaced in playerChanges on update.
@@ -2911,12 +2912,61 @@ test("a cold retry after a partial write resumes only the missing opening", asyn
   assert.deepEqual([final[0].entryCount, final[0].regexCount, final[0].startCount], [1, 1, 2]);
 });
 
+test("reusing a card component is informational but changing a shared rule or opening requires individual review", async () => {
+  const { manager, state } = keyedHarness();
+  const release = linkedRelease();
+  const { instanceId } = await deliver(manager, release);
+  const writes = state.characterWrites;
+  const share = await manager.preview({ ...release, targetWorldbook: "B" });
+  assert.deepEqual(new Set(share.notices?.map((n) => n.kind)), new Set(["shared_scope"]));
+  await manager.confirm(share.previewId);
+  assert.equal(state.characterWrites, writes);
+
+  const update = { action: "update", instanceId, project: { ...release.project, version: "2" } };
+  for (const change of [{ regex: files("2").regex }, { start: startPackJson("v2") }]) {
+    const preview = await manager.preview({ ...update, files: { ...release.files, ...change } });
+    assert.ok(
+      preview.notices?.some((n) => n.kind === "host_write_risk"),
+      Object.keys(change)[0],
+    );
+    manager.cancel(preview.previewId);
+  }
+  assert.equal(state.characterWrites, writes);
+});
+
+test("a missing index cannot authorize an update to silently overwrite or remove a linked card component", async () => {
+  for (const kind of ["regex", "start"]) {
+    const { manager, state } = keyedHarness();
+    const release = linkedRelease();
+    const other = kind === "regex" ? "start" : "regex";
+    delete release.files[other];
+    if (other === "regex") delete release.project.regexKeys;
+    await deliver(manager, release);
+    state.books.A = entries(state.books.A);
+    const { instances } = await manager.scan();
+    const standalone = instances.find((item) => item[kind + "Count"] > 0 && !item.location.worldbook);
+    const update = (component) => ({
+      action: "update",
+      instanceId: standalone.instanceId,
+      project: { id: "tale", version: "2", ...(component === "regex" ? { regexKeys: ["a".repeat(32)] } : {}) },
+      files: component === "regex" ? { regex: files("2").regex } : { start: startPackJson("v2") },
+    });
+    const before = clone([state.regex, state.packs, state.records, state.writes]);
+    const preview = await manager.preview(update(kind));
+    assert.ok(preview.notices?.some((item) => item.kind === "host_write_risk"));
+    manager.cancel(preview.previewId);
+    await assert.rejects(manager.preview(update(other)), /无法核实/);
+    assert.deepEqual([state.regex, state.packs, state.records, state.writes], before);
+  }
+});
+
 test("a second book without its index still protects shared character rules and openings", async () => {
   const h = keyedHarness();
   const { instanceId } = await deliver(h.manager, linkedRelease());
   h.state.books.B = clone(entries(h.state.books.A));
   const before = clone([h.state.books.B, h.state.regex, h.state.packs]);
   const remove = await h.manager.preview({ action: "uninstall", instanceId });
+  assert.deepEqual(new Set(remove.notices?.map((n) => n.kind)), new Set(["shared_scope"]));
   await h.manager.confirm(remove.previewId);
   assert.deepEqual([h.state.books.B, h.state.regex, h.state.packs], before);
   assert.equal(h.state.characterWrites, 2);
@@ -3605,7 +3655,11 @@ test("warns on unclaimed same-name or same-behavior regex without overwriting, i
       regex: JSON.stringify([{ id: "r1", scriptName: "状态栏美化", findRegex: "new", replaceString: "new" }]),
     },
   });
-  assert.equal(updatePreview.warnings, undefined);
+  // Only the missing baseline is reported to older pages, never a spurious ownership conflict.
+  const missingBaseline = updatePreview.anomalies?.find((item) => item.kind === "baseline_unknown");
+  assert.ok(missingBaseline);
+  assert.deepEqual(updatePreview.warnings, [missingBaseline.summary]);
+  assert.equal(updatePreview.notices, undefined);
   await hUpdate.manager.confirm(updatePreview.previewId);
   assert.equal(hUpdate.state.regex.length, 1);
   assert.equal(hUpdate.state.regex[0].id, oldRule.id);
