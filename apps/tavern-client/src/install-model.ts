@@ -137,6 +137,8 @@ export type Discovery = {
   ambiguousBooks: Set<string>;
   startContainerReasons: Set<string>;
   regexClaims: Map<string, Identity[]>;
+  // null means another book or malformed record may still claim an ordinary UUID.
+  legacyRegexRecords: Map<Row, string[]> | null;
   repairTargets: Map<string, RepairTarget>;
 };
 export type SessionComparison = {

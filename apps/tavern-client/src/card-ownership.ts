@@ -1,6 +1,6 @@
 import type { InstallIntent } from "@workshop/contracts/install";
 import type { StartContentPack } from "@workshop/domain/start-pack";
-import { type Discovery, type Group, type Snapshot, stable } from "./install-model.js";
+import { type CleanupTargets, type Discovery, type Group, type Row, type Snapshot, stable } from "./install-model.js";
 import { ruleIdentity } from "./regex-identity.js";
 import { entryIdentity, isIndex, readIndex } from "./workshop-yaml.js";
 
@@ -53,13 +53,32 @@ export function findPeerRegexCopy(
   };
 }
 
+export function retainReferencedCopy(
+  snapshot: Snapshot,
+  old: Group | null | undefined,
+  next: Row[],
+  cleanup: CleanupTargets,
+) {
+  const oldCopy = old?.regexCopy ?? ruleIdentity(old?.regex[0]?.id, "")?.regexCopy;
+  const nextCopy = ruleIdentity(next[0]?.id, "")?.regexCopy;
+  if (!oldCopy || !nextCopy || oldCopy === nextCopy) return [];
+  const owners = possibleOwners(snapshot, old, "regex_copy", oldCopy);
+  if (owners.length)
+    cleanup.regexRows = cleanup.regexRows.filter((row) => ruleIdentity(row.id, "")?.regexCopy !== oldCopy);
+  return owners;
+}
+
 export function planRuleRemoval(
   intent: InstallIntent,
   snapshot: Snapshot,
   old: Group | null | undefined,
   changed: boolean,
-  peerRegexBooks: readonly string[] = [],
+  retainedBy: string[],
+  sharedWith?: string[],
 ) {
+  if (sharedWith) return { keepRegex: true, warnings: [`将与「${sharedWith.join("、")}」共用相同的角色卡正则。`] };
+  if (retainedBy.length)
+    return { keepRegex: false, warnings: [`「${retainedBy.join("、")}」可能引用原有正则，将保留原副本并另建新规则。`] };
   const warnings: string[] = [];
   if (old && !old.instance.location.worldbook && intent.action === "uninstall") {
     // cw2s rules explicitly belong to a card-only pair, even if a book is unreadable.
@@ -92,8 +111,6 @@ export function planRuleRemoval(
       }
       if (changed) warnings.push(reason + "更新正则也可能影响这些世界书。");
     }
-  } else if (peerRegexBooks.length > 0 && intent.action !== "migrate" && intent.action !== "uninstall" && changed) {
-    warnings.push("「" + peerRegexBooks.join("、") + "」也在共用此作品的角色卡正则，更新后将一并生效。");
   }
   return { keepRegex: false, warnings };
 }

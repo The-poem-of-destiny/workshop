@@ -2062,8 +2062,20 @@ test("start-pack slot normalizes cw:<projectId> + [工坊] name, isolates user/t
   await h.manager.confirm(rmHybrid.previewId);
   assert.equal("cw:hybrid-start" in h.state.packs.start.external, false);
 
-  // 5. Malformed cw:broken surfaces one-click cleanup AND allows direct clean-and-overwrite install after preview disclosure.
-  h.state.packs.start.external["cw:broken"] = { id: "wrong-id", format: "destiny-start-content" };
+  // 5. A slot claimed by a third party must survive even a same-key reinstall.
+  const externalPack = { id: "third-party", format: "destiny-start-content", text: "player data" };
+  h.state.packs.start.external["cw:broken"] = clone(externalPack);
+  await assert.rejects(
+    h.manager.preview({
+      action: "install",
+      project: { id: "broken", version: "1" },
+      files: { start: startPackJson("v1") },
+    }),
+    /归属/,
+  );
+  assert.deepEqual(h.state.packs.start.external["cw:broken"], externalPack);
+  // A damaged pack with a matching identity can still be replaced after disclosure.
+  h.state.packs.start.external["cw:broken"] = { id: "cw:broken", format: "destiny-start-content" };
   const brokenScan = await h.manager.scan();
   const brokenItem = brokenScan.ambiguous.find((a) => a.location.includes("cw:broken"));
   assert.ok(brokenItem?.repair?.kind === "remove-start-pack");
@@ -3259,6 +3271,54 @@ test("failing globalRegexIds does not block keyed regex install/update/uninstall
   assert.deepEqual(h.state.regex, beforeRegex);
 });
 
+function legacyRegexManifest(projectId, pending = []) {
+  return persistBook({
+    uid: 99,
+    name: "[WS]角色正则清单",
+    enabled: false,
+    content: `poem-workshop-character-regex-meta:v1\n${JSON.stringify({
+      schemaVersion: 1,
+      characterAvatar: "avatar.png",
+      pending,
+      projects: [
+        {
+          schemaVersion: 1,
+          projectId,
+          installedVersion: "1.0",
+          entries: [{ regexId: "legacy-uuid-1", entryKey: "k1" }],
+        },
+      ],
+    })}`,
+  });
+}
+
+test("a failed or unfinished second manifest cannot authorize replacing a shared legacy UUID", async () => {
+  for (const failedRead of [true, false]) {
+    const { manager, state } = keyedHarness();
+    const rule = persistRegex({
+      id: "legacy-uuid-1",
+      script_name: "旧规则",
+      enabled: true,
+      find_regex: "a",
+      replace_string: "b",
+    });
+    state.regex = [clone(rule)];
+    state.books.A = [legacyRegexManifest("story")];
+    state.books.B = [legacyRegexManifest("other", failedRead ? [] : ["pending"])];
+    if (failedRead) state.fail = "B";
+    const before = clone(state.books);
+    const preview = await manager.preview(keyedIntent([publishedRule("a")]));
+    await manager.confirm(preview.previewId);
+    assert.deepEqual(state.books, before);
+    assert.deepEqual(
+      state.regex.find((row) => row.id === rule.id),
+      rule,
+    );
+    assert.ok(state.regex.some((row) => row.id.startsWith("cw2_story_")));
+    assert.ok(preview.notices?.some((notice) => notice.kind === "unknown_ownership"));
+  }
+});
+
 test("same-project existing regex across cw2, recorded UUID, creative_workshop, cw2s, unversioned, and legacy manifest discloses anomaly and cleans cleanly on confirm (never duplicating)", async () => {
   const key = "a".repeat(32);
   const regexFile = JSON.stringify([{ id: "r1", scriptName: "状态栏", findRegex: "a", replaceString: "b" }]);
@@ -3310,26 +3370,7 @@ test("same-project existing regex across cw2, recorded UUID, creative_workshop, 
       replace_string: "old",
     }),
   ];
-  hManifest.state.books.A = [
-    persistBook({
-      uid: 99,
-      name: "[WS]角色正则清单",
-      enabled: false,
-      content: `poem-workshop-character-regex-meta:v1\n${JSON.stringify({
-        schemaVersion: 1,
-        characterAvatar: "avatar.png",
-        pending: [],
-        projects: [
-          {
-            schemaVersion: 1,
-            projectId: "dup-proj",
-            installedVersion: "1.0",
-            entries: [{ regexId: "legacy-uuid-1", entryKey: "k1" }],
-          },
-        ],
-      })}`,
-    }),
-  ];
+  hManifest.state.books.A = [legacyRegexManifest("dup-proj")];
   const pManifest = await hManifest.manager.preview({
     action: "install",
     project: { id: "dup-proj", version: "2", title: "重复校验作品", regexKeys: [key] },

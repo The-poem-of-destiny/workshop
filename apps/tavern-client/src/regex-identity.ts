@@ -135,6 +135,44 @@ function normalizeCopyId(raw: string, attempt: number): string {
   );
 }
 
+// A book gaining rules may share an identical book-backed release, never
+// append to another copy or adopt a standalone rule with the same key.
+function matchingPeerRules(snapshot: Snapshot, intent: InstallIntent, rows: Row[], copyId?: string) {
+  const keys = intent.project?.regexKeys;
+  if (!copyId || !keys || !intent.files?.worldbook) return;
+  const peer = snapshot.regex.filter((row) => {
+    const id = ruleIdentity(row.id, "");
+    return id?.projectId === intent.project?.id && id?.regexCopy === copyId;
+  });
+  if (peer.length !== rows.length) return;
+  const exact = peer.every((row, i) => {
+    const id = `cw2_${intent.project!.id}_${copyId}_${keys[i]}`;
+    const incoming = rows[i]!;
+    return (
+      !snapshot.globalRegexIds?.includes(id) &&
+      stable(projectRegex(row)) === stable(projectRegex({ ...incoming, id })) &&
+      (incoming.substitute_regex === undefined || incoming.substitute_regex === snapshot.regexSubstitutions?.[id])
+    );
+  });
+  return exact ? peer : undefined;
+}
+
+function reservedRuleIds(snapshot: Snapshot, previous: Row[], projectId: string) {
+  const removed = new Set(previous.map(stable));
+  const occupied = new Set(snapshot.globalRegexIds ?? []);
+  const occupiedCopies = new Set<string>();
+  const idCounts = new Map<string, number>();
+  for (const row of snapshot.regex) {
+    if (!row.id) continue;
+    idCounts.set(row.id, (idCounts.get(row.id) ?? 0) + 1);
+    if (removed.has(stable(row))) continue;
+    occupied.add(row.id);
+    const id = ruleIdentity(row.id, "");
+    if (id?.projectId === projectId && id.regexCopy) occupiedCopies.add(id.regexCopy);
+  }
+  return { occupied, occupiedCopies, idCounts };
+}
+
 export function planRuleIds(
   host: InstallHost,
   snapshot: Snapshot,
@@ -143,7 +181,7 @@ export function planRuleIds(
   old: Group | null | undefined,
   rows: Row[],
   options: PlanRuleIdsOptions = {},
-): { rows: Row[]; regexRuleKeys?: Record<string, string>; omittedKeysAnomaly?: boolean } {
+): { rows: Row[]; regexRuleKeys?: Record<string, string>; omittedKeysAnomaly?: boolean; shared?: boolean } {
   if (intent.action === "uninstall" || !rows.length) return { rows };
   const providedKeys = intent.project?.regexKeys;
   const previous = options.previousRows ?? old?.regex ?? [];
@@ -171,23 +209,9 @@ export function planRuleIds(
   const keyedProjectId = intent.project!.id;
   const matches = matchedRules(previous, record, rows, keys, omittedKeys);
 
-  const globalIds = new Set(snapshot.globalRegexIds ?? []);
-  const previousSet = new Set(previous.map(stable));
-  // All IDs that will remain on the card untouched (not removed by cleanup) plus all global IDs.
-  const occupied = new Set<string>();
-  for (const row of snapshot.regex) {
-    if (typeof row.id === "string" && row.id && !previousSet.has(stable(row))) {
-      occupied.add(row.id);
-    }
-  }
-  for (const gid of globalIds) occupied.add(gid);
-
-  const idCounts = new Map<string, number>();
-  for (const row of snapshot.regex) {
-    if (typeof row.id === "string" && row.id) {
-      idCounts.set(row.id, (idCounts.get(row.id) ?? 0) + 1);
-    }
-  }
+  const peer = !previous.length && !old?.regex.length && matchingPeerRules(snapshot, intent, rows, options.peerCopyId);
+  if (peer) return { rows: peer, shared: true };
+  const { occupied, occupiedCopies, idCounts } = reservedRuleIds(snapshot, previous, keyedProjectId);
 
   const paired = old
     ? Boolean(old.startSlot && !old.instance.location.worldbook)
@@ -195,11 +219,12 @@ export function planRuleIds(
   const prefix = paired ? "cw2s" : "cw2";
 
   const candidateCopyId =
-    options.forceFreshCopy || omittedKeysAnomaly
+    options.forceFreshCopy || (omittedKeysAnomaly && !old?.regexCopy)
       ? undefined
-      : (options.reusableCopyId ?? old?.regexCopy ?? (!old?.regex.length ? options.peerCopyId : undefined));
+      : (options.reusableCopyId ?? old?.regexCopy);
 
   const hasCollisionForCopy = (cid: string) =>
+    occupiedCopies.has(cid) ||
     keys.some((key) => {
       const id = `${prefix}_${keyedProjectId}_${cid}_${key}`;
       return !encoded.test(id) || occupied.has(id);

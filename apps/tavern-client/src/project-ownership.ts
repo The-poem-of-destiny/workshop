@@ -239,6 +239,9 @@ export function classifyStartPackEntry(key: string, rawValue: unknown): Artifact
         };
       }
     }
+    if (isPlainRecord(rawValue) && rawValue.id != null && rawValue.id !== key) {
+      return { kind: "unknown", reason: "开局设定槽位与内部标识不一致，无法确认归属，请先备份并核对。" };
+    }
     if (!isPlainRecord(rawValue) || rawValue.id !== key) {
       return {
         kind: "owned",
@@ -541,16 +544,16 @@ function collectPeerRegexes(
   found: Discovery,
   projectId: string,
   targetBook: string | null,
-  sourceBook: string | null,
   old: Group | null | undefined,
   oldRegexStable: ReadonlySet<string>,
 ): Set<string> {
   const result = new Set<string>();
   const copies = new Set<string>();
+  let linkedElsewhere = false;
   for (const group of found.groups.values()) {
     if (group === old || group.instance.projectId !== projectId) continue;
     const wb = group.instance.location.worldbook;
-    if (wb && (wb === targetBook || wb === sourceBook)) continue;
+    if (wb && wb !== targetBook && group.regex.length) linkedElsewhere = true;
     for (const row of group.regex) {
       copies.add(ruleIdentity(row.id, "")?.regexCopy ?? group.instance.instanceId);
       const sig = stable(row);
@@ -559,9 +562,9 @@ function collectPeerRegexes(
   }
   // A fresh install can replace a single existing copy after disclosure. With
   // multiple copies there is no selected owner, so require an explicit update.
-  if (!oldRegexStable.size) {
+  if (!old) {
     if (copies.size > 1) throw new Error("当前角色卡有该作品的多份正则，请在「已安装」中选择要更新的副本。");
-    result.clear();
+    if (!linkedElsewhere) result.clear();
   }
   return result;
 }
@@ -619,12 +622,25 @@ function trackNativeRuleCopy(
   return isDup;
 }
 
+function preserveUnverifiedRule(
+  snapshot: Snapshot,
+  old: Group | null | undefined,
+  intent: InstallIntent,
+  id: string,
+  projectId: string,
+  row: Row,
+) {
+  if (isSelfIdentifyingRegexId(id, projectId)) return false;
+  if (old?.regex.includes(row) && (intent.action === "uninstall" || snapshot.records[old.instance.instanceId]))
+    throw new Error("部分世界书或旧版正则清单无法核实，已保留原有正则，请核对后重试。");
+  return true;
+}
+
 function collectRegexCleanup(
   snapshot: Snapshot,
   found: Discovery,
   projectId: string,
   targetBook: string | null,
-  sourceBook: string | null,
   intent: InstallIntent,
   old: Group | null | undefined,
   anomalies: InstallPreviewAnomaly[],
@@ -643,7 +659,8 @@ function collectRegexCleanup(
   const { idCounts, allOwnedForId, classifications } = classifyCardRegexes(snapshot, found, projectId);
   const globalIds = new Set(snapshot.globalRegexIds ?? []);
   const oldRegexStable = new Set((old?.regex ?? []).map(stable));
-  const peerRegexStable = collectPeerRegexes(found, projectId, targetBook, sourceBook, old, oldRegexStable);
+  const peerRegexStable = collectPeerRegexes(found, projectId, targetBook, old, oldRegexStable);
+  const hiddenRecords = new Map<Row, string[]>();
 
   let ownedLegacyCount = 0;
   let ownedDuplicateCount = 0;
@@ -663,6 +680,10 @@ function collectRegexCleanup(
     if (ownership.kind !== "owned" || ownership.projectId !== projectId) continue;
     if (peerRegexStable.has(stable(row))) continue;
 
+    if (!found.legacyRegexRecords && preserveUnverifiedRule(snapshot, old, intent, id, projectId, row)) {
+      crossProjectRegexCount += 1;
+      continue;
+    }
     if (isUntouchableCardRegex(id, projectId, globalIds, idCounts, allOwnedForId)) {
       untouchedCollisionCount += 1;
       ambiguousDuplicateRegexIds.add(id);
@@ -670,6 +691,11 @@ function collectRegexCleanup(
       continue;
     }
 
+    const linkedIds = found.legacyRegexRecords?.get(row);
+    if (linkedIds) {
+      hiddenRecords.set(row, linkedIds);
+      continue;
+    }
     regexRows.push(row);
     if ((idCounts.get(id) ?? 0) > 1) {
       ownedDuplicateCount += 1;
@@ -680,6 +706,14 @@ function collectRegexCleanup(
     if (ownership.anomalyKind === "legacy_format") ownedLegacyCount += 1;
     if (trackNativeRuleCopy(id, snapshot.character, seenCopyIds, seenRuleKeys)) hasDuplicateRuleKey = true;
   }
+
+  // Dropping one competing claim would let the other project silently take
+  // ownership of the UUID on the next install.
+  const removed = new Set(regexRows.map((row) => row.id));
+  const removable = [...hiddenRecords].filter(([, ids]) => ids.length && ids.every((id) => removed.has(id)));
+  regexRows.push(...removable.map(([row]) => row));
+  ownedLegacyCount += removable.length;
+  crossProjectRegexCount += hiddenRecords.size - removable.length;
 
   if (seenCopyIds.size === 1 && !forceFreshRegexCopy && !hasDuplicateRuleKey) {
     reusableCopyId = seenCopyIds.values().next().value;
@@ -786,6 +820,7 @@ function inspectStartCleanup(
 
   for (const [key, rawValue] of Object.entries(inspected.external)) {
     const ownership = classifyStartPackEntry(key, rawValue);
+    if (key === canonicalSlotKey && ownership.kind === "unknown") throw new Error(ownership.reason);
     if (ownership.kind === "owned" && ownership.projectId === projectId) {
       if (key !== canonicalSlotKey) {
         hasCrossProjectStart = true;
@@ -844,17 +879,7 @@ export function collectProjectCleanupTargets(
     anomalies,
     notices,
   );
-  const regexCleanup = collectRegexCleanup(
-    snapshot,
-    found,
-    projectId,
-    targetBook,
-    sourceBook,
-    intent,
-    old,
-    anomalies,
-    notices,
-  );
+  const regexCleanup = collectRegexCleanup(snapshot, found, projectId, targetBook, intent, old, anomalies, notices);
   inspectStartCleanup(snapshot, projectId, intent, old, anomalies, notices);
 
   const usesRegex = intent.action !== "migrate" && Boolean(intent.files?.regex || old?.regex.length);
@@ -870,7 +895,7 @@ export function collectProjectCleanupTargets(
     usesStart,
     anomalies,
   );
-  const manifestProjectId = usesRegex && snapshot.character ? projectId : undefined;
+  const manifestProjectId = usesRegex && snapshot.character && found.legacyRegexRecords ? projectId : undefined;
 
   return {
     cleanup: {

@@ -174,6 +174,7 @@ function legacyRegexAssignments(snapshot: Snapshot, assigned: ReturnType<typeof 
     const staged = new Map<string, Identity>();
     for (const record of projects) parseRecord(record, staged);
     for (const [key, identity] of staged) assigned.add(key, identity);
+    return [...staged.keys()];
   };
   for (const [name, rows] of books)
     for (const [index, row] of rows.entries()) {
@@ -206,15 +207,14 @@ function legacyRegexAssignments(snapshot: Snapshot, assigned: ReturnType<typeof 
         });
       }
     }
-  const recordRows = new Set<Row>();
+  const recordRows = new Map<Row, string[]>();
   for (const row of regex)
     if (String(row.replace_string ?? "").startsWith(REGEX_RECORD)) {
       try {
         const record: unknown = JSON.parse(String(row.replace_string).slice(REGEX_RECORD.length));
         if (!isRow(record) || row.enabled !== false || row.id !== record.projectId)
           throw new Error("正则记录启用或身份不一致");
-        assignManifest([record]);
-        recordRows.add(row);
+        recordRows.set(row, assignManifest([record]));
       } catch (error) {
         const scriptLabel = regexRowDisplayName(row);
         const repair = makeRegexRemovalRepair(
@@ -283,7 +283,11 @@ function discoverRegex(
   const { character, regex } = snapshot;
   const assigned = collectRuleClaims(snapshot);
   const links = linkedRules(snapshot, groups);
-  const recordRows = legacyRegexAssignments(snapshot, assigned, suspect);
+  let complete = snapshot.books.size === (snapshot.availableNames ?? snapshot.names).length;
+  const recordRows = legacyRegexAssignments(snapshot, assigned, (...args) => {
+    complete = false;
+    suspect(...args);
+  });
   for (const row of regex) {
     if (recordRows.has(row)) continue;
     try {
@@ -326,7 +330,7 @@ function discoverRegex(
       });
     }
   }
-  return assigned;
+  return { ...assigned, legacyRegexRecords: complete ? recordRows : null };
 }
 
 function linkCardOpenings(snapshot: Snapshot, groups: Map<string, Group>) {
@@ -969,6 +973,7 @@ export async function discover(
     ambiguousBooks,
     startContainerReasons,
     regexClaims: regexAssigned.claims,
+    legacyRegexRecords: regexAssigned.legacyRegexRecords,
     repairTargets,
     scan: {
       instances: validGroups.map((g) => g.instance),

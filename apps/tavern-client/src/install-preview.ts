@@ -12,7 +12,7 @@ import {
   type StartContentPack,
 } from "@workshop/domain/start-pack";
 import { formatWorldbookEntryName } from "@workshop/domain/worldbook-format";
-import { findPeerRegexCopy, planOpening, planRuleRemoval } from "./card-ownership.js";
+import { findPeerRegexCopy, planOpening, planRuleRemoval, retainReferencedCopy } from "./card-ownership.js";
 import { checkCharacterFilename } from "./character-target.js";
 import { hasIncomingWorldbookRegexConflict, prepareConflictPlan } from "./conflict-disable.js";
 import { coerceOptionalDepth, coerceSubstituteRegex, projectRegex, projectWorldbook } from "./host-projection.js";
@@ -891,6 +891,7 @@ export async function preparePlan(
           forceFreshCopy: collected.forceFreshRegexCopy,
         });
   const regex = plannedRules.rows;
+  const retainedBy = retainReferencedCopy(snapshot, old, regex, cleanup);
   const regexRuleKeys = plannedRules.regexRuleKeys;
   if (plannedRules.omittedKeysAnomaly) {
     anomalies.push({
@@ -940,7 +941,14 @@ export async function preparePlan(
     (row) => !String(row.replace_string ?? "").startsWith(REGEX_RECORD),
   );
   const delta = differences("regex", visibleBeforeRegex, regex, snapshot.regexSubstitutions);
-  const rules = planRuleRemoval(intent, snapshot, old, delta.length > 0, peerRegex.peerBooks);
+  const rules = planRuleRemoval(
+    intent,
+    snapshot,
+    old,
+    delta.length > 0,
+    retainedBy,
+    plannedRules.shared ? peerRegex.peerBooks : undefined,
+  );
   if (rules.keepRegex) delete cleanup.manifestProjectId;
   const touched = touchedBookNames(snapshot, old, target.worldbook, book, cleanup);
   const registryChanges = touched.flatMap((name) => {

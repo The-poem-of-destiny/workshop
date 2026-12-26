@@ -362,6 +362,117 @@ test("upgrading legacy standalone regex reviews the source ID and verifies the n
   assert.equal(receipt.scan.instances[0].version, "2");
 });
 
+const worldbook = JSON.stringify({ entries: [{ uid: 1, name: "Entry", content: "body" }] });
+const rules = (...values) =>
+  JSON.stringify(values.map((value) => ({ id: value, scriptName: value, findRegex: "x", replaceString: value })));
+
+test("adding rules to a selected book preserves same-key standalone and different-key book copies", async () => {
+  for (const standalone of [true, false]) {
+    const { manager, state } = makeHarness();
+    const project = { id: "A", title: "A", version: "1" };
+    const install = { action: "install", targetWorldbook: "A", project, files: { worldbook } };
+    const first = await manager.preview(install);
+    await manager.confirm(first.previewId);
+    const key = "c".repeat(32);
+    if (standalone) {
+      state.regex = [persistRegex({ id: `cw2_A_${"1".repeat(32)}_${key}`, script_name: "old", find_regex: "x" })];
+    } else {
+      const peer = await manager.preview({
+        ...install,
+        targetWorldbook: "B",
+        project: { ...project, regexKeys: [key] },
+        files: { worldbook, regex: rules("peer") },
+      });
+      await manager.confirm(peer.previewId);
+    }
+    const original = clone(state.regex[0]);
+    const update = await manager.preview({
+      action: "update",
+      instanceId: first.instanceId,
+      project: { ...project, version: "2", regexKeys: [standalone ? key : "d".repeat(32)] },
+      files: { worldbook, regex: rules("new") },
+    });
+    assert.ok(!update.changes.some((change) => change.key === original.id));
+    const receipt = await manager.confirm(update.previewId);
+    assert.deepEqual(state.regex[0], original);
+    assert.deepEqual(
+      receipt.scan.instances.map((i) => i.regexCount),
+      [1, 1],
+    );
+    // A fresh install has no selected source, even when A is the target.
+    await assert.rejects(
+      manager.preview({
+        ...install,
+        project: { ...project, version: "3", regexKeys: [key] },
+        files: { worldbook, regex: rules("replace") },
+      }),
+      /多份正则/,
+    );
+  }
+});
+
+test("missing keys keep a linked copy ID, and forced rotation preserves references even without an index", async () => {
+  const keys = ["a".repeat(32), "b".repeat(32)];
+  for (const rotate of [false, true]) {
+    const { manager, state } = makeHarness();
+    const first = await manager.preview({
+      action: "install",
+      targetWorldbook: "A",
+      project: { id: "A", title: "A", version: "1", regexKeys: keys },
+      files: { worldbook, regex: rules("one", "two") },
+    });
+    await manager.confirm(first.previewId);
+    state.books.B = clone(state.books.A.filter((row) => !rotate || !row.content.includes("workshop_index")));
+    const original = clone(state.regex);
+    if (rotate) state.globalRegexIds = [original[0].id];
+    const update = await manager.preview({
+      action: "update",
+      instanceId: first.instanceId,
+      project: { id: "A", title: "A", version: "2" },
+      files: { worldbook, regex: rules("new") },
+    });
+    const receipt = await manager.confirm(update.previewId);
+    if (rotate) {
+      assert.deepEqual(state.regex.slice(0, 2), original);
+      assert.equal(state.regex.length, 3);
+    } else {
+      assert.equal(state.regex[0].id.split("_")[2], original[0].id.split("_")[2]);
+      assert.deepEqual(
+        receipt.scan.instances.map((i) => i.regexCount),
+        [1, 1],
+      );
+    }
+  }
+});
+
+test("competing hidden records stay attached to a shared legacy UUID across successive installs", async () => {
+  const { manager, state } = makeHarness();
+  const records = ["A", "B"].map((projectId) => {
+    const record = {
+      schemaVersion: 1,
+      projectId,
+      installedVersion: "1",
+      entries: [{ regexId: "shared", entryKey: "k" }],
+    };
+    return persistRegex({
+      id: projectId,
+      enabled: false,
+      replace_string: `poem-workshop-regex-meta:v1\n${JSON.stringify(record)}`,
+    });
+  });
+  const original = [persistRegex({ id: "shared", script_name: "old", find_regex: "old" }), ...records];
+  state.regex = clone(original);
+  for (const id of ["A", "B"]) {
+    const preview = await manager.preview({
+      action: "install",
+      project: { id, title: id, version: "2", regexKeys: ["a".repeat(32)] },
+      files: { regex: rules("new") },
+    });
+    await manager.confirm(preview.previewId);
+    assert.deepEqual(state.regex.slice(0, 3), original);
+  }
+});
+
 test("omitted regexKeys synthesizes deterministic cw2_ IDs without blocking, discloses anomaly when replacing prior keyed rules, while malformed present regexKeys still blocks", async () => {
   const { state, manager } = makeHarness();
   const regexFile = JSON.stringify([{ id: "r1", scriptName: "状态栏", findRegex: "x", replaceString: "y" }]);
