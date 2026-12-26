@@ -51,11 +51,8 @@ import { inspectExternalPackContainer } from "./pack-host.js";
 import {
   classifyRegexRow,
   cleanLegacyRegexManifestRows,
-  cleanProjectFromManifestRows,
   collectProjectCleanupTargets,
   REGEX_PANEL_GUIDANCE,
-  shouldCleanLegacyRegexManifest,
-  validManifestHasProject,
 } from "./project-ownership.js";
 import { planRuleIds, regexBehavior, ruleIdentity, standaloneRegexTarget, verifyRuleScope } from "./regex-identity.js";
 import {
@@ -339,41 +336,25 @@ function isLegacyRegexManifest(row: Row): boolean {
 function legacyRegexManifestBooks(
   snapshot: Snapshot,
   old: Group | null | undefined,
-  intent: InstallIntent,
   cleanup?: CleanupTargets,
 ): string[] {
-  if (!snapshot.character) return [];
-  const books = new Set<string>();
-  if (shouldCleanLegacyRegexManifest(old, intent)) {
-    for (const [name, rows] of snapshot.books) {
-      if (cleanLegacyRegexManifestRows(rows, snapshot.character, old).changed) {
-        books.add(name);
-      }
-    }
-  }
-  if (cleanup?.manifestProjectId) {
-    for (const [name, rows] of snapshot.books) {
-      if (validManifestHasProject(rows, snapshot.character, cleanup.manifestProjectId)) {
-        books.add(name);
-      }
-    }
-  }
-  return [...books];
+  if (!snapshot.character || !cleanup?.manifestProjectId) return [];
+  return [...snapshot.books].flatMap(([name, rows]) =>
+    cleanLegacyRegexManifestRows(rows, snapshot.character, old, cleanup).changed ? [name] : [],
+  );
 }
 
 export function hasLegacyRegexManifestCleanup(
   snapshot: Snapshot,
   old: Group | null | undefined,
-  intent: InstallIntent,
   cleanup?: CleanupTargets,
 ): boolean {
-  return legacyRegexManifestBooks(snapshot, old, intent, cleanup).length > 0;
+  return legacyRegexManifestBooks(snapshot, old, cleanup).length > 0;
 }
 
 export function touchedBookNames(
   snapshot: Snapshot,
   old: Group | null | undefined,
-  intent: InstallIntent,
   target: string | null,
   book: Row[],
   cleanup?: CleanupTargets,
@@ -384,7 +365,7 @@ export function touchedBookNames(
       ...(book.length && target ? [target] : []),
       ...(source ? [source] : []),
       ...(cleanup ? [...cleanup.bookRowsByBook.keys()] : []),
-      ...legacyRegexManifestBooks(snapshot, old, intent, cleanup),
+      ...legacyRegexManifestBooks(snapshot, old, cleanup),
     ]),
   ];
 }
@@ -513,21 +494,7 @@ export function plannedBookRows(
     name === source || cleanupRows.size > 0,
     name === target && book.length > 0,
   );
-  if (shouldCleanLegacyRegexManifest(old, intent)) {
-    return cleanLegacyRegexManifestRows(next, snapshot.character, old).rows;
-  }
-  if (cleanup?.manifestProjectId) {
-    const removedRegexIds = new Set(
-      cleanup.regexRows.map((row) => row.id).filter((id): id is string => typeof id === "string" && id.length > 0),
-    );
-    return cleanProjectFromManifestRows(
-      next,
-      snapshot.character,
-      cleanup.manifestProjectId,
-      intent.action === "uninstall" ? removedRegexIds : undefined,
-    ).rows;
-  }
-  return next;
+  return cleanLegacyRegexManifestRows(next, snapshot.character, old, cleanup).rows;
 }
 
 function safeDecodeURIComponent(value: string): string {
@@ -738,7 +705,9 @@ async function inspectTargets(
   if (intent.files?.start) return inspect(await capture(host));
   const initial = await inspect(await capture(host, scopeWorldbooksForIntent(host, intent, extraWorldbooks)));
   const { old, snapshot } = initial;
-  if (intent.action === "migrate" || !(old?.start || old?.regexCopy || old?.regex.length)) return initial;
+  const touchesExistingRules = Boolean(intent.files?.regex && snapshot.regex.length);
+  if (intent.action === "migrate" || !(old?.start || old?.regexCopy || old?.regex.length || touchesExistingRules))
+    return initial;
   if (snapshot.availableNames?.length === snapshot.names.length) return initial;
   return inspect(await capture(host, undefined, snapshot));
 }
@@ -939,7 +908,7 @@ export async function preparePlan(
     standaloneBook ??
     standaloneRegexTarget(snapshot, intent, old, regex, cleanupRecordIdSet) ??
     standaloneStartTarget(snapshot, intent, old, cleanupRecordIdSet);
-  const instanceId = standalone ?? old?.instance.instanceId ?? host.uuid();
+  const instanceId = old?.instance.instanceId ?? standalone ?? host.uuid();
   const bookKeys = book.map((row) => identity(row)?.key);
   if (bookKeys.some((key) => !key)) throw new Error("世界书条目缺少有效身份");
   if (new Set(bookKeys).size !== book.length) throw new Error("世界书条目身份重复");
@@ -956,7 +925,13 @@ export async function preparePlan(
   const playerChanges = old ? (old.comparison?.changes ?? installedDifferences(old)) : [];
   appendUpdateStateAnomalies(intent, old, playerChanges, anomalies);
 
-  const touched = touchedBookNames(snapshot, old, intent, target.worldbook, book, cleanup);
+  const visibleBeforeRegex = cleanup.regexRows.filter(
+    (row) => !String(row.replace_string ?? "").startsWith(REGEX_RECORD),
+  );
+  const delta = differences("regex", visibleBeforeRegex, regex, snapshot.regexSubstitutions);
+  const rules = planRuleRemoval(intent, snapshot, old, delta.length > 0, peerRegex.peerBooks);
+  if (rules.keepRegex) delete cleanup.manifestProjectId;
+  const touched = touchedBookNames(snapshot, old, target.worldbook, book, cleanup);
   const registryChanges = touched.flatMap((name) => {
     const rows = snapshot.books.get(name) ?? [];
     const next = plannedBookRows(snapshot, old, intent, target.worldbook, book, name, rows, cleanup);
@@ -968,11 +943,6 @@ export async function preparePlan(
   });
 
   const beforeBookRows = collectBeforeBookRows(intent, old, target.worldbook, cleanup);
-  const visibleBeforeRegex = cleanup.regexRows.filter(
-    (row) => !String(row.replace_string ?? "").startsWith(REGEX_RECORD),
-  );
-  const delta = differences("regex", visibleBeforeRegex, regex);
-  const rules = planRuleRemoval(intent, snapshot, old, delta.length > 0, peerRegex.peerBooks);
   const regexChanges = rules.keepRegex ? [] : delta;
   const startChanges = opening.keepStart
     ? []
@@ -1007,8 +977,7 @@ export async function preparePlan(
   return {
     keepStart: opening.keepStart,
     keepRegex: rules.keepRegex,
-    journalFree: standalone !== null || !!movedBookId,
-    movedBookId,
+    standaloneId: movedBookId ?? standalone,
     regexRuleKeys,
     cleanup,
     snapshot,

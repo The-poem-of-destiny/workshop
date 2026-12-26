@@ -127,6 +127,7 @@ export async function capture(
     bindings: copy(host.bindings()),
     records: copy(host.records()),
     regexRewriteWarning,
+    regexSubstitutions: character && !regexFailed ? host.regexSubstitutions?.(character) : undefined,
     globalRegexIds: character ? globalRuleIds(host) : [],
   };
 }

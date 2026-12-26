@@ -51,7 +51,7 @@ function selected(ctx: Context | undefined) {
   checkCharacterFilename(card.avatar);
   const raw = card.data.extensions?.regex_scripts ?? [];
   if (!Array.isArray(raw)) throw Error("当前角色正则列表格式异常");
-  return { avatar: card.avatar, raw };
+  return { avatar: card.avatar, raw, card };
 }
 
 async function readRules(io: RegexPersistence, ctx: Context, avatar: string) {
@@ -131,18 +131,15 @@ function preserveRaw(raw: Row[], before: Row[], next: Row[]) {
   return result;
 }
 
-function mirrorRegexIntoJsonString(rawJson: string, next: Row[]): string | null {
+function mirrorRegexIntoJsonString(rawJson: string, avatar: string, original: string, next: Row[]): string | null {
   try {
-    const parsed = JSON.parse(rawJson) as { data?: { extensions?: Record<string, unknown> } };
+    const parsed = JSON.parse(rawJson) as { avatar?: string; data?: { extensions?: Record<string, unknown> } };
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    if (parsed.avatar && parsed.avatar !== avatar) return null;
     if (!parsed.data || typeof parsed.data !== "object" || Array.isArray(parsed.data)) return null;
-    if (
-      !parsed.data.extensions ||
-      typeof parsed.data.extensions !== "object" ||
-      Array.isArray(parsed.data.extensions)
-    ) {
-      parsed.data.extensions = {};
-    }
+    parsed.data.extensions ??= {};
+    if (typeof parsed.data.extensions !== "object" || Array.isArray(parsed.data.extensions)) return null;
+    if (stable(parsed.data.extensions.regex_scripts ?? []) !== original) return null;
     parsed.data.extensions.regex_scripts = cloneValue(next);
     return JSON.stringify(parsed);
   } catch {
@@ -150,7 +147,7 @@ function mirrorRegexIntoJsonString(rawJson: string, next: Row[]): string | null 
   }
 }
 
-async function syncRegexMirrors(io: RegexPersistence, ctx: Context, avatar: string, next: Row[]) {
+async function syncRegexMirrors(io: RegexPersistence, ctx: Context, avatar: string, original: string, next: Row[]) {
   if (typeof ctx.getOneCharacter === "function") {
     try {
       await ctx.getOneCharacter(avatar);
@@ -158,16 +155,16 @@ async function syncRegexMirrors(io: RegexPersistence, ctx: Context, avatar: stri
       // Disk and live runtime already verified; fallback to mirroring json_data directly below.
     }
   }
-  const latestCtx = io.context();
-  const id = latestCtx?.characterId;
-  const card = id != null && String(id).trim() ? latestCtx?.characters?.[Number(id)] : undefined;
-  if (card?.avatar === avatar && typeof card.json_data === "string" && card.json_data) {
-    const updatedCardJson = mirrorRegexIntoJsonString(card.json_data, next);
+  const { card, raw } = selected(io.context());
+  if (card.avatar !== avatar || stable(raw) !== stable(next))
+    throw Error("刷新时角色卡或正则已改变，请重新加载并核对保存结果");
+  if (typeof card.json_data === "string" && card.json_data) {
+    const updatedCardJson = mirrorRegexIntoJsonString(card.json_data, avatar, original, next);
     if (updatedCardJson) card.json_data = updatedCardJson;
   }
   const field = io.editor?.();
   if (field && typeof field.value === "string" && field.value) {
-    const updatedEditorJson = mirrorRegexIntoJsonString(field.value, next);
+    const updatedEditorJson = mirrorRegexIntoJsonString(field.value, avatar, original, next);
     if (updatedEditorJson) field.value = updatedEditorJson;
   }
 }
@@ -203,5 +200,5 @@ export async function runNativeRules(
   const live = selected(io.context());
   if (live.avatar !== avatar || stable(actual) !== expected || stable(live.raw) !== expected)
     throw Error("正则保存结果与酒馆不一致，请重新加载角色卡后核对");
-  await syncRegexMirrors(io, ctx, avatar, next);
+  await syncRegexMirrors(io, ctx, avatar, original, next);
 }

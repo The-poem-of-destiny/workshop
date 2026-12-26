@@ -195,9 +195,9 @@ export function planRuleIds(
   const prefix = paired ? "cw2s" : "cw2";
 
   const candidateCopyId =
-    !options.forceFreshCopy && !omittedKeysAnomaly
-      ? (options.reusableCopyId ?? options.peerCopyId ?? old?.regexCopy)
-      : options.peerCopyId;
+    options.forceFreshCopy || omittedKeysAnomaly
+      ? undefined
+      : (options.reusableCopyId ?? old?.regexCopy ?? (!old?.regex.length ? options.peerCopyId : undefined));
 
   const hasCollisionForCopy = (cid: string) =>
     keys.some((key) => {

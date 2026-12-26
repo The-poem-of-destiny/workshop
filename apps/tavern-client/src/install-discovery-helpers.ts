@@ -218,8 +218,7 @@ function inspectStartPackEntry(
       suspect(`角色:${character} / ${key}`, "工坊开局设定键名与内部标识不一致", {
         ...(inferredProjectId ? { projectId: inferredProjectId } : {}),
         targetName: `当前角色卡 · 开局设定「${packLabel}」`,
-        guidance:
-          "该工坊开局设定的存储键名与内部标识不一致，不影响其他模组或个人开局设定。重新安装或更新该作品时可自动清理覆盖，也可在此预览确认后一键移除。",
+        guidance: "开局设定的存储键名与内部标识不一致，工坊会保留此槽位。请先备份并核对归属，确认后可在此移除。",
         repair: makeRemoveStartRepair(character, key, packLabel),
       });
     }
@@ -230,8 +229,7 @@ function inspectStartPackEntry(
     suspect(`角色:${character} / ${key}`, "工坊开局设定缺少有效项目标识", {
       ...(projectId ? { projectId } : {}),
       targetName: `当前角色卡 · 开局设定「${packLabel}」`,
-      guidance:
-        "该工坊开局设定缺少有效项目标识，不影响其他模组或个人开局设定。重新安装或更新对应模组时可自动清理覆盖，也可在此预览确认后一键移除。",
+      guidance: "请先备份并核对开局设定的归属。若槽位与内部标识指向不同作品，工坊不会自动覆盖，核对后可在此移除。",
       repair: makeRemoveStartRepair(character, key, packLabel),
     });
     return;

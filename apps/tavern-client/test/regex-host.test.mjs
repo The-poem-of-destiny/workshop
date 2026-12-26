@@ -114,7 +114,8 @@ function nativeHost() {
   };
   const context = () => ({
     characterId: 0,
-    characters: [{ avatar: "A.png", data: state.raw }],
+    characters: [{ avatar: state.avatar ?? "A.png", data: state.raw }],
+    getOneCharacter: state.refresh,
     getRequestHeaders: () => ({ "X-CSRF-Token": "test" }),
     async writeExtensionFieldBulk(avatars, field, rows) {
       state.writes.push({ avatars, field, rows });
@@ -136,7 +137,7 @@ function nativeHost() {
       state.fallback++;
       throw Error("unexpected whole card save");
     },
-    { context, request },
+    { context, request, editor: () => state.editor },
   );
   return { host, state, special };
 }
@@ -179,6 +180,21 @@ test("a dropped disk write cannot be acknowledged or retried as a whole-card sav
   assert.equal(state.writes.length, 1);
   assert.deepEqual(state.disk.extensions.regex_scripts, [special]);
   assert.equal(state.fallback, 0);
+});
+
+test("switching characters during native refresh never mirrors the saved rules into another editor", async () => {
+  const { host, state } = nativeHost();
+  const other = JSON.stringify({ avatar: "B.png", data: { extensions: { regex_scripts: [{ id: "B" }] } } });
+  state.refresh = async () => {
+    state.avatar = "B.png";
+    state.editor = { value: other };
+  };
+  await assert.rejects(
+    host.updateRegex(() => []),
+    /角色卡/,
+  );
+  assert.equal(state.editor.value, other);
+  assert.equal(state.writes.length, 1);
 });
 
 test("legacy whole-card regex changes stop before overwriting a player prompt", async () => {

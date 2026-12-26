@@ -30,7 +30,7 @@ import {
 } from "./install-model.js";
 import { hasLegacyRegexManifestCleanup, plannedBookRows, touchedBookNames } from "./install-preview.js";
 import { InstallStorageError } from "./install-storage-error.js";
-import { deleteExternalPackKey, writeExternalPackSlot } from "./pack-host.js";
+import { writeExternalPackSlot } from "./pack-host.js";
 import { mergeRules, ruleIdentity, verifyRuleScope } from "./regex-identity.js";
 import { writeEntry } from "./workshop-yaml.js";
 import { worldbookFilenameError } from "./worldbook-filename.js";
@@ -330,16 +330,14 @@ function updateSessionComparison(
   comparisonCache: ComparisonCache | undefined,
   checkCancelled: () => void,
 ) {
-  const { result, book, intent, old } = plan;
+  const { result, book, intent, old, standaloneId } = plan;
   comparisons.delete(result.instanceId);
   comparisonCache?.delete(result.instanceId);
-  if (old && old.instance.instanceId !== result.instanceId) {
-    comparisons.delete(old.instance.instanceId);
-    comparisonCache?.delete(old.instance.instanceId);
+  if (standaloneId && standaloneId !== result.instanceId) {
+    comparisons.delete(standaloneId);
+    comparisonCache?.delete(standaloneId);
   }
-  if (plan.movedBookId && old) {
-    comparisons.delete(plan.movedBookId);
-    comparisonCache?.delete(plan.movedBookId);
+  if (standaloneId && intent.action === "migrate" && old) {
     // Moving a player's edited book does not turn it into the author's original.
     const original = old.comparison?.baseline;
     if (original) {
@@ -351,15 +349,15 @@ function updateSessionComparison(
         start: null,
         authorTokenEstimate: old.instance.authorTokenEstimate,
       };
-      comparisonCache?.set(plan.movedBookId, old.instance.projectId, result.target.worldbook, movedComparison);
+      comparisonCache?.set(standaloneId, old.instance.projectId, result.target.worldbook, movedComparison);
       checkCancelled();
-      comparisons.set(plan.movedBookId, movedComparison);
+      comparisons.set(standaloneId, movedComparison);
     } else {
       checkCancelled();
     }
     return;
   }
-  if (plan.journalFree && intent.action !== "uninstall") {
+  if (standaloneId && intent.action !== "uninstall") {
     const nextComparison: SessionComparison = {
       character: result.target.character,
       version: intent.project!.version,
@@ -368,9 +366,9 @@ function updateSessionComparison(
       start: plan.start,
       authorTokenEstimate: resolvedAuthorTokenEstimate(intent, old),
     };
-    comparisonCache?.set(result.instanceId, intent.project!.id, result.target.worldbook, nextComparison);
+    comparisonCache?.set(standaloneId, intent.project!.id, result.target.worldbook, nextComparison);
     checkCancelled();
-    comparisons.set(result.instanceId, nextComparison);
+    comparisons.set(standaloneId, nextComparison);
   }
 }
 
@@ -435,7 +433,7 @@ function verifyCompletion(plan: Plan, scan: InstallScan) {
   // expose the same embedded ID. Only a book-only copy elsewhere is unrelated.
   const item = scan.instances.find(
     (i) =>
-      i.instanceId === (plan.movedBookId ?? result.instanceId) &&
+      i.instanceId === (plan.standaloneId ?? result.instanceId) &&
       !(
         intent.action === "uninstall" &&
         location?.worldbook &&
@@ -447,7 +445,8 @@ function verifyCompletion(plan: Plan, scan: InstallScan) {
   );
   const failed = scan.failures.some((f) => affected.has(f.location));
   if (
-    plan.movedBookId &&
+    plan.standaloneId &&
+    intent.action === "migrate" &&
     (item?.location.worldbook !== result.target.worldbook ||
       item?.projectId !== old?.instance.projectId ||
       item?.version !== old?.instance.version ||
@@ -488,16 +487,11 @@ function alreadyApplied(plan: Plan, fresh: Snapshot) {
 
 function desiredStartPackContainer(plan: Plan, current: unknown) {
   const projectId = plan.intent.project?.id ?? plan.old!.instance.projectId;
-  let next = current;
-  for (const extraKey of plan.cleanup.startExtraKeys) {
-    next = deleteExternalPackKey("start", next, extraKey);
-  }
-  return writeExternalPackSlot("start", next, projectId, plan.start);
+  return writeExternalPackSlot("start", current, projectId, plan.start);
 }
 
 function changesOpening(plan: Plan, fresh?: Snapshot) {
   if (plan.keepStart || plan.intent.action === "migrate") return false;
-  if (plan.cleanup.startExtraKeys.length > 0) return true;
   if (fresh && (plan.start || plan.old?.start)) {
     const desired = desiredStartPackContainer(plan, fresh.packs?.start ?? null);
     return stable(fresh.packs?.start ?? null) !== stable(desired);
@@ -517,7 +511,7 @@ async function preflightChanges(host: InstallHost, plan: Plan, fresh: Snapshot) 
     await host.preflightStart?.(fresh.packs?.start, fresh.packs?.start);
   }
   const moving = await verifyBookMove(host, plan, fresh);
-  const touched = touchedBookNames(fresh, old, intent, result.target.worldbook, book, plan.cleanup);
+  const touched = touchedBookNames(fresh, old, result.target.worldbook, book, plan.cleanup);
   for (const name of touched) {
     if (name === moving?.source || name === moving?.target || !fresh.books.has(name)) continue;
     await host.verifyBookSave?.(name);
@@ -600,7 +594,7 @@ export async function applyPlan(
       verifyCompletion(plan, finalScan);
       return { instanceId: result.instanceId, action: intent.action, scan: finalScan };
     }
-    if (!plan.journalFree) recordBeforeCompletion = await persistPending(host, plan, fresh);
+    if (!plan.standaloneId) recordBeforeCompletion = await persistPending(host, plan, fresh);
     checkContext();
     checkCancelled();
     if (target && !fresh.names.includes(target)) {
@@ -669,7 +663,7 @@ export async function applyPlan(
       await applyBooks();
     } else if (
       (intent.action === "uninstall" || (intent.action === "update" && !regex.length)) &&
-      hasLegacyRegexManifestCleanup(fresh, old, intent, plan.cleanup)
+      hasLegacyRegexManifestCleanup(fresh, old, plan.cleanup)
     ) {
       // Remove character regexes before cleaning legacy regex manifests in worldbooks
       // so a failed regex deletion never orphans unowned UUID regexes.
@@ -697,7 +691,7 @@ export async function applyPlan(
         throw new Error("状态未知：角色开局设定写入后重读不一致，请重新扫描");
     }
     if (host.character() !== fresh.character) throw new Error("角色已改变，请重新扫描");
-    if (!plan.journalFree) await persistComplete(host, plan, fresh, recordBeforeCompletion);
+    if (!plan.standaloneId) await persistComplete(host, plan, fresh, recordBeforeCompletion);
     else await cleanupJournalFreeRecords(host, plan, fresh);
     updateSessionComparison(plan, comparisons, host.comparisonCache, checkCancelled);
     const finalScopeWorldbooks = [

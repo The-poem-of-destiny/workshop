@@ -101,6 +101,7 @@ export type Snapshot = {
   bindings: { primary: string | null; additional: string[] };
   records: Record<string, RecordSet>;
   regexRewriteWarning?: string | null;
+  regexSubstitutions?: Record<string, number>;
   globalRegexIds: string[] | null;
 };
 export type Group = {
@@ -159,16 +160,15 @@ export interface ComparisonCache {
 export type CleanupTargets = {
   bookRowsByBook: Map<string, Row[]>;
   regexRows: Row[];
-  startExtraKeys: string[];
   recordIds: string[];
   manifestProjectId?: string;
 };
 export type Plan = {
   keepStart: boolean;
   keepRegex: boolean;
-  journalFree: boolean;
-  // A move receipt identifies the reviewed source. The scan identifies the new location.
-  movedBookId?: string;
+  // A receipt identifies the reviewed source. The scan identifies the native
+  // destination after moving a book or assigning a new regex copy.
+  standaloneId: string | null;
   regexRuleKeys?: Record<string, string>;
   cleanup: CleanupTargets;
   snapshot: Snapshot;
@@ -202,6 +202,7 @@ export interface InstallHost {
   // True only when the raw cache agrees with a fresh server read. Unsupported hosts return false.
   verifyBookSave?(name: string): Promise<boolean>;
   regex(): Row[];
+  regexSubstitutions?(character: string): Record<string, number> | undefined;
   preflightRegex?(before: Row[], after: Row[]): Promise<void>;
   globalRegexIds?(): string[];
   regexRewriteWarning?(character: string | null, rows: readonly Row[]): string | null;
@@ -411,7 +412,12 @@ export function startDifferences(
     .filter((k) => a.get(k) !== b.get(k))
     .map((k) => ({ kind: "start" as const, key: k, before: a.get(k) ?? null, after: b.get(k) ?? null }));
 }
-export function differences(kind: InstallDiff["kind"], before: Row[], after: Row[]): InstallDiff[] {
+export function differences(
+  kind: InstallDiff["kind"],
+  before: Row[],
+  after: Row[],
+  regexSubstitutions?: Record<string, number>,
+): InstallDiff[] {
   const rowEntryKey = (row: Row) => {
     try {
       return identity(row)?.key ?? entryIdentity(String(row.content ?? ""))?.key ?? null;
@@ -427,8 +433,17 @@ export function differences(kind: InstallDiff["kind"], before: Row[], after: Row
     kind === "regex"
       ? String(row.id ?? index)
       : String(rowEntryKey(row) ?? row.extensions?.cw_entry_key ?? row.extra?.cw_entry_key ?? row.uid ?? index);
-  const a = new Map(before.map((row, index) => [key(row, index), stable(canonicalPayload(kind, row))]));
-  const b = new Map(after.map((row, index) => [key(row, index), stable(canonicalPayload(kind, row))]));
+  const entry = (row: Row, index: number): [string, string] => {
+    const payload = canonicalPayload(kind, row);
+    if (kind === "regex" && regexSubstitutions && row.id) {
+      // An omitted option preserves the existing raw value.
+      const mode = row.substitute_regex ?? regexSubstitutions[row.id];
+      if (typeof mode === "number") payload.substitute_regex = mode;
+    }
+    return [key(row, index), stable(payload)];
+  };
+  const a = new Map(before.map(entry));
+  const b = new Map(after.map(entry));
   const changes = [...new Set([...a.keys(), ...b.keys()])]
     .filter((k) => a.get(k) !== b.get(k))
     .map((k) => ({ kind, key: k, before: a.get(k) ?? null, after: b.get(k) ?? null }));

@@ -298,6 +298,68 @@ test("Issue 2B + PR #434: preserves substituteRegex, coerces string placement/de
   assert.deepEqual(state.rawRegex[0].placement, [2, 5]);
   assert.equal(state.rawRegex[0].minDepth, 1);
   assert.equal(state.rawRegex[0].maxDepth, 6);
+
+  const update = {
+    action: "update",
+    instanceId: preview.instanceId,
+    project: { id: "lilith-core", version: "1.6.1", title: "莉莉丝核心", regexKeys: [key] },
+    files: { regex: JSON.stringify([{ ...JSON.parse(regexPayload)[0], substituteRegex: 2 }]) },
+  };
+  const next = await manager.preview(update);
+  assert.match(next.changes[0]?.before ?? "", /"substitute_regex":1/);
+  assert.match(next.changes[0]?.after ?? "", /"substitute_regex":2/);
+  await manager.confirm(next.previewId);
+  assert.equal(state.rawRegex[0].substituteRegex, 2);
+  assert.deepEqual((await manager.preview(update)).changes, []);
+});
+
+test("updating or uninstalling one standalone regex copy leaves its peers and their records intact", async () => {
+  const { state, manager } = makeHarness();
+  const key = "f".repeat(32);
+  state.regex = ["1", "2"].map((copy) =>
+    persistRegex({ id: `cw2_A_${copy.repeat(32)}_${key}`, script_name: copy, find_regex: copy, replace_string: copy }),
+  );
+  const peer = clone(state.regex[1]);
+  const { instances } = await manager.scan();
+  assert.equal(instances.length, 2);
+  const [target, other] = ["1", "2"].map((copy) => instances.find((i) => i.instanceId.includes(copy.repeat(32))));
+  const record = { instance: other, baseline: { book: [], regex: [peer], start: null } };
+  state.records[other.instanceId] = clone(record);
+  const preview = await manager.preview({
+    action: "update",
+    instanceId: target.instanceId,
+    project: { id: "A", version: "2", title: "A", regexKeys: [key] },
+    files: { regex: JSON.stringify([{ id: "r1", scriptName: "rule", findRegex: "x", replaceString: "new" }]) },
+  });
+  assert.ok(preview.changes.every((change) => change.key !== peer.id));
+  await manager.confirm(preview.previewId);
+  assert.equal(state.regex[0].replace_string, "new");
+  assert.deepEqual(state.regex[1], peer);
+  assert.deepEqual(state.records[other.instanceId], record);
+  const removal = await manager.preview({ action: "uninstall", instanceId: target.instanceId });
+  await manager.confirm(removal.previewId);
+  assert.deepEqual(state.regex, [peer]);
+  assert.deepEqual(state.records[other.instanceId], record);
+});
+
+test("upgrading legacy standalone regex reviews the source ID and verifies the new copy on rescan", async () => {
+  const { state, manager } = makeHarness();
+  state.regex = [
+    persistRegex({ id: "creative_workshop:A:v1:k1:1.0", script_name: "old", find_regex: "a", replace_string: "b" }),
+  ];
+  const [{ instanceId }] = (await manager.scan()).instances;
+  const preview = await manager.preview({
+    action: "update",
+    instanceId,
+    project: { id: "A", version: "2", title: "A", regexKeys: ["f".repeat(32)] },
+    files: { regex: JSON.stringify([{ id: "r1", scriptName: "rule", findRegex: "x", replaceString: "new" }]) },
+  });
+  assert.equal(preview.instanceId, instanceId);
+  const receipt = await manager.confirm(preview.previewId);
+  assert.equal(receipt.instanceId, instanceId);
+  assert.equal(receipt.scan.instances.length, 1);
+  assert.equal(receipt.scan.instances[0].state, "clean");
+  assert.equal(receipt.scan.instances[0].version, "2");
 });
 
 test("omitted regexKeys synthesizes deterministic cw2_ IDs without blocking, discloses anomaly when replacing prior keyed rules, while malformed present regexKeys still blocks", async () => {
@@ -333,6 +395,7 @@ test("omitted regexKeys synthesizes deterministic cw2_ IDs without blocking, dis
     files: { regex: JSON.stringify([{ id: "r1", scriptName: "状态栏", findRegex: "x2", replaceString: "y2" }]) },
   });
   assert.ok(second.anomalies?.some((a) => a.kind === "legacy_format" && a.summary.includes("缺少正则跟踪标识")));
+  assert.equal(second.instanceId, scan.instances[0].instanceId);
   await manager.confirm(second.previewId);
   assert.equal(state.regex.length, 1);
   assert.equal(state.regex[0].replace_string, "y2");
@@ -442,7 +505,7 @@ test("duplicate target-owned regex IDs clean up end-to-end via native persistenc
   assert.match(hMixed.state.regex[2].id, /^cw2_mod-mix_[0-9a-f]{32}_c{32}$/);
 });
 
-test("mismatched/corrupted target start pack cleans and overwrites cleanly while corrupted shared dp_content container still hard-blocks", async () => {
+test("start installs repair corrupt slots, preserve nonstandard keys and reject conflicting project IDs or containers", async () => {
   const { state, manager } = makeHarness();
   const packJson = JSON.stringify({
     format: "destiny-start-content",
@@ -478,8 +541,20 @@ test("mismatched/corrupted target start pack cleans and overwrites cleanly while
   await manager.confirm(preview.previewId);
   assert.deepEqual(state.packs.start.user, { keep: "player-preset" });
   assert.deepEqual(state.packs.start.external["third-party"], { id: "third-party", keep: true });
-  assert.equal(state.packs.start.external["mismatched-slot"], undefined);
+  assert.deepEqual(state.packs.start.external["mismatched-slot"], { id: "cw:proj-s", format: "destiny-start-content" });
   assert.equal(state.packs.start.external["cw:proj-s"].id, "cw:proj-s");
+
+  const conflicting = { ...JSON.parse(packJson), id: "cw:other" };
+  state.packs.start.external["cw:proj-s"] = clone(conflicting);
+  await assert.rejects(
+    manager.preview({
+      action: "install",
+      project: { id: "proj-s", version: "2", title: "开局模组" },
+      files: { start: packJson },
+    }),
+    /不同作品/,
+  );
+  assert.deepEqual(state.packs.start.external["cw:proj-s"], conflicting);
 
   // Floor (2a): corrupted shared container still hard-blocks start writes.
   state.packs.start = { user: { keep: "player-preset" }, external: "not-an-object" };

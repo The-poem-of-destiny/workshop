@@ -86,7 +86,7 @@ export function planRuleRemoval(
     const peers = possibleOwners(snapshot, old, "regex_copy", old.regexCopy);
     if (peers.length) {
       const reason = "「" + peers.join("、") + "」可能共用此正则副本。";
-      if (intent.action === "uninstall") {
+      if (intent.action === "uninstall" || !intent.files?.regex) {
         warnings.push(reason + "将保留角色卡正则。");
         return { keepRegex: true, warnings };
       }
