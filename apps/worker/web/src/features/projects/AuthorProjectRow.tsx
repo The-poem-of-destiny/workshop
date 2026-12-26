@@ -125,14 +125,14 @@ export function AuthorProjectRow({
         ref={rowRef}
         type="button"
         className={clsx(
-          "workspace-project-row grid w-full min-w-0 grid-cols-[80px_minmax(0,1fr)_auto] items-center justify-between gap-x-4 gap-y-3.5 rounded-lg border px-4 py-3.5 text-left transition-colors hover:border-border-strong hover:bg-surface-raised max-[900px]:grid-cols-[72px_minmax(0,1fr)] max-[900px]:gap-x-3 max-[900px]:gap-y-2",
+          "workspace-project-row grid w-full min-w-0 grid-cols-[96px_minmax(0,1fr)_auto] items-center justify-between gap-x-4 gap-y-3.5 rounded-lg border px-4 py-3.5 text-left transition-colors hover:border-border-strong hover:bg-surface-raised max-[900px]:grid-cols-[84px_minmax(0,1fr)] max-[900px]:gap-x-3 max-[900px]:gap-y-2",
           selected ? "selected border-accent-border bg-surface-raised" : "border-border bg-surface",
         )}
         aria-disabled={cover.uploading || undefined}
         onClick={cover.activate}
       >
         <span
-          className="grid aspect-[4/3] w-20 grid-cols-1 grid-rows-1 place-items-center overflow-hidden rounded-md border border-border bg-surface-muted text-dim max-[900px]:row-span-2 max-[900px]:w-18"
+          className="grid aspect-video w-24 grid-cols-1 grid-rows-1 place-items-center overflow-hidden rounded-md border border-border bg-surface-muted text-dim max-[900px]:row-span-2 max-[900px]:w-21"
           aria-hidden="true"
         >
           {coverUrl ? (

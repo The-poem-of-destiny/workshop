@@ -65,7 +65,7 @@ export function ProjectVisualsSection({
       <div className="grid grid-cols-1 items-start gap-5 xl:grid-cols-12">
         <section className={`${EDITOR_CARD_CLASS} xl:col-span-7`}>
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h4 className="m-0 text-[15px] font-semibold text-ink">作品封面（4:3 卡片 / 16:9 发现）</h4>
+            <h4 className="m-0 text-[15px] font-semibold text-ink">作品封面（16:9 基准 / 移动端 4:3）</h4>
             <span className="rounded-full border border-white/[0.16] bg-surface-raised px-[9px] py-[2px] text-[11px] text-muted">
               随草稿保存
             </span>
@@ -87,8 +87,8 @@ export function ProjectVisualsSection({
               frozen
                 ? "当前封面只读。"
                 : cover.pending
-                  ? "外框对应 4:3 卡片与列表展示，中间虚线框对应发现页 16:9 裁切；放大后可全方向拖拽构图。可直接点击「更新封面/上传封面」立即保存，或点顶栏「保存草稿」随资料一起保存。"
-                  : "外框对应 4:3 卡片与列表展示，中间虚线框对应发现页 16:9 裁切；放大后可全方向拖拽构图，完成后点击顶栏「保存草稿」生效。"
+                  ? "外框对应 16:9 基准（PC 卡片、列表、详情与发现页），中间 4:3 虚线框为移动端卡片/发现展示区；放大后可全方向拖拽构图。可直接点击「更新封面/上传封面」立即保存，或点顶栏「保存草稿」随资料一起保存。"
+                  : "外框对应 16:9 基准（PC 卡片、列表、详情与发现页），中间 4:3 虚线框为移动端卡片/发现展示区；放大后可全方向拖拽构图，完成后点击顶栏「保存草稿」生效。"
             }
             disabled={busy || frozen}
             currentUrl={coverUrl}
