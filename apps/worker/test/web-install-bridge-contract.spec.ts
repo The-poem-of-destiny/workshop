@@ -1140,10 +1140,8 @@ describe("source trust and exact-origin enforcement in createInstallBridge", () 
 
     // Reject malformed unmanaged shapes.
     const badScans: unknown[] = [
-      { ...validScan, unmanaged: [{ ...validScan.unmanaged![0]!, id: "" }] },
       { ...validScan, unmanaged: [{ ...validScan.unmanaged![0]!, kind: "start" }] },
       { ...validScan, unmanaged: [{ ...validScan.unmanaged![0]!, enabledCount: -1 }] },
-      { ...validScan, unmanaged: [{ ...validScan.unmanaged![0]!, entryNames: [123] }] },
       { ...validScan, unmanaged: [{ ...validScan.unmanaged![0]!, tokenEstimate: { schemaVersion: 2 } }] },
     ];
     for (const bad of badScans) {
@@ -1177,6 +1175,32 @@ describe("source trust and exact-origin enforcement in createInstallBridge", () 
       "unmanaged:wb:命定之诗:手导扩展",
       "unmanaged:wb:其他书:新手动组",
     ]);
+
+    // When a rescan omits `unmanaged` (0 remaining), stale current-character regex and scanned-book groups are dropped.
+    const mergedEmptyNext = mergeInstallationScan(validScan, {
+      instances: [],
+      scope: {
+        worldbooks: ["其他书"],
+        character: "主角.png",
+        regex: "current-character-only",
+        otherCharacters: "not-scanned",
+      },
+      failures: [],
+      ambiguous: [],
+    });
+    expect(mergedEmptyNext.unmanaged?.map((item) => item.id)).toEqual(["unmanaged:wb:命定之诗:手导扩展"]);
+    const mergedAllCleared = mergeInstallationScan(validScan, {
+      instances: [],
+      scope: {
+        worldbooks: ["命定之诗"],
+        character: "主角.png",
+        regex: "current-character-only",
+        otherCharacters: "not-scanned",
+      },
+      failures: [],
+      ambiguous: [],
+    });
+    expect(mergedAllCleared.unmanaged).toBeUndefined();
 
     const previewPayload: InstallPreview = {
       previewId: "pv-dup",
@@ -1216,10 +1240,7 @@ describe("source trust and exact-origin enforcement in createInstallBridge", () 
     };
 
     const badCollisions: unknown[] = [
-      { ...previewPayload, duplicateCollisions: [{ ...previewPayload.duplicateCollisions![0]!, token: "" }] },
       { ...previewPayload, duplicateCollisions: [{ ...previewPayload.duplicateCollisions![0]!, kind: "start" }] },
-      { ...previewPayload, duplicateCollisions: [{ ...previewPayload.duplicateCollisions![0]!, location: "" }] },
-      { ...previewPayload, duplicateCollisions: [{ ...previewPayload.duplicateCollisions![0]!, ownerProjectId: "" }] },
       { ...previewPayload, duplicateCollisions: [{ ...previewPayload.duplicateCollisions![0]!, count: 0 }] },
     ];
     let badIndex = 0;

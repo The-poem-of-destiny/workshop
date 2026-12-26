@@ -3816,6 +3816,42 @@ test("cross-project worldbook duplicate collisions stay untouched by default, pr
       .sort(),
     ["proj-new", "proj-other"],
   );
+
+  // Case 3: In-place update with unchanged own entries + opted-in cross-project collision still executes and prunes ghost index.
+  const hUpdateNoop = harness();
+  const ownInstall = await deliver(hUpdateNoop.manager, {
+    action: "install",
+    targetWorldbook: "A",
+    project: { id: "proj-new", version: "1", projectType: "角色", title: "共享组" },
+    files: { worldbook: JSON.stringify({ entries: [{ uid: 1, name: "同名条目", content: "稳定正文" }] }) },
+  });
+  // Add proj-other's single colliding entry into the same book (simulating prior unchecked install).
+  const otherInstall = await hUpdateNoop.manager.preview({
+    action: "install",
+    targetWorldbook: "A",
+    project: { id: "proj-other", version: "1", projectType: "角色", title: "共享组" },
+    files: { worldbook: JSON.stringify({ entries: [{ uid: 1, name: "同名条目", content: "他人版本" }] }) },
+  });
+  await hUpdateNoop.manager.confirm(otherInstall.previewId);
+  const updatePlan = await hUpdateNoop.manager.preview({
+    action: "update",
+    instanceId: ownInstall.instanceId,
+    project: { id: "proj-new", version: "1", projectType: "角色", title: "共享组" },
+    files: { worldbook: JSON.stringify({ entries: [{ uid: 1, name: "同名条目", content: "稳定正文" }] }) },
+  });
+  assert.equal(updatePlan.duplicateCollisions?.length, 1);
+  await hUpdateNoop.manager.confirm(updatePlan.previewId, {
+    overwriteDuplicateTokens: [updatePlan.duplicateCollisions[0].token],
+  });
+  assert.equal(entries(hUpdateNoop.state.books.A).length, 1);
+  assert.equal(namespace(entries(hUpdateNoop.state.books.A)[0], "workshop_entry")?.project_id, "proj-new");
+  assert.deepEqual(
+    namespace(
+      hUpdateNoop.state.books.A.find((r) => r.name === registryName),
+      "workshop_index",
+    )?.projects.map((p) => p.project_id),
+    ["proj-new"],
+  );
 });
 
 test("untagged exact duplicate-name regex is overwritten without conflicting notice, and cross-project regex collision requires opt-in", async () => {
@@ -3869,6 +3905,26 @@ test("untagged exact duplicate-name regex is overwritten without conflicting not
   assert.equal(preview.duplicateCollisions?.length, 1);
   assert.equal(preview.duplicateCollisions[0].kind, "regex");
   assert.equal(preview.duplicateCollisions[0].ownerProjectId, "proj-other");
+
+  // Default confirm without overwriteDuplicateTokens leaves proj-other's regex untouched while overwriting untagged duplicate.
+  const hUnchecked = keyedHarness();
+  hUnchecked.state.regex = clone(h.state.regex);
+  const pDefault = await hUnchecked.manager.preview({
+    action: "install",
+    project: { id: "proj-new", version: "1", title: "星海物语", regexKeys: [keyNew, keyOther] },
+    files: {
+      regex: JSON.stringify([
+        { id: "r1", scriptName: "无标记同名正则", findRegex: "new-1", replaceString: "n1" },
+        { id: "r2", scriptName: "跨项目同名正则", findRegex: "new-2", replaceString: "n2" },
+      ]),
+    },
+  });
+  await hUnchecked.manager.confirm(pDefault.previewId);
+  assert.ok(hUnchecked.state.regex.some((r) => r.id.startsWith("cw2_proj-other_")));
+  assert.equal(
+    hUnchecked.state.regex.some((r) => r.id === "untagged-exact"),
+    false,
+  );
 
   await h.manager.confirm(preview.previewId, {
     overwriteDuplicateTokens: [preview.duplicateCollisions[0].token],

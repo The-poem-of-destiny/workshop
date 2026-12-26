@@ -110,13 +110,13 @@ export function useInstalledWorkspaceCommands({
             projectFilter: {
               worldbook: group.location.worldbook,
               origin: "workshop",
-              search: group.groupName ?? "[工坊]",
+              search: group.groupName ?? "",
             },
           });
         } else {
           issueInstalledCommand("regexes", {
             regexFilter: {
-              search: group.groupName ?? "[工坊]",
+              search: group.groupName ?? "",
               workshopOnly: true,
             },
           });

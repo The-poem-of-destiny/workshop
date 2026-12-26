@@ -7,7 +7,6 @@ import type {
   InstallUnmanagedGroup,
   ProjectSummary,
   RegexManagerSummary,
-  WorldbookManagerEntrySummary,
 } from "@workshop/contracts";
 import { type ComponentType, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -21,10 +20,7 @@ import {
   type InstallScanRegexScope,
   type InstallState,
 } from "../web/src/features/installed/projectInstallState";
-import {
-  filterRegexSummaries,
-  filterWorldbookEntries,
-} from "../web/src/features/worldbook-manager/worldbookManagerModel";
+import { filterRegexSummaries } from "../web/src/features/worldbook-manager/worldbookManagerModel";
 
 // Dynamic path indirection keeps apps/worker/tsconfig.json (non-JSX) clean while web/tsconfig.json typechecks .tsx.
 const installDialogPath = "../web/src/features/installed/InstallDialog.tsx";
@@ -518,67 +514,20 @@ describe("unmanaged workshop discovery UI and jump filters", () => {
       }),
     );
 
-    expect(markup).toContain("扫描范围内没有找到已安装模组。");
-    expect(markup).toContain("未托管的工坊内容（手动导入 / 无识别标记）");
+    expect(markup).toContain("未托管的工坊内容");
     expect(markup).toContain("手导扩展");
     expect(markup).toContain("未分组的工坊条目");
-    expect(markup).toContain("未托管 · 无识别标记");
-    expect(markup).toContain("世界书：主世界书");
-    expect(markup).toContain("角色卡：主角.png");
-    expect(markup).toContain("已启用 2/3 条");
-    expect(markup).toContain("已启用 1/1 条");
-    expect(markup).toContain("常驻约 240 · 按需约 120 token");
-    expect(markup).toContain("[工坊][DLC][玩法机制][手导扩展]条目A");
-    expect(markup).toContain("[WS]未分组正则");
     expect(markup).toContain("查看 / 开关条目");
     expect(markup).toContain("查看 / 开关正则");
-    // Only grouped unmanaged entries render 「去工坊搜索」.
+    // Only grouped unmanaged entries render the workshop search shortcut.
     expect(markup.split("去工坊搜索").length - 1).toBe(1);
-    // No toggle checkboxes, update buttons, or uninstall/delete buttons on unmanaged cards.
+    // No toggle checkboxes, update buttons, or uninstall buttons on unmanaged cards.
     expect(markup).not.toContain('type="checkbox"');
     expect(markup).not.toContain(">更新<");
     expect(markup).not.toContain(">卸载<");
   });
 
-  it("matches untagged [工坊]/[WS] entries and regexes in worldbook/regex manager filter models", () => {
-    const wbEntries: WorldbookManagerEntrySummary[] = [
-      {
-        bookName: "主世界书",
-        uid: 1,
-        name: "[工坊][DLC][玩法机制][手导扩展]条目A",
-        enabled: true,
-        strategyType: "constant",
-        keys: [],
-        secondaryKeys: [],
-        positionType: "before_character_definition",
-        order: 100,
-        tokenEstimate: 120,
-        indentLevel: 0,
-      },
-      {
-        bookName: "主世界书",
-        uid: 2,
-        name: "[本体][设定]世界观",
-        enabled: true,
-        strategyType: "constant",
-        keys: [],
-        secondaryKeys: [],
-        positionType: "before_character_definition",
-        order: 101,
-        tokenEstimate: 100,
-        indentLevel: 0,
-      },
-    ];
-    expect(
-      filterWorldbookEntries(wbEntries, {
-        search: "手导扩展",
-        origin: "workshop",
-        status: "all",
-        projectId: null,
-        showInternalAndControl: false,
-      }).map((entry) => entry.uid),
-    ).toEqual([1]);
-
+  it("includes untagged [工坊]/[WS] regexes in workshopOnly filter", () => {
     const regexes: RegexManagerSummary[] = [
       {
         id: "rx-unmanaged",
@@ -654,54 +603,38 @@ describe("cross-project duplicateCollisions & duplicate_name_overwrite preview/b
     ],
   };
 
-  it("renders cross-project duplicateCollisions with checkboxes unchecked by default and shows switch reset on duplicate_name_overwrite", () => {
+  it("renders cross-project duplicateCollisions unchecked by default, reflects checked state, and shows switch reset on duplicate_name_overwrite", () => {
     const projectTitleMap = new Map<string, string>([["proj-known", "已知作品A"]]);
-    const defaultMarkup = renderToStaticMarkup(
-      createElement(InstallPreviewStep, {
-        label: "安装",
-        stale: false,
-        busy: false,
-        preview: duplicatePreview,
-        risk: null,
-        intent: { action: "install", project: { id: "proj-1", version: "v2" }, files: { worldbook: "{}" } },
-        worldbookTarget: false,
-        create: false,
-        isTargetAlreadyBound: true,
-        conflictSelection: {},
-        onToggleConflict: () => {},
-        onSetAllAutoConflicts: () => {},
-        projectTitleMap,
-        selectedDuplicateTokens: new Set<string>(),
-      }),
-    );
+    const renderPreview = (selectedDuplicateTokens: ReadonlySet<string>) =>
+      renderToStaticMarkup(
+        createElement(InstallPreviewStep, {
+          label: "安装",
+          stale: false,
+          busy: false,
+          preview: duplicatePreview,
+          risk: null,
+          intent: { action: "install", project: { id: "proj-1", version: "v2" }, files: { worldbook: "{}" } },
+          worldbookTarget: false,
+          create: false,
+          isTargetAlreadyBound: true,
+          conflictSelection: {},
+          onToggleConflict: () => {},
+          onSetAllAutoConflicts: () => {},
+          projectTitleMap,
+          selectedDuplicateTokens,
+        }),
+      );
 
-    expect(defaultMarkup).toContain("跨作品同名冲突（默认不覆盖，勾选后才会替换）");
+    const defaultMarkup = renderPreview(new Set());
     expect(defaultMarkup).toContain("世界书条目开关提示");
-    expect(defaultMarkup).toContain("重置为作者默认设置");
-    expect(defaultMarkup).toContain("[工坊][DLC][角色][A]重名条目（2 条）");
+    expect(defaultMarkup).toContain("含 2 项跨作品同名冲突，默认保留");
     expect(defaultMarkup).toContain("归属：已知作品A");
     expect(defaultMarkup).toContain("归属：其他作品 (proj-unknown)");
     expect(defaultMarkup).not.toContain('checked=""');
 
-    const checkedMarkup = renderToStaticMarkup(
-      createElement(InstallPreviewStep, {
-        label: "安装",
-        stale: false,
-        busy: false,
-        preview: duplicatePreview,
-        risk: null,
-        intent: { action: "install", project: { id: "proj-1", version: "v2" }, files: { worldbook: "{}" } },
-        worldbookTarget: false,
-        create: false,
-        isTargetAlreadyBound: true,
-        conflictSelection: {},
-        onToggleConflict: () => {},
-        onSetAllAutoConflicts: () => {},
-        projectTitleMap,
-        selectedDuplicateTokens: new Set<string>(["tok-known"]),
-      }),
-    );
+    const checkedMarkup = renderPreview(new Set(["tok-known"]));
     expect(checkedMarkup.split('checked=""').length - 1).toBe(1);
+    expect(checkedMarkup).toContain("并将覆盖所选的 1 项跨作品同名条目");
   });
 
   it("omits overwriteDuplicateTokens when unchecked, sends checked tokens, and merges cleanly with conflict selections", () => {

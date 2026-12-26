@@ -431,8 +431,17 @@ export function InstallPreviewStep({
     (intent.action === "update" && visibleChanges.some((change) => change.kind === "worldbook")) ||
     hasWorldbookDuplicateOverwrite;
   const baseBannerText = previewSummary(risk, isUninstall, anomalies.length, overwriteCount, addCount);
-  const bannerText =
-    selectedConflictCount > 0 ? `${baseBannerText}，并将停用 ${selectedConflictCount} 条原卡条目` : baseBannerText;
+  const selectedDuplicateCount = duplicateCollisions.filter((collision) =>
+    selectedDuplicateTokens?.has(collision.token),
+  ).length;
+  const duplicateSuffix =
+    selectedDuplicateCount > 0
+      ? `，并将覆盖所选的 ${selectedDuplicateCount} 项跨作品同名条目`
+      : duplicateCollisions.length > 0
+        ? `（含 ${duplicateCollisions.length} 项跨作品同名冲突，默认保留）`
+        : "";
+  const conflictSuffix = selectedConflictCount > 0 ? `，并将停用 ${selectedConflictCount} 条原卡条目` : "";
+  const bannerText = `${baseBannerText}${duplicateSuffix}${conflictSuffix}`;
   const bindText = isTargetAlreadyBound ? "已绑定到当前角色卡" : "不新增角色卡绑定";
 
   return (

@@ -221,7 +221,7 @@ function buildCollisionEntries(
 }
 
 /** Match untagged or cross-project worldbook rows by exact trimmed name during install/update. */
-export function collectWorldbookDuplicateOverwrites(
+function collectWorldbookDuplicateOverwrites(
   snapshot: Snapshot,
   projectId: string,
   targetBook: string | null,
@@ -232,7 +232,7 @@ export function collectWorldbookDuplicateOverwrites(
   collisionState: DuplicateCollisionCollector,
 ): void {
   if ((intent.action !== "install" && intent.action !== "update") || !targetBook || incomingBook.length === 0) return;
-  const incomingNames = collectTrimmedNames(incomingBook, readWorldbookRowName);
+  const incomingNames = collectTrimmedNames(incomingBook, readTrimmedWorldbookDisplayName);
   const bookRows = snapshot.books.get(targetBook) ?? [];
   if (incomingNames.size === 0 || bookRows.length === 0) return;
 
@@ -243,7 +243,7 @@ export function collectWorldbookDuplicateOverwrites(
 
   for (const row of bookRows) {
     if (alreadyCleaned.has(row) || isIndex(row) || String(row.content ?? "").startsWith(MANIFEST)) continue;
-    const entryName = readWorldbookRowName(row).trim();
+    const entryName = readTrimmedWorldbookDisplayName(row);
     if (!entryName || !incomingNames.has(entryName)) continue;
 
     const ownership = classifyWorldbookRow(row);
@@ -272,7 +272,7 @@ export function collectWorldbookDuplicateOverwrites(
 }
 
 /** Match untagged or cross-project character regexes by exact trimmed name during install/update. */
-export function collectRegexDuplicateOverwrites(
+function collectRegexDuplicateOverwrites(
   snapshot: Snapshot,
   found: Discovery,
   projectId: string,
