@@ -188,7 +188,8 @@ export function useHostConnection({
     requestHostContext("cw:request-context");
   }, [requestHostContext]);
   const invalidateCompatibility = useCallback((): void => {
-    setContext((previous) => (latestHostContext.current = markContextUnverified(previous)));
+    latestHostContext.current = markContextUnverified(latestHostContext.current);
+    setContext(markContextUnverified);
     postToHost({ type: "cw:invalidate-compatibility" });
     requestHostContext("cw:request-context");
   }, [postToHost, requestHostContext]);
