@@ -15,7 +15,6 @@ import {
   releaseDownloads,
   verifyClientBuildToken,
 } from "../storage/distribution.js";
-import { recordProjectChange } from "../storage/project-change-signals.js";
 import {
   getPublishedProject,
   getPublishedVariablePreview,
@@ -51,18 +50,6 @@ export async function projectRecommendation(
   return remove
     ? deleteAdminRecommendation(env.DB, projectId, session.userId, input.projectVersionId)
     : updateAdminRecommendation(env.DB, projectId, session.userId, session.role, input);
-}
-
-export async function projectChangeSignal(
-  env: DataEnv,
-  token: string,
-  input: Parameters<typeof recordProjectChange>[2],
-) {
-  const session = await getSessionByToken(env.DB, token, env.SESSION_HASH_SECRET);
-  if (!session) return { kind: "unauthorized" as const };
-  if (session.banned) return { kind: "banned" as const };
-  if (!session.policyAccepted) return { kind: "policy_required" as const };
-  return recordProjectChange(env.DB, session.userId, input);
 }
 
 export async function projectPreviewTarget(

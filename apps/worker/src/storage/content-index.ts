@@ -5,6 +5,7 @@ import {
   projectEntryIndexDocumentSchema,
 } from "@workshop/contracts";
 import { extractProjectEntries } from "@workshop/domain";
+import { stripWorkshopEntryMetadata } from "@workshop/domain/workshop-entry-metadata";
 import type { ProjectPreviewTarget } from "../data/contracts.js";
 import { parseStoredJson } from "./stored-json.js";
 
@@ -119,7 +120,15 @@ export async function getProjectEntryIndex(db: D1Database, projectId: string): P
     rowId: target.published_version_id,
     versionId: target.published_version_id,
   });
-  return { versionId: target.published_version_id, entries: index.entries };
+  return {
+    versionId: target.published_version_id,
+    entries: index.entries.map(({ kind, entryKey, name, contentLength }) => ({
+      kind,
+      entryKey,
+      name,
+      contentLength,
+    })),
+  };
 }
 
 export async function resolveProjectPreviewTarget(
@@ -162,18 +171,21 @@ export async function loadProjectPreview(r2: R2Bucket, target: ProjectPreviewTar
   } catch {
     return null;
   }
-  const entries = extractProjectEntries(raw, kind).map((ref) => ({
-    key: ref.entryKey,
-    name: entryName(ref.entry, ref.entryKey),
-    behavior: previewBehavior(ref.entry, kind),
-    content:
+  const entries = extractProjectEntries(raw, kind).map((ref) => {
+    const rawContent =
       kind === "regex"
         ? typeof ref.entry.replaceString === "string"
           ? ref.entry.replaceString
           : ""
         : typeof ref.entry.content === "string"
           ? ref.entry.content
-          : "",
-  }));
+          : "";
+    return {
+      key: ref.entryKey,
+      name: entryName(ref.entry, ref.entryKey),
+      behavior: previewBehavior(ref.entry, kind),
+      content: kind === "worldbook" ? stripWorkshopEntryMetadata(rawContent) : rawContent,
+    };
+  });
   return { versionId, kind, entries };
 }

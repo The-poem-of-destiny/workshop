@@ -479,7 +479,7 @@ def main():
     indexes = defaultdict(list)
     for entry in tables.pop("version_entry_index"):
         indexes[entry["version_id"]].append({"kind": entry["kind"], "entryKey": entry["entry_key"],
-            "name": entry["name"], "contentHash": entry["content_hash"], "contentLength": entry["content_length"]})
+            "name": entry["name"], "contentLength": entry["content_length"]})
     for version in tables["project_versions"]:
         ready = version.pop("entry_index_ready")
         version["entry_index"] = stable({"schemaVersion": 1, "entries": sorted(indexes[version["id"]], key=lambda e: (e["kind"], e["entryKey"]))}) if ready else None

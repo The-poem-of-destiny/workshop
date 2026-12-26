@@ -54,7 +54,6 @@ beforeEach(async () => {
     DELETE FROM recommendation_batch_eligibility;
     DELETE FROM recommendation_batch_activations;
     DELETE FROM recommendation_batches;
-    DELETE FROM project_change_signals;
     DELETE FROM project_metrics_daily;
     DELETE FROM download_daily_stats;
     UPDATE projects SET working_version_id=NULL, published_version_id=NULL, published_cover_asset_id=NULL;
@@ -110,7 +109,7 @@ describe("scheduled jobs", () => {
     expect((await readRecommendationBatch(bindings.DB, Date.parse(now)))?.items).toEqual([]);
   });
 
-  it("uses complete UTC 7-day download windows, keeps same-day change signals, and uses rolling 168h exposure", async () => {
+  it("uses complete UTC 7-day download windows and rolling 168h exposure", async () => {
     const refIso = "2026-10-21T12:00:00.000Z";
     const refMs = Date.parse(refIso);
     vi.setSystemTime(new Date(refIso));
@@ -126,15 +125,6 @@ describe("scheduled jobs", () => {
       bindings.DB.prepare(
         "INSERT INTO project_metrics_daily (day_key, project_id, downloads) VALUES ('2026-10-14','p-hot',20),('2026-10-13','p-hot',5)",
       ),
-      // Prior version + same-day change signal must NOT be truncated by source_end_at = today 00:00Z.
-      bindings.DB.prepare(
-        "INSERT INTO project_versions (id,project_id,version_no,title,project_type,created_by,created_at) VALUES ('r-p-hot-prev','p-hot',0,'prev','角色','u-p-hot','2026-08-01T00:00:00.000Z')",
-      ),
-      bindings.DB.prepare(
-        `INSERT INTO project_change_signals
-          (project_id,project_version_id,previous_version_id,previous_manifest_hash,current_manifest_hash,changed_entries,total_entries,reported_at)
-         VALUES ('p-hot','r-p-hot','r-p-hot-prev','h0','h1',10,10,?)`,
-      ).bind(refIso),
       // Activation at ref - 167h (inside rolling 168h window, even though its UTC day is today - 7d).
       bindings.DB.prepare(
         `INSERT INTO recommendation_batches(id,kind,status,scheduled_at,display_start_at,display_end_at,source_start_at,source_end_at,result)
@@ -196,8 +186,6 @@ describe("scheduled jobs", () => {
     expect(item.pool).toBe("hot");
     // Trend reflects 20 vs 5 (NOT 520 vs 5): log1p(20 / (5 + 10)) / 3
     expect(item.contributions.trend).toBeCloseTo(Math.log1p(20 / 15) / 3);
-    // Same-day change signal is preserved.
-    expect(item.contributions.contentChange).toBeCloseTo(0.03);
     // Rolling 168h exposure captures b-167h (4h * 100 = 400 = 1.0 * slotAvgOpportunity -> exposurePressure = 0.5).
     expect(item.contributions.exposurePressure).toBeCloseTo(0.5);
 

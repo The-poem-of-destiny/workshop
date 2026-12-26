@@ -25,7 +25,6 @@ const result = JSON.stringify({
         trend: 0,
         freshness: 0,
         endorsements: 0,
-        contentChange: 0,
         exposurePressure: null,
         categoryConfidence: 0,
         categoryScarcity: 0,

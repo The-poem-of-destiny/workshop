@@ -118,7 +118,7 @@ async function freezeRegexKeys(
   if (previous.length !== base.regex_count) return null;
   if (base.sha256 === sha256) return previous.length === hashes.length ? previous : null;
 
-  // The public index's contentHash only covers the replacement text. Compare
+  // The public entry index does not store regex behavior hashes. Compare
   // against the immutable published file instead of reusing a partial match.
   const bytes = await (await r2.get(base.r2_key))?.arrayBuffer();
   if (!bytes || (await sha256Hex(bytes)) !== base.sha256) return null;

@@ -394,32 +394,3 @@ export async function countRecentMetadataMutations(
     .first<{ total: number }>();
   return count?.total ?? 0;
 }
-
-export async function listVersionsChangeEvidenceRows(db: D1Database, projectId: string, versionIds: [string, string]) {
-  const rows = await db
-    .prepare("SELECT id, manifest_hash, entry_index FROM project_versions WHERE project_id = ? AND id IN (?, ?)")
-    .bind(projectId, versionIds[0], versionIds[1])
-    .all<{ id: string; manifest_hash: string | null; entry_index: string | null }>();
-  return rows.results;
-}
-
-export async function getSubmissionBaselineForVersion(
-  db: D1Database,
-  projectId: string,
-  versionId: string,
-): Promise<string | null> {
-  const row = await db
-    .prepare(`
-      SELECT status, base_published_version_id
-      FROM submissions
-      WHERE project_id = ? AND version_id = ?
-      ORDER BY submitted_at DESC, id DESC
-      LIMIT 1
-    `)
-    .bind(projectId, versionId)
-    .first<{ status: string; base_published_version_id: string | null }>();
-  if (!row || (row.status !== "pending" && row.status !== "checking" && row.status !== "approved")) {
-    return null;
-  }
-  return row.base_published_version_id;
-}

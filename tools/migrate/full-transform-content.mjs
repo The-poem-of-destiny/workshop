@@ -54,7 +54,7 @@ for (const asset of input) {
         name:
           [entry.name, entry.comment, entry.scriptName].find((value) => typeof value === "string" && value.trim()) ||
           entryKey,
-        content_hash: hash(content),
+        ...(asset.verifyLegacyHashes ? { content_hash: hash(content) } : {}),
         content_length: Array.from(content).length,
       };
     });

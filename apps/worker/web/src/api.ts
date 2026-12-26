@@ -438,30 +438,6 @@ export const api = {
       `/api/v1/projects/${encode(id)}/submissions/${encode(submissionId)}/withdraw`,
       { method: "POST", headers: { "if-match": String(rowVersion) } },
     ),
-  reportProjectChange: async (projectId: string, versionId: string) => {
-    type Evidence = {
-      versionId: string;
-      manifestHash: string;
-      index: { entries: Array<{ kind: string; entryKey: string; contentHash: string }> };
-    };
-    const { current, previous } = await requestJson<{ current: Evidence; previous: Evidence }>(
-      `/api/v1/projects/${encode(projectId)}/versions/${encode(versionId)}/change-evidence`,
-    );
-    const before = new Map(previous.index.entries.map((e) => [`${e.kind}:${e.entryKey}`, e.contentHash]));
-    const after = new Map(current.index.entries.map((e) => [`${e.kind}:${e.entryKey}`, e.contentHash]));
-    const keys = new Set([...before.keys(), ...after.keys()]);
-    const changedEntries = [...keys].filter((key) => before.get(key) !== after.get(key)).length;
-    if (!changedEntries) return;
-    await jsonRequest("/api/v1/recommendations/changes", "POST", {
-      projectId,
-      projectVersionId: versionId,
-      previousVersionId: previous.versionId,
-      previousManifestHash: previous.manifestHash,
-      currentManifestHash: current.manifestHash,
-      changedEntries,
-      totalEntries: keys.size,
-    });
-  },
   submitProject: (
     id: string,
     versionId: string,

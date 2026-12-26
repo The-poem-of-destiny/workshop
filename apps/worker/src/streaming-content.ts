@@ -7,6 +7,7 @@ import {
   validateProjectContent,
   WORKSHOP_LIMITS,
 } from "@workshop/domain";
+import { stripWorldbookEntryMetadata } from "@workshop/domain/workshop-entry-metadata";
 
 const MAX_NESTING_DEPTH = 64;
 const MAX_CONTAINER_ITEMS = 2_500;
@@ -101,6 +102,7 @@ export async function validateContentStream(
   const validation = validateProjectContent(raw, kind, context);
   if (!normalize || !validation.valid) return validation;
   const normalized = normalizeUploadedProjectContent(raw, kind, context);
+  if (kind === "worldbook") stripWorldbookEntryMetadata(normalized);
   const bytes = new TextEncoder().encode(JSON.stringify(normalized));
   if (bytes.byteLength > WORKSHOP_LIMITS.projectUploadBytes) {
     return { valid: false, entryCount: 0, error: "添加条目名称标记后文件超过 10 MiB 限制" };

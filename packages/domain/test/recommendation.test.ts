@@ -197,14 +197,6 @@ describe("bounded recommendation selection", () => {
     expect(selected[0]!.projectId).toBe("p100");
   });
 
-  it("preserves the capped reward for valid content updates", () => {
-    const item = {
-      ...candidate(0),
-      contentChange: { changedEntries: 10, totalEntries: 10, reportedAt: "2026-11-02T00:00:00Z" },
-    };
-    expect(selectRecommendations([item], options)[0]!.contributions.contentChange).toBeCloseTo(0.03);
-  });
-
   it("rejects contradictory snapshots and invalid sampling rather than biasing selection", () => {
     expect(() =>
       selectRecommendations([candidate(0), { ...candidate(0), projectVersionId: "other" }], options),

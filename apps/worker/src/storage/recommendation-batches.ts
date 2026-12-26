@@ -271,8 +271,6 @@ export async function buildRecommendationBatch(
   const start = new Date(today - days * DAY_MS).toISOString();
   const end = new Date(today).toISOString();
   const previous = new Date(today - 2 * days * DAY_MS).toISOString();
-  const changeStart = new Date(today - (30 - 1) * DAY_MS).toISOString();
-  const changeEnd = new Date(today + DAY_MS).toISOString();
   const batchId = crypto.randomUUID();
   const admitted = await db
     .prepare(`INSERT INTO recommendation_batches(id,kind,status,scheduled_at,display_start_at,display_end_at,source_start_at,source_end_at,started_at)
@@ -289,24 +287,8 @@ export async function buildRecommendationBatch(
       start: reference.getTime() - days * DAY_MS,
       end: reference.getTime(),
     });
-    const changeRows = await db
-      .prepare(
-        `SELECT project_version_id,changed_entries,total_entries,reported_at FROM project_change_signals
-        WHERE reported_at>=? AND reported_at<? AND project_version_id IN (SELECT value FROM json_each(?))`,
-      )
-      .bind(changeStart, changeEnd, JSON.stringify(candidates.map((candidate) => candidate.projectVersionId)))
-      .all<{ project_version_id: string; changed_entries: number; total_entries: number; reported_at: string }>();
-    const changes = new Map(changeRows.results.map((row) => [row.project_version_id, row]));
     for (const candidate of candidates) {
       candidate.estimatedOpportunity = opportunities.get(candidate.projectId) ?? null;
-      const change = changes.get(candidate.projectVersionId);
-      candidate.contentChange = change
-        ? {
-            changedEntries: change.changed_entries,
-            totalEntries: change.total_entries,
-            reportedAt: change.reported_at,
-          }
-        : null;
     }
     const endorsementTargets: Array<readonly [string, string]> = [];
     for (const candidate of candidates) {

@@ -165,7 +165,22 @@ def segment(value):
 def entries_for(preparation, version_id):
     version = next(row for row in preparation["tables"]["project_versions"] if row["id"] == version_id)
     document = json.loads(version["entry_index"]) if version["entry_index"] is not None else None
-    return sorted(document["entries"], key=lambda row: (row["kind"], row["entryKey"])) if document else []
+    return (
+        sorted(
+            (
+                {
+                    "kind": row["kind"],
+                    "entryKey": row["entryKey"],
+                    "name": row["name"],
+                    "contentLength": row["contentLength"],
+                }
+                for row in document["entries"]
+            ),
+            key=lambda row: (row["kind"], row["entryKey"]),
+        )
+        if document
+        else []
+    )
 
 
 def check_summary(item, projects, versions):

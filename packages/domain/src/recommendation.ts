@@ -34,7 +34,6 @@ export interface RecommendationCandidate {
   totalLikes?: number;
   previousDownloads: number | null;
   estimatedOpportunity: number | null;
-  contentChange?: { changedEntries: number; totalEntries: number; reportedAt: string } | null;
   endorsements: ReadonlyArray<RecommendationCandidateEndorsement>;
 }
 
@@ -61,7 +60,6 @@ export interface RecommendationSelection {
     trend: number;
     freshness: number;
     endorsements: number;
-    contentChange: number;
     exposurePressure: number | null;
     categoryConfidence: number;
     categoryScarcity: number;
@@ -477,12 +475,6 @@ export function selectRecommendations(
             0.05,
           )
         : 0;
-    const change = candidate.contentChange;
-    const contentChange =
-      change && change.changedEntries > 0 && change.totalEntries >= change.changedEntries
-        ? Math.min(0.03, (change.changedEntries / Math.max(1, change.totalEntries)) * 0.03) *
-          Math.exp(-age(change.reportedAt, options.now) / 30)
-        : 0;
     const verified = downloads * 0.55 + likes * 0.25 + percentile * categoryConfidence * 0.12;
     const pool = assignPool(candidate, options.now, newWindowDays, stats, trend, verified);
     const endorsements = computeEndorsementContribution(
@@ -496,7 +488,6 @@ export function selectRecommendations(
       trend,
       freshness,
       endorsements,
-      contentChange,
       exposurePressure,
       categoryConfidence,
       categoryScarcity,
@@ -511,9 +502,7 @@ export function selectRecommendations(
       verified,
       exposurePressure,
     );
-    const score = clamp(
-      base + endorsements + contentChange + categoryScarcity - (exposurePressure ?? 0) * pressureStrength,
-    );
+    const score = clamp(base + endorsements + categoryScarcity - (exposurePressure ?? 0) * pressureStrength);
     return { candidate, pool, score, contributions };
   });
   return drawRecommendations(scored, options, budgetTotal);

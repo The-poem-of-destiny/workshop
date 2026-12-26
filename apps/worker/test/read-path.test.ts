@@ -301,25 +301,47 @@ describe("public read path", () => {
     expect(isStorageQuotaError(new Error("D1_ERROR: row size limit exceeded"))).toBe(false);
   });
 
-  it("serves only published public preview text to authenticated readers", async () => {
+  it("serves only published public preview text to authenticated readers and strips workshop_entry metadata without mutating R2", async () => {
     await seed();
     await bindings.DB.prepare(
       `UPDATE project_versions SET entry_index = '{"schemaVersion":1,"entries":[]}' WHERE id = 'r1'`,
     ).run();
-    await bindings.R2.put(
-      "projects/p1/versions/r1/worldbook.json",
-      JSON.stringify({ entries: [{ uid: 7, name: "Greeting", content: "<p>hello</p>" }] }),
-    );
+    const rawWorldbook = JSON.stringify({
+      entries: [
+        {
+          uid: 7,
+          name: "Greeting",
+          content:
+            "<p>hello</p>\n<%#\ndestined_meta:\n  tag: keep\nworkshop_entry:\n  version: 1\n  project_id: p1\n  entry_key: uid:7\n  version_id: r1\n%>",
+        },
+        {
+          uid: 8,
+          name: "PureMeta",
+          content:
+            "body\n<%#\nworkshop_entry:\n  version: 1\n  project_id: p1\n  entry_key: uid:8\n  version_id: r1\n%>",
+        },
+      ],
+    });
+    await bindings.R2.put("projects/p1/versions/r1/worldbook.json", rawWorldbook);
     const response = await SELF.fetch(
       new URL("/api/v1/projects/p1/preview/worldbook", "https://workshop.test").toString(),
       { headers: { authorization: "Bearer test-token" } },
     );
     expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toMatchObject({
+    const preview = projectPreviewSchema.parse(await response.json());
+    expect(preview).toMatchObject({
       versionId: "r1",
       kind: "worldbook",
-      entries: [{ key: "uid:7", name: "Greeting", content: "<p>hello</p>" }],
+      entries: [
+        { key: "uid:7", name: "Greeting" },
+        { key: "uid:8", name: "PureMeta", content: "body" },
+      ],
     });
+    expect(preview.entries[0]?.content).toContain("<p>hello</p>");
+    expect(preview.entries[0]?.content).toContain("destined_meta:");
+    expect(preview.entries[0]?.content).toContain("tag: keep");
+    expect(preview.entries[0]?.content).not.toContain("workshop_entry");
+    expect(await (await bindings.R2.get("projects/p1/versions/r1/worldbook.json"))?.text()).toBe(rawWorldbook);
     const privateResponse = await SELF.fetch(
       new URL("/api/v1/projects/p2/preview/worldbook", "https://workshop.test").toString(),
       { headers: { authorization: "Bearer test-token" } },
@@ -1018,8 +1040,11 @@ describe("public read path", () => {
       (await SELF.fetch(new URL("/api/v1/projects/p1/entries", "https://workshop.test").toString(), undefined)).status,
     ).toBe(404);
 
+    // Legacy D1 entry_index row with contentHash still reads cleanly without exposing contentHash
     const content = "stored 😀";
-    const contentHash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(content)))]
+    const legacyContentHash = [
+      ...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(content))),
+    ]
       .map((byte) => byte.toString(16).padStart(2, "0"))
       .join("");
     await bindings.DB.prepare("UPDATE project_versions SET entry_index = ? WHERE id = 'r1'")
@@ -1031,7 +1056,7 @@ describe("public read path", () => {
               kind: "worldbook",
               entryKey: "uid:1",
               name: "Stored entry",
-              contentHash,
+              contentHash: legacyContentHash,
               contentLength: Array.from(content).length,
             },
           ],
@@ -1044,26 +1069,29 @@ describe("public read path", () => {
       undefined,
     );
     expect(response.status).toBe(200);
-    await expect(response.json()).resolves.toEqual({
+    const body = (await response.json()) as { versionId: string; entries: Array<Record<string, unknown>> };
+    expect(body).toEqual({
       versionId: "r1",
-      entries: [{ kind: "worldbook", entryKey: "uid:1", name: "Stored entry", contentHash, contentLength: 8 }],
+      entries: [{ kind: "worldbook", entryKey: "uid:1", name: "Stored entry", contentLength: 8 }],
     });
+    expect("contentHash" in body.entries[0]!).toBe(false);
 
+    // New-format entry_index row without contentHash also reads cleanly
     await bindings.DB.prepare(
-      `UPDATE project_versions SET entry_index = '{"schemaVersion":1,"entries":[]}' WHERE id = 'r1'`,
+      `UPDATE project_versions SET entry_index = '{"schemaVersion":1,"entries":[{"kind":"worldbook","entryKey":"uid:2","name":"New entry","contentLength":3}]}' WHERE id = 'r1'`,
     ).run();
-    const empty = await SELF.fetch(
+    const fresh = await SELF.fetch(
       new URL("/api/v1/projects/p1/entries", "https://workshop.test").toString(),
       undefined,
     );
-    expect(await getProjectEntryIndex(bindings.DB, "p1")).toEqual({ versionId: "r1", entries: [] });
+    expect(await getProjectEntryIndex(bindings.DB, "p1")).toEqual({
+      versionId: "r1",
+      entries: [{ kind: "worldbook", entryKey: "uid:2", name: "New entry", contentLength: 3 }],
+    });
     expect([
-      { versionId: "r1", entries: [] },
-      {
-        versionId: "r1",
-        entries: [{ kind: "worldbook", entryKey: "uid:1", name: "Stored entry", contentHash, contentLength: 8 }],
-      },
-    ]).toContainEqual(await empty.json());
+      { versionId: "r1", entries: [{ kind: "worldbook", entryKey: "uid:2", name: "New entry", contentLength: 3 }] },
+      { versionId: "r1", entries: [{ kind: "worldbook", entryKey: "uid:1", name: "Stored entry", contentLength: 8 }] },
+    ]).toContainEqual(await fresh.json());
   });
 
   it("returns authorized downloads only after client version and channel checks", async () => {

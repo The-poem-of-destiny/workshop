@@ -175,7 +175,7 @@ function validateEntryIndex(value) {
     if (typeof entry.kind !== "string" || !ENTRY_KINDS.has(entry.kind)) return `entries[${i}].kind is invalid`;
     if (typeof entry.entryKey !== "string" || entry.entryKey.length === 0) return `entries[${i}].entryKey is invalid`;
     if (typeof entry.name !== "string") return `entries[${i}].name must be a string`;
-    if (typeof entry.contentHash !== "string" || !HEX64.test(entry.contentHash)) {
+    if (entry.contentHash !== undefined && (typeof entry.contentHash !== "string" || !HEX64.test(entry.contentHash))) {
       return `entries[${i}].contentHash is invalid`;
     }
     if (!isNonNegInt(entry.contentLength)) return `entries[${i}].contentLength is invalid`;
@@ -203,7 +203,6 @@ const CONTRIBUTION_NUMERIC_FIELDS = [
   "trend",
   "freshness",
   "endorsements",
-  "contentChange",
   "categoryConfidence",
   "categoryScarcity",
 ];
@@ -218,6 +217,9 @@ function validateBatchContributions(contributions, index) {
     if (!isFiniteNumber(contributions[field])) {
       return `items[${index}].contributions.${field} must be a finite number`;
     }
+  }
+  if (contributions.contentChange !== undefined && !isFiniteNumber(contributions.contentChange)) {
+    return `items[${index}].contributions.contentChange must be a finite number`;
   }
   if (contributions.exposurePressure !== null && !isFiniteNumber(contributions.exposurePressure)) {
     return `items[${index}].contributions.exposurePressure must be a finite number or null`;

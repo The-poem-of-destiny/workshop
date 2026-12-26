@@ -145,7 +145,6 @@ function runDraftWrite(
       if (!result || result.rowVersion !== before + 1) throw new Error();
       const tokenNotice = unmatchedTokenNotice(result);
       apply(result.rowVersion, "authorTokenEstimate" in result ? result.authorTokenEstimate : undefined, tokenNotice);
-      if (submit) void api.reportProjectChange(id, versionId).catch(() => undefined);
       const notice = success + carriedNotice + tokenNotice;
       onNotice(notice);
       await onRefresh({ written: notice, id, versionId, rowVersion: result.rowVersion });
