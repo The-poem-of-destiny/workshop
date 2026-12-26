@@ -1,4 +1,5 @@
 import type { InstallConflictCandidate, InstallConflictPlanItem, InstallPreview } from "@workshop/contracts";
+import { requiresManualConflictReview } from "@workshop/domain/conflict-detection";
 import { describe, expect, it } from "vitest";
 import {
   CONFLICT_AUTO_SELECT_LIMIT,
@@ -7,7 +8,6 @@ import {
   filterConflictCandidates,
   formatConflictCompletionToast,
   initialConflictSelection,
-  requiresManualConflictReview,
   setAllAutoConflictSelections,
   toConfirmConflictOptions,
   toggleConflictSelection,

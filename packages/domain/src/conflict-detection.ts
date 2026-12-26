@@ -12,6 +12,28 @@ export type ConflictMode = "conflict" | "override" | "dependency" | "heuristic";
 export type ConflictTargetKind = "worldbook" | "regex";
 export type ConflictScope = "worldbook" | "character_regex" | "global_regex";
 
+type InstallPreviewRisks = {
+  conflictPlan?: readonly { status: string }[];
+  anomalies?: readonly { summary: string }[];
+  notices?: readonly { message: string }[];
+};
+
+export function requiresManualConflictReview(preview: InstallPreviewRisks): boolean {
+  return Boolean(preview.conflictPlan?.some((item) => item.status === "will_disable" || item.status === "unmatched"));
+}
+
+// Older pages only display and skip batch writes for warnings. New pages
+// recognize these exact mirrors and handle the structured risks separately.
+export function legacyInstallWarnings(preview: InstallPreviewRisks): Set<string> {
+  const warnings = new Set<string>();
+  for (const notice of preview.notices ?? []) warnings.add(notice.message.trim());
+  for (const anomaly of preview.anomalies ?? []) warnings.add(anomaly.summary.trim());
+  if (requiresManualConflictReview(preview)) {
+    warnings.add("有冲突条目需要核对。若页面未提供选择，安装后原条目仍会保留，请手动检查。");
+  }
+  return warnings;
+}
+
 export interface ConflictIncomingWorldbookEntry {
   name: string;
   destinedMeta?: DestinedMeta | null;

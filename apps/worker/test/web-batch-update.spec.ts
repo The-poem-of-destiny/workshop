@@ -190,6 +190,7 @@ describe("bulk updates only write clean, previously selected installations", () 
       instance: edited,
       playerChanges: [{ kind: "worldbook", key: "k1", before: "old", after: "edited" }],
       anomalies: [{ kind: "local_modified", scope: "worldbook", summary: "检测到 1 条本地修改" }],
+      warnings: ["检测到 1 条本地修改"],
     });
     expect((await updateBatchItem(edited, load, optedIn, () => false, { allowLocalChanged: true })).status).toBe(
       "succeeded",
@@ -390,7 +391,7 @@ describe("batch write boundary", () => {
       title: "作品 P",
       load: async () => ({ project: { id: "P", version: "2" }, files: { worldbook: "[]" } }),
     };
-    const anomalyPreview: Partial<InstallPreview> = {
+    const anomalyPreview = {
       ...newBookEntry,
       changes: [
         { kind: "worldbook", key: "e1", before: "old", after: "new" },
@@ -398,8 +399,8 @@ describe("batch write boundary", () => {
       ],
       anomalies: [{ kind: "existing_copy", scope: "worldbook", summary: "目标世界书已存在该作品的 1 条旧条目" }],
       notices: [{ kind: "unknown_ownership", message: "发现 1 条同名未确认归属正则，已保留原样。" }],
-      warnings: ["发现 1 条同名未确认归属正则，已保留原样。"],
-    };
+      warnings: ["发现 1 条同名未确认归属正则，已保留原样。", "目标世界书已存在该作品的 1 条旧条目"],
+    } satisfies Partial<InstallPreview>;
 
     // Unchecked (default): skips cleanly pointing to single preview.
     const defaultBridge = host(anomalyPreview);
@@ -420,6 +421,15 @@ describe("batch write boundary", () => {
     expect(okRes.succeeded).toHaveLength(1);
     expect(okRes.succeeded[0]?.detail).toContain("发现 1 条同名未确认归属正则");
     expect(optInBridge.confirm).toHaveBeenCalledExactlyOnceWith("pending");
+
+    const extraRisk = host({ ...anomalyPreview, warnings: [...anomalyPreview.warnings, "其他未知写入风险"] });
+    const controlsWithRisk = controls();
+    const unsafe = await runBatchQueue(
+      installJobs([item], { ...target, allowOverwriteAnomalies: true }, extraRisk, controlsWithRisk.isCancelled),
+      controlsWithRisk,
+    );
+    expect(unsafe.skipped[0]?.detail).toContain("其他未知写入风险");
+    expect(extraRisk.confirm).not.toHaveBeenCalled();
 
     // Without anomalies, unknown_ownership notice alone never skips batch install.
     const noticeOnlyBridge = host({

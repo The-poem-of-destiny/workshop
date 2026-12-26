@@ -410,6 +410,7 @@ test("same-book install into primary worldbook succeeds without false whole-book
     },
   });
 
+  assert.ok(preview.warnings?.some((message) => message.includes("冲突")));
   const completion = await manager.confirm(preview.previewId, selectAutoMatches(preview));
   assert.equal(completion.conflictReport?.[0]?.status, "disabled");
   assert.equal(completion.conflictReport?.[0]?.location, "主世界书");
