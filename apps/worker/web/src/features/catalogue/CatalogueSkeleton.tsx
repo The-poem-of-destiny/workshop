@@ -86,12 +86,12 @@ export function CatalogueSkeletonCards({
         ) : (
           <div
             key={`sk-card-${slot}`}
-            className="pointer-events-none flex min-w-0 select-none flex-col rounded-xl border border-white/8 bg-[#1c1f27] shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_10px_24px_rgba(0,0,0,0.26)]"
+            className="pointer-events-none @container/card flex min-w-0 select-none flex-col rounded-xl border border-white/8 bg-[#1c1f27] shadow-[inset_0_1px_0_rgba(255,255,255,0.05),0_10px_24px_rgba(0,0,0,0.26)]"
             aria-hidden="true"
           >
             <div className="shrink-0">
               <div
-                className={`${SKELETON_BAR_CLASS} aspect-video w-full rounded-t-[10px] rounded-b-none max-sm:aspect-[4/3]`}
+                className={`${SKELETON_BAR_CLASS} aspect-video w-full rounded-t-[10px] rounded-b-none @max-[245px]/card:aspect-[4/3]`}
               />
             </div>
             <div className="flex flex-1 flex-col gap-2 px-3.5 pt-3 pb-2.5">
