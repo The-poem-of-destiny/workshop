@@ -71,6 +71,7 @@ export function WorldbookTreeTab({
   const [snapshot, setSnapshot] = useState<WorldbookManagerSnapshot | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const busy = loading || saving;
   const [error, setError] = useState<UserFacingError | null>(null);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
 
@@ -165,7 +166,7 @@ export function WorldbookTreeTab({
   // Consume explicit jump from "已安装 -> 查看条目".
   const handledFilterNonce = useRef<number | null>(null);
   useEffect(() => {
-    if (!initialProjectFilter || initialProjectFilter.nonce === handledFilterNonce.current) return;
+    if (busy || !initialProjectFilter || initialProjectFilter.nonce === handledFilterNonce.current) return;
     handledFilterNonce.current = initialProjectFilter.nonce;
     const filterToApply = initialProjectFilter;
     onClearInitialProjectFilter();
@@ -190,6 +191,7 @@ export function WorldbookTreeTab({
     })();
   }, [
     availableBooks,
+    busy,
     confirmDiscardPending,
     effectiveBooks,
     initialProjectFilter,
@@ -302,7 +304,7 @@ export function WorldbookTreeTab({
 
   async function commitChanges(effectivePending: ReadonlyMap<string, boolean>): Promise<void> {
     const changes = buildWorldbookTogglePayload(baseEntries, effectivePending);
-    if (changes.length === 0 || saving) return;
+    if (changes.length === 0 || busy) return;
     const seq = ++loadSeqRef.current;
     setSaving(true);
     setError(null);
@@ -446,11 +448,11 @@ export function WorldbookTreeTab({
                 待保存 {pending.size} 项开关改动（确认后写入酒馆）
               </span>
               <div className="flex flex-wrap items-center gap-2">
-                <Button type="button" size="sm" variant="ghost" disabled={saving} onClick={() => setPending(new Map())}>
+                <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setPending(new Map())}>
                   <RotateCcw className="size-3.5" aria-hidden="true" />
                   撤销改动
                 </Button>
-                <Button type="button" size="sm" variant="default" disabled={saving} onClick={handleRequestSave}>
+                <Button type="button" size="sm" variant="default" disabled={busy} onClick={handleRequestSave}>
                   <Save className="size-3.5" aria-hidden="true" />
                   {saving ? "保存中…" : "确认保存"}
                 </Button>
@@ -494,7 +496,7 @@ export function WorldbookTreeTab({
                     pending={pending}
                     selectedEntryKey={selectedEntryKey}
                     showBookBadge={showBookBadge}
-                    saving={saving}
+                    saving={busy}
                     projectTitleMap={projectTitleMap}
                     relationCountMap={relationCountMap}
                     onToggleExpand={handleToggleExpand}
@@ -521,7 +523,7 @@ export function WorldbookTreeTab({
       <WorldbookImpactDialog
         impactModal={impactModal}
         checkedSuggestions={checkedSuggestions}
-        saving={saving}
+        saving={busy}
         error={error}
         onToggleSuggestion={(key, checked) => {
           setCheckedSuggestions((prev) => {

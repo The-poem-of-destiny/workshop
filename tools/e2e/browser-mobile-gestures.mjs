@@ -1,24 +1,22 @@
 import { assert, closePage, tokens } from "./harness.mjs";
 
-async function pullDownSheet(page, dialog, distance = 190) {
-  const handle = dialog.getByRole("button", { name: "下滑退出", exact: true });
-  await handle.waitFor({ state: "visible" });
+async function pullDownSheet(cdp, dialog, distance = 190) {
+  const handle = dialog.getByRole("button", { name: "下滑退出", exact: true }).getByText("下滑退出");
+  await handle.click({ trial: true });
   const box = await handle.boundingBox();
   assert(box, "dismissible sheet handle has measurable bounds");
   const hx = box.x + box.width / 2;
   const hy = box.y + box.height / 2;
-  await page.mouse.move(hx, hy);
-  await page.mouse.down();
-  await page.mouse.move(hx, hy + distance, { steps: 10 });
-  await page.mouse.up();
+  await dispatchTouchDrag(cdp, hx, hy, hx, hy + distance);
 }
 
-async function dispatchTouchDrag(cdp, x, startY, endY, steps = 8) {
+async function dispatchTouchDrag(cdp, startX, startY, endX, endY, steps = 8) {
   await cdp.send("Input.dispatchTouchEvent", {
     type: "touchStart",
-    touchPoints: [{ x, y: startY, id: 1 }],
+    touchPoints: [{ x: startX, y: startY, id: 1 }],
   });
   for (let step = 1; step <= steps; step++) {
+    const x = startX + ((endX - startX) * step) / steps;
     const y = startY + ((endY - startY) * step) / steps;
     await cdp.send("Input.dispatchTouchEvent", {
       type: "touchMove",
@@ -60,14 +58,18 @@ export async function checkMobileDiscoveryAndDetailSheet(ctx, fixture) {
       // 1. Mobile sidebar: left-swipe close + sticky bottom confirm action.
       await page.getByRole("button", { name: "打开导航与筛选", exact: true }).click();
       const sidebar = page.getByRole("dialog", { name: "工坊导航与筛选", exact: true });
-      await sidebar.waitFor({ state: "visible" });
+      // Visibility flips before the drawer's slide-in ends. Wait for a stable, hittable box.
+      await sidebar.click({ trial: true });
       const sidebarBox = await sidebar.boundingBox();
       assert(sidebarBox, "mobile sidebar has measurable bounds");
       const sy = sidebarBox.y + sidebarBox.height * 0.5;
-      await page.mouse.move(sidebarBox.x + sidebarBox.width * 0.8, sy);
-      await page.mouse.down();
-      await page.mouse.move(sidebarBox.x + sidebarBox.width * 0.1, sy, { steps: 8 });
-      await page.mouse.up();
+      await dispatchTouchDrag(
+        cdp,
+        sidebarBox.x + sidebarBox.width * 0.8,
+        sy,
+        sidebarBox.x + sidebarBox.width * 0.1,
+        sy,
+      );
       await sidebar.waitFor({ state: "hidden" });
 
       await page.getByRole("button", { name: "打开导航与筛选", exact: true }).click();
@@ -81,7 +83,7 @@ export async function checkMobileDiscoveryAndDetailSheet(ctx, fixture) {
       const inbox = page.getByRole("dialog", { name: /收件箱/ });
       await inbox.waitFor({ state: "visible" });
       assert((await inbox.getByRole("button", { name: "返回", exact: true }).count()) === 0, "inbox hides back button");
-      await pullDownSheet(page, inbox, 190);
+      await pullDownSheet(cdp, inbox);
       await inbox.waitFor({ state: "hidden" });
 
       // 3. Mobile Discovery: visually hides thumbnail strip & nav chrome, supports swipe + keyboard + card tap.
@@ -103,17 +105,11 @@ export async function checkMobileDiscoveryAndDetailSheet(ctx, fixture) {
       const box = await surface.boundingBox();
       assert(box, "mobile discovery swipe surface has measurable bounds");
       const midY = box.y + box.height * 0.45;
-      await page.mouse.move(box.x + box.width * 0.8, midY);
-      await page.mouse.down();
-      await page.mouse.move(box.x + box.width * 0.2, midY, { steps: 8 });
-      await page.mouse.up();
+      await dispatchTouchDrag(cdp, box.x + box.width * 0.8, midY, box.x + box.width * 0.2, midY);
       await discovery.getByText("2 / 2", { exact: true }).waitFor();
       const secondHeading = await surface.locator("h3").textContent();
       assert(secondHeading && secondHeading !== firstHeading, "left swipe advances to the second discovery item");
-      await page.mouse.move(box.x + box.width * 0.2, midY);
-      await page.mouse.down();
-      await page.mouse.move(box.x + box.width * 0.8, midY, { steps: 8 });
-      await page.mouse.up();
+      await dispatchTouchDrag(cdp, box.x + box.width * 0.2, midY, box.x + box.width * 0.8, midY);
       await discovery.getByText("1 / 2", { exact: true }).waitFor();
 
       // Keyboard ArrowRight still works in compact mode (WCAG 2.5.1).
@@ -145,31 +141,29 @@ export async function checkMobileDiscoveryAndDetailSheet(ctx, fixture) {
       const readBox = await readingArticle.boundingBox();
       assert(readBox, "preview reading pane has measurable bounds");
       const ry = readBox.y + readBox.height * 0.5;
-      await page.mouse.move(readBox.x + readBox.width * 0.15, ry);
-      await page.mouse.down();
-      await page.mouse.move(readBox.x + readBox.width * 0.85, ry, { steps: 8 });
-      await page.mouse.up();
+      await dispatchTouchDrag(cdp, readBox.x + readBox.width * 0.15, ry, readBox.x + readBox.width * 0.85, ry);
       await backToList.waitFor({ state: "hidden" });
-      await pullDownSheet(page, preview, 190);
+      await pullDownSheet(cdp, preview);
       await preview.waitFor({ state: "hidden" });
       assert(await detail.isVisible(), "closing mobile preview keeps project detail open");
 
       // 5. Mobile Detail Sheet: short handle pull snaps back; real touch pull on scrollBody
       // yields when scrolled down and dismisses once at scrollTop === 0, restoring focus to cover button.
-      await pullDownSheet(page, detail, 28);
+      await pullDownSheet(cdp, detail, 28);
       assert(await detail.isVisible(), "short pull below threshold keeps mobile detail open");
       const scrollBody = detail.locator("div.overflow-y-auto").first();
       const bodyBox = await scrollBody.boundingBox();
       assert(bodyBox, "detail scroll body has measurable bounds");
+      const bodyX = bodyBox.x + bodyBox.width * 0.5;
       await scrollBody.evaluate((el) => {
         el.scrollTop = 180;
       });
-      await dispatchTouchDrag(cdp, bodyBox.x + bodyBox.width * 0.5, bodyBox.y + 80, bodyBox.y + 280);
+      await dispatchTouchDrag(cdp, bodyX, bodyBox.y + 80, bodyX, bodyBox.y + 280);
       assert(await detail.isVisible(), "touch pull while scrolled down does not dismiss sheet");
       await scrollBody.evaluate((el) => {
         el.scrollTop = 0;
       });
-      await dispatchTouchDrag(cdp, bodyBox.x + bodyBox.width * 0.5, bodyBox.y + 80, bodyBox.y + 290);
+      await dispatchTouchDrag(cdp, bodyX, bodyBox.y + 80, bodyX, bodyBox.y + 290);
       await detail.waitFor({ state: "hidden" });
       const coverFocused = await discovery
         .getByRole("button", { name: `查看 ${fixture.title} 详情`, exact: true })

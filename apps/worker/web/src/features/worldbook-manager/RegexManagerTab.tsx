@@ -179,6 +179,7 @@ export function RegexManagerTab({
   const [snapshot, setSnapshot] = useState<RegexManagerSnapshot | null>(null);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const busy = loading || saving;
   const [error, setError] = useState<UserFacingError | null>(null);
   const [saveNotice, setSaveNotice] = useState<string | null>(null);
   const [search, setSearch] = useState("");
@@ -264,7 +265,7 @@ export function RegexManagerTab({
   );
 
   async function handleSave(): Promise<void> {
-    if (!snapshot?.character || saving) return;
+    if (!snapshot?.character || busy) return;
     const changes = buildRegexTogglePayload(baseCharRegexes, pending);
     if (changes.length === 0) return;
     const seq = ++loadSeqRef.current;
@@ -331,13 +332,7 @@ export function RegexManagerTab({
             </Badge>
           ) : null}
         </div>
-        <Button
-          type="button"
-          size="sm"
-          variant="secondary"
-          disabled={loading || saving}
-          onClick={() => void handleRefreshClick()}
-        >
+        <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={() => void handleRefreshClick()}>
           <RefreshCcw
             aria-hidden="true"
             className={clsx("size-3.5", loading && "animate-spin motion-reduce:animate-none")}
@@ -398,7 +393,7 @@ export function RegexManagerTab({
             待保存 {pending.size} 项角色正则改动（仅修改当前角色卡）
           </span>
           <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" size="sm" variant="ghost" disabled={saving} onClick={() => setPending(new Map())}>
+            <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setPending(new Map())}>
               <RotateCcw className="size-3.5" aria-hidden="true" />
               撤销改动
             </Button>
@@ -406,7 +401,7 @@ export function RegexManagerTab({
               type="button"
               size="sm"
               variant="default"
-              disabled={saving || !snapshot?.character}
+              disabled={busy || !snapshot?.character}
               onClick={() => void handleSave()}
             >
               <Save className="size-3.5" aria-hidden="true" />
@@ -498,7 +493,7 @@ export function RegexManagerTab({
                     item={item}
                     editable
                     isPending={pending.has(item.id)}
-                    saving={saving}
+                    saving={busy}
                     projectTitle={item.workshopProjectId ? (projectTitleMap.get(item.workshopProjectId) ?? null) : null}
                     onToggle={(enabled) => {
                       setSaveNotice(null);
