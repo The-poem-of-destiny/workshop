@@ -1,5 +1,7 @@
 # 自定义域名、缓存与资源消耗上线计划
 
+状态（2026-12-26）：已为生产公开资源域 `assets.poem-of-destiny.3378469.xyz` 补齐与 `assets-staging` 同款的两条 Zone Cache Rules（`/immutable/*`：边缘 200 30 天、403/404 5 分钟；`/covers/*`：边缘 200 60 秒、400–599 不缓存、禁用 `stale-while-updating`，浏览器保持 `public, max-age=0, must-revalidate`），GET 探针已确认 `MISS → HIT`。以下保留 2026-11-23 staging 基线说明。
+
 状态（2026-11-23）：`staging` 已在 `d7deb9d` 跑通 `deploy-staging` 全链部署与验证（98/98 schema 对象、Worker 部署、客户端与公开图双桶分发及 smoke）；现行公开资源桶为 `workshop-img-staging`（`assets-staging.poem-of-destiny.3378469.xyz`）与 `workshop-img-prod`（`assets.poem-of-destiny.3378469.xyz`），同时承载公开封面／画廊／横幅副本以及 `client/v/<sha>/index.js`（`public, max-age=31536000, immutable`）与 `client/<channel>/index.js`（`public, max-age=300`）。`production` D1/R2 预装载已完成（含 `workshop-img-prod` 531 张公开封面），待首次 `v*` 生产切换与真实流量观察窗口完成最终实耗验收。沿用 [D-49](decisions.md#d-49-分类-ttl-cache-api) 与 [D-53](decisions.md#d-53-上线前架构收敛与条款替代汇总)；本计划不改变[人工门槛](user-actions.md)和[发布安全流程](../../operations/deployment-safety.md)。
 
 ## 历史 Staging 执行记录（2026-11-19，已被 2026-11-23 状态替代）

@@ -101,10 +101,13 @@ beforeEach(async () => {
 });
 
 describe("user inbox notifications", () => {
-  it("marks notification GET endpoints read-only and write endpoint barrier-guarded", () => {
+  it("marks notification and pure read-only GET endpoints read-only and write-capable endpoints barrier-guarded", () => {
     expect(isReadOnlyRequest("GET", "/api/v1/me/notifications")).toBe(true);
     expect(isReadOnlyRequest("GET", "/api/v1/me/notifications/unread")).toBe(true);
     expect(isReadOnlyRequest("POST", "/api/v1/me/notifications/read")).toBe(false);
+    expect(isReadOnlyRequest("GET", "/api/v1/turnstile/config")).toBe(true);
+    expect(isReadOnlyRequest("GET", "/api/v1/public-assets/covers/abc.webp")).toBe(true);
+    expect(isReadOnlyRequest("GET", "/api/v1/assets/covers/abc.webp")).toBe(false);
   });
 
   it("notifies author on auto-publish, manual approve, and manual reject without leaking reviewer identity", async () => {

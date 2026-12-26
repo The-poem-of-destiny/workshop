@@ -377,6 +377,17 @@ async function createHostHarness(options = {}) {
   hostWin.parent = hostWin;
   hostWin.window = hostWin;
 
+  let timeOffsetMs = 0;
+  class SandboxDate extends Date {
+    constructor(...args) {
+      if (args.length === 0) super(Date.now() + timeOffsetMs);
+      else super(...args);
+    }
+    static now() {
+      return Date.now() + timeOffsetMs;
+    }
+  }
+
   const sandbox = {
     window: hostWin,
     self: hostWin,
@@ -391,6 +402,7 @@ async function createHostHarness(options = {}) {
     $: fakeJQuery,
     SillyTavern: hostWin.SillyTavern,
     URL,
+    Date: SandboxDate,
     TextEncoder,
     AbortController,
     AbortSignal,
@@ -531,6 +543,16 @@ async function createHostHarness(options = {}) {
     },
     setCompatHandler: (fn) => {
       compatHandler = fn;
+    },
+    advanceTime: (ms) => {
+      timeOffsetMs += ms;
+    },
+    invalidateCompat: () => {
+      dispatchMessage({
+        origin: WORKSHOP_ORIGIN,
+        source: frame.contentWindow,
+        data: { type: "cw:invalidate-compatibility" },
+      });
     },
     getHostFetchCalls: () => hostFetchCalls,
     clearHostFetchCalls: () => {
@@ -933,6 +955,7 @@ test("compatibility checks map all server/network states accurately and block no
 
   for (const tc of cases) {
     h.setCompatHandler(tc.handler);
+    h.invalidateCompat();
     const ctx = await h.sendFromFrame({ type: "cw:request-context" });
     assert.equal(ctx.connected, true, tc.name);
     assert.deepEqual(ctx.installCompatibility, tc.expected, tc.name);
@@ -984,8 +1007,9 @@ test("local operations honor verifiedFrame across transient unverified network b
   assert.equal(installConfirm.ok, true);
   const instanceId = installConfirm.result.instanceId;
 
-  // 2. Simulate transient network failure (unverified).
+  // 2. Simulate transient network failure (unverified) after the 5-min positive cache expires.
   h.setCompatHandler(async () => ({ ok: false, status: 502, json: async () => ({}) }));
+  h.advanceTime(5 * 60_000 + 1);
   const ctxDuringBlip = await h.sendFromFrame({ type: "cw:request-context" });
   assert.equal(ctxDuringBlip.installCompatibility?.state, "unverified");
 
@@ -1055,6 +1079,7 @@ test("local operations honor verifiedFrame across transient unverified network b
         ...(reason === "version_mismatch" ? { required: "9.9.9" } : {}),
       }),
     }));
+    h.advanceTime(5 * 60_000 + 1);
     const revokedCtx = await h.sendFromFrame({ type: "cw:request-context" });
     assert.equal(revokedCtx.installCompatibility?.state, reason);
 
@@ -1138,6 +1163,7 @@ test("confirm-install tags writeOutcome: not_started only on pre-write rejection
           });
       }),
   );
+  h.invalidateCompat();
   const driftedConfirmPromise = h.sendFromFrame({
     type: "cw:confirm-install",
     installWriteProtocol: INSTALL_WRITE_PROTOCOL,
@@ -1154,6 +1180,7 @@ test("confirm-install tags writeOutcome: not_started only on pre-write rejection
 
   // Restore origin and test overlay closed while verifyFrame is in flight -> zero writes, no reply to closed frame.
   h.setWorkshopOriginOverride("");
+  h.invalidateCompat();
   let releaseClosedCompat;
   let notifyClosedCompatEntered;
   const closedCompatEntered = new Promise((resolve) => {
@@ -1254,6 +1281,141 @@ test("confirm-install tags writeOutcome: not_started only on pre-write rejection
   });
   assert.equal(convertFail.ok, false);
   assert.equal(convertFail.writeOutcome, undefined);
+});
+
+test("reuses positive compatibility result across ready/preview/confirm until cw:invalidate-compatibility clears it", async () => {
+  const h = await createHostHarness();
+  h.openOverlay();
+  h.resetCompatCalls();
+
+  const ready = await h.sendFromFrame({ type: "cw:ready" });
+  assert.equal(ready.installCompatibility?.state, "compatible");
+  const preview = await h.sendFromFrame({
+    type: "cw:preview-install",
+    installWriteProtocol: INSTALL_WRITE_PROTOCOL,
+    intent: makeBookIntent(),
+  });
+  assert.equal(preview.ok, true);
+  const confirm = await h.sendFromFrame({
+    type: "cw:confirm-install",
+    installWriteProtocol: INSTALL_WRITE_PROTOCOL,
+    previewId: preview.result.previewId,
+  });
+  assert.equal(confirm.ok, true);
+  assert.equal(h.getCompatCalls(), 1);
+
+  h.setCompatHandler(async (url) => ({
+    ok: true,
+    json: async () => ({
+      channel: new URL(String(url)).searchParams.get("channel"),
+      compatible: false,
+      reason: "version_mismatch",
+      required: "9.9.9",
+    }),
+  }));
+  h.invalidateCompat();
+  const afterInvalidate = await h.sendFromFrame({ type: "cw:request-context" });
+  assert.equal(afterInvalidate.installCompatibility?.state, "version_mismatch");
+  assert.equal(h.getCompatCalls(), 2);
+});
+
+test("stale in-flight compatibility probe cannot resurrect verifiedFrame or authorize writes after invalidation", async () => {
+  const h = await createHostHarness({
+    books: { BookA: [], BookB: [] },
+  });
+  h.openOverlay();
+
+  // 1. Slow probe P1 starts before invalidation; P2 resolves version_mismatch after invalidation; P1 resolves late with compatible.
+  let releaseP1;
+  let notifyP1Entered;
+  const p1Entered = new Promise((resolve) => {
+    notifyP1Entered = resolve;
+  });
+  h.setCompatHandler(
+    (url) =>
+      new Promise((resolve) => {
+        notifyP1Entered();
+        releaseP1 = () =>
+          resolve({
+            ok: true,
+            json: async () => ({
+              channel: new URL(String(url)).searchParams.get("channel"),
+              compatible: true,
+              required: CLIENT_VERSION,
+            }),
+          });
+      }),
+  );
+  h.dispatchMessage({
+    origin: WORKSHOP_ORIGIN,
+    source: h.getFrame().contentWindow,
+    data: { type: "cw:request-context", requestId: "stale-probe" },
+  });
+  await p1Entered;
+
+  h.invalidateCompat();
+  h.setCompatHandler(async (url) => ({
+    ok: true,
+    json: async () => ({
+      channel: new URL(String(url)).searchParams.get("channel"),
+      compatible: false,
+      reason: "version_mismatch",
+      required: "9.9.9",
+    }),
+  }));
+  const p2 = await h.sendFromFrame({ type: "cw:request-context" });
+  assert.equal(p2.installCompatibility?.state, "version_mismatch");
+
+  releaseP1();
+  for (let i = 0; i < 8; i += 1) await Promise.resolve();
+  assert.equal(
+    h.posted.some((msg) => msg.payload?.type === "cw:context" && msg.payload?.requestId === "stale-probe"),
+    false,
+    "stale pre-invalidation cw:context reply must be dropped",
+  );
+
+  h.setCompatHandler(async () => ({ ok: false, status: 500, json: async () => ({}) }));
+  const blockedConvert = await h.sendFromFrame({
+    type: "cw:convert-legacy",
+    installWriteProtocol: INSTALL_WRITE_PROTOCOL,
+    worldbooks: ["BookA", "BookB"],
+  });
+  assert.equal(blockedConvert.ok, false);
+  assert.match(blockedConvert.message, /无法确认当前客户端可安装/);
+
+  // 2. An in-flight preview-install started before invalidation must be rejected even if its probe resolves compatible.
+  let releasePreviewProbe;
+  let notifyPreviewProbeEntered;
+  const previewProbeEntered = new Promise((resolve) => {
+    notifyPreviewProbeEntered = resolve;
+  });
+  h.setCompatHandler(
+    (url) =>
+      new Promise((resolve) => {
+        notifyPreviewProbeEntered();
+        releasePreviewProbe = () =>
+          resolve({
+            ok: true,
+            json: async () => ({
+              channel: new URL(String(url)).searchParams.get("channel"),
+              compatible: true,
+              required: CLIENT_VERSION,
+            }),
+          });
+      }),
+  );
+  const previewPromise = h.sendFromFrame({
+    type: "cw:preview-install",
+    installWriteProtocol: INSTALL_WRITE_PROTOCOL,
+    intent: makeBookIntent(),
+  });
+  await previewProbeEntered;
+  h.invalidateCompat();
+  releasePreviewProbe();
+  const previewResult = await previewPromise;
+  assert.equal(previewResult.ok, false);
+  assert.match(previewResult.message, /无法确认当前客户端可安装/);
+  assert.equal(h.getWorldbookWrites(), 0);
 });
 
 test("manualStorage verifies same-origin /api/users/me with CSRF headers and rejects non-OK, timeout, invalid payload, drift, and localManual guard violations", async () => {

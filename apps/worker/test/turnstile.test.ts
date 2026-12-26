@@ -1,6 +1,8 @@
 import { env, SELF } from "cloudflare:test";
 import { CURRENT_POLICY_VERSION } from "@workshop/domain";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { canonicalPublicRequest, PUBLIC_READ_PATH } from "../src/cache/public-cache";
+import { CachedReads } from "../src/data/cached-reads";
 import type { DataEnv } from "../src/data/storage-guard";
 import { turnstilePublicConfig, verifyTurnstileRequest } from "../src/http/turnstile";
 import {
@@ -184,6 +186,16 @@ afterAll(() => {
   Object.assign(bindings, originalSettings);
 });
 
+async function fetchHomeUncached(): Promise<Response> {
+  const classified = canonicalPublicRequest("GET", new URL(`${ORIGIN}/api/v1/home`));
+  if (classified.kind !== "public") throw new Error("Expected public home");
+  const worker = new CachedReads({ props: { kind: "public", read: classified.read } } as unknown as ExecutionContext, {
+    ...bindings,
+    CACHE_TTL_PUBLIC_SECONDS: "0",
+  });
+  return worker.fetch(new Request(`https://cached.workshop.invalid${PUBLIC_READ_PATH}`));
+}
+
 describe("Turnstile configuration & CORS", () => {
   it("reports disabled config unless both site key and secret key are set", async () => {
     expect(turnstilePublicConfig({})).toEqual({ enabled: false, siteKey: null });
@@ -197,10 +209,20 @@ describe("Turnstile configuration & CORS", () => {
     expect(enabledRes.status).toBe(200);
     expect(await enabledRes.json()).toEqual({ enabled: true, siteKey: TEST_SITE_KEY });
 
+    const enabledHomeRes = await fetchHomeUncached();
+    expect(enabledHomeRes.status).toBe(200);
+    const enabledHome = (await enabledHomeRes.json()) as { turnstile?: unknown };
+    expect(enabledHome.turnstile).toEqual({ enabled: true, siteKey: TEST_SITE_KEY });
+
     bindings.TURNSTILE_SECRET_KEY = "";
     const disabledRes = await SELF.fetch(`${ORIGIN}/api/v1/turnstile/config`);
     expect(disabledRes.status).toBe(200);
     expect(await disabledRes.json()).toEqual({ enabled: false, siteKey: null });
+
+    const disabledHomeRes = await fetchHomeUncached();
+    expect(disabledHomeRes.status).toBe(200);
+    const disabledHome = (await disabledHomeRes.json()) as { turnstile?: unknown };
+    expect(disabledHome.turnstile).toEqual({ enabled: false, siteKey: null });
   });
 
   it("advertises x-turnstile-token in CORS preflight", async () => {

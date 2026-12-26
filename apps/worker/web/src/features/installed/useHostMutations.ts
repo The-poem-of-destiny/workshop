@@ -1,7 +1,14 @@
 import type { InstallInstance, InstallIntent } from "@workshop/contracts";
 import type { ConflictProjectRequirements } from "@workshop/domain";
 import { useEffect, useRef, useState } from "react";
-import { api, formatUserErrorDetail, type MeResponse, type ProjectDetail, type ProjectSummary } from "../../api";
+import {
+  ApiError,
+  api,
+  formatUserErrorDetail,
+  type MeResponse,
+  type ProjectDetail,
+  type ProjectSummary,
+} from "../../api";
 import type { ToastInput } from "../../components/ui/toast";
 import type { InstallBridge, InstallCompletion } from "../../lib/install-bridge";
 import { writeCachedAuthorTokenEstimate } from "./authorTokenEstimateCache";
@@ -28,6 +35,7 @@ type HostMutationOptions = {
   pushToast: (input: ToastInput) => void;
   dismissToastByKey: (dedupeKey: string) => void;
   requestHostContext: (type?: "cw:ready" | "cw:request-context") => void;
+  invalidateCompatibility: () => void;
   onCompleted: (result: InstallCompletion) => void;
 };
 
@@ -40,6 +48,7 @@ type ActiveHostRunner = {
   setError: (message: string | null, detail?: string | null) => void;
   pushToast: (input: ToastInput) => void;
   requestHostContext: (type?: "cw:ready" | "cw:request-context") => void;
+  invalidateCompatibility: () => void;
   onCompleted: (result: InstallCompletion) => void;
   isBusy: () => boolean;
   setBusy: (busy: boolean) => void;
@@ -59,10 +68,20 @@ let activeHostRunner: ActiveHostRunner | null = null;
 async function fetchProjectFiles(
   project: ProjectSummary,
   clientAuth: { version: string; channel: "stable" | "staging" | "compatibility"; buildToken: string },
+  invalidateCompatibility: () => void,
 ) {
   if (!project.publishedVersionId) throw new Error("未找到所选版本，请刷新后重试。");
-  const payload = await api.acquisitions(project.id, project.publishedVersionId, clientAuth);
-  const files = await downloadRelease(project, payload, api.downloadFile);
+  let payload: Awaited<ReturnType<typeof api.acquisitions>>;
+  let files: Awaited<ReturnType<typeof downloadRelease>>;
+  try {
+    payload = await api.acquisitions(project.id, project.publishedVersionId, clientAuth);
+    files = await downloadRelease(project, payload, api.downloadFile);
+  } catch (reason) {
+    if (reason instanceof ApiError && (reason.status === 426 || reason.code === "upgrade_required")) {
+      invalidateCompatibility();
+    }
+    throw reason;
+  }
   const authorTokenEstimate =
     payload.project.authorTokenEstimate === undefined
       ? (project.authorTokenEstimate ?? null)
@@ -129,7 +148,7 @@ export function ensureBatchLogin(): boolean {
 function loadBatchProject(runner: ActiveHostRunner, project: ProjectSummary) {
   const clientAuth = runner.getClientAuth();
   if (!clientAuth) throw new Error(runner.getInstallBlock() ?? "未能通过官方客户端脚本校验，请从酒馆内重新打开工坊。");
-  return fetchProjectFiles(project, clientAuth);
+  return fetchProjectFiles(project, clientAuth, runner.invalidateCompatibility);
 }
 
 async function withBatchRunner(
@@ -205,6 +224,7 @@ export function useHostMutations({
   pushToast,
   dismissToastByKey,
   requestHostContext,
+  invalidateCompatibility,
   onCompleted,
 }: HostMutationOptions) {
   const [installing, setInstalling] = useState(false);
@@ -235,6 +255,7 @@ export function useHostMutations({
     setError,
     pushToast,
     requestHostContext,
+    invalidateCompatibility,
     onCompleted,
     isBusy: () => hostMutationPending.current || currentInstallTarget.current !== null,
     setBusy: (busy: boolean) => {
@@ -252,6 +273,7 @@ export function useHostMutations({
       setError: (message, detail) => runnerRef.current?.setError(message, detail),
       pushToast: (input) => runnerRef.current?.pushToast(input),
       requestHostContext: (type) => runnerRef.current?.requestHostContext(type),
+      invalidateCompatibility: () => runnerRef.current?.invalidateCompatibility(),
       onCompleted: (result) => runnerRef.current?.onCompleted(result),
       isBusy: () => runnerRef.current?.isBusy() ?? false,
       setBusy: (busy) => runnerRef.current?.setBusy(busy),
@@ -301,7 +323,7 @@ export function useHostMutations({
         setError(getInstallBlock() ?? "未能通过官方客户端脚本校验，请从酒馆内重新打开工坊。");
         return;
       }
-      const { project: projectMeta, files } = await fetchProjectFiles(project, clientAuth);
+      const { project: projectMeta, files } = await fetchProjectFiles(project, clientAuth, invalidateCompatibility);
       if (currentUser.current?.id !== user.id || currentBridge.current !== activeBridge) return;
       const blocked = getInstallBlock();
       if (blocked) {

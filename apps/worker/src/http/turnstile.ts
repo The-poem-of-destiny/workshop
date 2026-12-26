@@ -1,6 +1,14 @@
+import { resolveTurnstilePublicConfig } from "@workshop/domain";
 import type { Context } from "hono";
 import { dataClient } from "../data-client.js";
 import type { Env } from "../env";
+
+export function turnstilePublicConfig(env: Pick<Env, "TURNSTILE_SITE_KEY" | "TURNSTILE_SECRET_KEY">): {
+  enabled: boolean;
+  siteKey: string | null;
+} {
+  return resolveTurnstilePublicConfig(env.TURNSTILE_SITE_KEY, env.TURNSTILE_SECRET_KEY);
+}
 
 const SITEVERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 const MAX_TOKEN_LENGTH = 2048;
@@ -8,18 +16,6 @@ const tokenEncoder = new TextEncoder();
 
 export const TURNSTILE_HEADER = "x-turnstile-token";
 export const TURNSTILE_REQUIRED_MESSAGE = "请先完成人机验证后再继续。";
-
-export function turnstilePublicConfig(env: Pick<Env, "TURNSTILE_SITE_KEY" | "TURNSTILE_SECRET_KEY">): {
-  enabled: boolean;
-  siteKey: string | null;
-} {
-  const siteKey = env.TURNSTILE_SITE_KEY?.trim() || "";
-  const secretKey = env.TURNSTILE_SECRET_KEY?.trim() || "";
-  if (!siteKey || !secretKey) {
-    return { enabled: false, siteKey: null };
-  }
-  return { enabled: true, siteKey };
-}
 
 function resolveDataClient(c: Context<{ Bindings: Env }>) {
   try {

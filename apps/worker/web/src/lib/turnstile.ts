@@ -41,6 +41,15 @@ export function registerTurnstileInteractiveRequester(requester: InteractiveRequ
   interactiveRequester = requester;
 }
 
+export function seedTurnstileConfig(config: TurnstileConfig | undefined): void {
+  if (!config || configPromise) return;
+  const normalized: TurnstileConfig = {
+    enabled: config.enabled === true && typeof config.siteKey === "string" && config.siteKey.length > 0,
+    siteKey: typeof config.siteKey === "string" && config.siteKey.length > 0 ? config.siteKey : null,
+  };
+  configPromise = Promise.resolve(normalized);
+}
+
 export function loadTurnstileConfig(): Promise<TurnstileConfig> {
   if (!configPromise) {
     configPromise = fetch("/api/v1/turnstile/config", { credentials: "omit", headers: { accept: "application/json" } })

@@ -62,6 +62,7 @@ export function isReadOnlyRequest(method: string, pathname: string): boolean {
 
   switch (pathname) {
     case "/api/v1/health":
+    case "/api/v1/turnstile/config":
     case "/api/v1/client/version":
     case "/api/v1/client/compatibility":
     case "/api/v1/me/state":
@@ -82,6 +83,9 @@ export function isReadOnlyRequest(method: string, pathname: string): boolean {
     case "/client/compatibility/index.js":
       return true;
   }
+
+  // Pure read-only public asset reads (session and write/verify routes stay barrier-guarded).
+  if (/^\/api\/v1\/public-assets\/.+$/.test(pathname)) return true;
 
   // Read-only authenticated /me sub-resources (session renewal disabled on these paths).
   if (/^\/api\/v1\/me\/projects\/[^/%]+\/submissions$/.test(pathname)) return true;
