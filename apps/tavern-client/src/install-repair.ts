@@ -1,4 +1,5 @@
 import { PACK_SLOTS } from "@workshop/domain/start-pack";
+import { possibleOwners } from "./card-ownership.js";
 import { projectRegex, projectWorldbook } from "./host-projection.js";
 import { capture, discover, hasCharacterRegexFailure, hasCharacterStartFailure } from "./install-discovery.js";
 import { extractDiagnostic, InstallDiagnosticError } from "./install-error.js";
@@ -20,7 +21,9 @@ import {
   resetExternalPackContainer,
   writeExternalPackSlot,
 } from "./pack-host.js";
+import { uncertainPendingRules } from "./project-ownership.js";
 import { verifyRecordContents } from "./record-recovery.js";
+import { ruleIdentity } from "./regex-identity.js";
 import { isIndex, rebuildBookIndexRows } from "./workshop-yaml.js";
 
 export async function captureConfirmedScope(host: InstallHost, worldbooks: unknown, action: "修复" | "转换") {
@@ -154,13 +157,7 @@ async function applyRegexRemoval(
   }
 }
 
-function collectPendingCleanup(
-  group: Group | undefined,
-  snapshot: Snapshot,
-  bookRemovals: Map<string, Set<Row>>,
-  regexRemovals: Row[],
-  startPackProjectIds: Set<string>,
-) {
+function collectPendingCleanup(group: Group | undefined, snapshot: Snapshot, owners: Snapshot, batch: RepairBatch) {
   if (!group) return;
   const availableSet = new Set(snapshot.availableNames ?? snapshot.names);
   const recordChar = group.instance.location.character;
@@ -173,14 +170,22 @@ function collectPendingCleanup(
         : [];
     for (const bookName of books) {
       if (!availableSet.has(bookName) || !snapshot.books.has(bookName)) continue;
-      addBookRowRemovals(bookRemovals, bookName, group.book);
+      addBookRowRemovals(batch.bookRemovals, bookName, group.book);
     }
   }
-  if (!crossCharacter && group.regex.length) {
-    regexRemovals.push(...group.regex);
+  if (crossCharacter) return;
+  // A successful retry of a failed book read cannot expand the signed removal.
+  const sources = owners === snapshot ? [snapshot] : [snapshot, owners];
+  const referenced = (field: "regex_copy" | "start_slot", value: string) =>
+    sources.some((source) => possibleOwners(source, group, field, value).length);
+  const shared = new Map<string, boolean>();
+  for (const row of group.regex) {
+    const copy = ruleIdentity(row.id, "")?.regexCopy;
+    if (copy && !shared.has(copy)) shared.set(copy, referenced("regex_copy", copy));
+    if (!copy || !shared.get(copy)) batch.regexRemovals.push(row);
   }
-  if (!crossCharacter && group.start) {
-    startPackProjectIds.add(group.instance.projectId);
+  if (group.start && !referenced("start_slot", group.start.id)) {
+    batch.startPackProjectIds.add(group.instance.projectId);
   }
 }
 
@@ -268,7 +273,12 @@ function addBookRowRemovals(bookRemovals: Map<string, Set<Row>>, worldbook: stri
   bookRemovals.set(worldbook, set);
 }
 
-function collectRepairBatch(matched: readonly RepairTarget[], snapshot: Snapshot, found: Discovery): RepairBatch {
+function collectRepairBatch(
+  matched: readonly RepairTarget[],
+  snapshot: Snapshot,
+  found: Discovery,
+  owners = snapshot,
+): RepairBatch {
   const batch: RepairBatch = {
     rebuildBooks: new Set<string>(),
     bookRemovals: new Map<string, Set<Row>>(),
@@ -297,13 +307,7 @@ function collectRepairBatch(matched: readonly RepairTarget[], snapshot: Snapshot
         break;
       case "clear-pending":
         batch.pendingIdsToDelete.add(target.instanceId);
-        collectPendingCleanup(
-          found.groups.get(target.instanceId),
-          snapshot,
-          batch.bookRemovals,
-          batch.regexRemovals,
-          batch.startPackProjectIds,
-        );
+        collectPendingCleanup(found.groups.get(target.instanceId), snapshot, owners, batch);
         break;
       case "prune-records":
         for (const id of target.pruneInstanceIds) {
@@ -464,19 +468,33 @@ async function applyRecordRepairs(host: InstallHost, snapshot: Snapshot, batch: 
   });
 }
 
-// A scoped preview can miss another book's claim on a legacy character rule.
-// Expand only the read scope. Never add rows to the user's confirmed deletion.
-async function checkPendingOwners(host: InstallHost, snapshot: Snapshot, matched: RepairTarget[]) {
-  const pending = matched.filter((target) => target.kind === "clear-pending" || target.kind === "recover-record");
-  if (!pending.length || snapshot.availableNames?.length === snapshot.names.length) return;
-  const all = await capture(host);
-  const found = await discover(all);
+// Expand only the read scope. Only the signed, scoped rows can be removed.
+async function checkPendingOwners(host: InstallHost, snapshot: Snapshot, found: Discovery, matched: RepairTarget[]) {
+  const pending = matched
+    .filter((target) => target.kind === "clear-pending" || target.kind === "recover-record")
+    .filter(({ instanceId }) => {
+      const { instance, baseline } = snapshot.records[instanceId]!;
+      const group = found.groups.get(instanceId);
+      return (
+        (group?.instance.location.character ?? instance.location.character) === snapshot.character &&
+        (group?.regex.length || group?.start || baseline.regex.length || baseline.start)
+      );
+    });
+  if (!pending.length) return snapshot;
+  const all = snapshot.availableNames?.length === snapshot.names.length ? snapshot : await capture(host);
+  const evidence = all === snapshot ? found : await discover(all);
   if (
     all.character !== snapshot.character ||
     stable(all.regex) !== stable(snapshot.regex) ||
-    pending.some((target) => !found.repairTargets.has(`${target.kind}:${target.instanceId}`))
+    pending.some(
+      (target) =>
+        stable(all.records[target.instanceId]) !== stable(snapshot.records[target.instanceId]) ||
+        !evidence.repairTargets.has(`${target.kind}:${target.instanceId}`) ||
+        (target.kind === "clear-pending" && uncertainPendingRules(all, evidence, target.instanceId)),
+    )
   )
     throw new Error("正则归属已改变，请扫描全部世界书后核对");
+  return all;
 }
 
 export async function executeAmbiguousRepairs(
@@ -521,6 +539,7 @@ export async function executeAmbiguousRepairs(
   }
   if (matched.length === 0) return { repaired: 0, skipped };
 
+  const owners = await checkPendingOwners(host, snapshot, found, matched);
   const recovery = matched.find((target) => target.kind === "recover-record" || target.kind === "recover-move");
   if (recovery) {
     const id = recovery.instanceId;
@@ -531,7 +550,6 @@ export async function executeAmbiguousRepairs(
           throw new Error("世界书已变化，请重新扫描");
       }
     } else {
-      if (record.baseline.regex.length || record.baseline.start) await checkPendingOwners(host, snapshot, matched);
       await verifyRecordContents(host, snapshot, record);
     }
     await host.saveRecords((latest) => {
@@ -550,10 +568,9 @@ export async function executeAmbiguousRepairs(
     });
     return { repaired: 1, skipped };
   }
-  const batch = collectRepairBatch(matched, snapshot, found);
+  const batch = collectRepairBatch(matched, snapshot, found, owners);
   const applyStart = await prepareStartRepair(host, snapshot, batch, confirmed);
   if (batch.regexRemovals.length) {
-    await checkPendingOwners(host, snapshot, matched);
     const removals = new Set(batch.regexRemovals);
     await host.preflightRegex?.(
       snapshot.regex,

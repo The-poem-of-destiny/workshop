@@ -408,7 +408,8 @@ function pendingRepairSummary(group: Group, crossCharacter: boolean, missingBook
   if (!crossCharacter && group.regex.length > 0) parts.push(`当前角色卡中 ${group.regex.length} 条残留正则`);
   if (!crossCharacter && group.start) parts.push("当前角色卡中的残留开局设定");
   if (parts.length > 0) {
-    return `清理未完成的安装记录及 ${parts.join("、")}，清理后可重新安装`;
+    const sharing = !crossCharacter && (group.regex.length || group.start) ? "，保留可能共用的正则和开局设定" : "";
+    return `清理未完成的安装记录及 ${parts.join("、")}${sharing}，清理后可重新安装`;
   }
   if (missingBooks.length > 0) {
     return "清理原世界书已删除的失效中断记录，清理后可恢复正常安装";

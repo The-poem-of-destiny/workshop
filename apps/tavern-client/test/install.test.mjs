@@ -2939,19 +2939,79 @@ test("an unchanged release cannot confirm unpersisted character rules on retry",
   assert.equal(h.state.writes, writes);
 });
 
-test("a pending cleanup cannot erase a legacy UUID claimed by an unselected book", async () => {
-  const h = harness();
-  const id = seedRecordedInstall(h, "A");
-  h.state.records[id].pending = true;
-  const rules = clone(h.state.regex);
-  h.state.books.B = [legacyManifest(h.state.character, "other", rules[0].id)];
-  entries(h.state.books.A)[0].content += " player edit";
-  const writes = h.state.writes;
-  const { ambiguous } = await h.manager.scan(["A"]);
-  const repair = ambiguous.find((item) => item.repair?.kind === "clear-pending").repair;
-  await assert.rejects(h.manager.repairAmbiguous(["A"], [repair.id]), /正则归属/);
-  assert.equal(h.state.writes, writes);
-  assert.deepEqual(h.state.regex, rules);
+test("pending cleanup removes ordinary UUIDs only if ownership is verifiable and exclusive", async () => {
+  for (const mode of ["claimed", "unreadable", "unfinished", "duplicate", "unshared"]) {
+    const h = harness();
+    const { manager, state } = h;
+    const id = seedRecordedInstall(h, "A");
+    state.records[id].pending = true;
+    if (mode === "duplicate") state.regex.push({ ...state.regex[0], script_name: "player" });
+    else if (mode !== "unshared") state.books.B = [legacyManifest(state.character, "other", state.regex[0].id)];
+    if (mode === "unreadable") state.fail = "B";
+    if (mode === "unfinished") state.books.B[0].content = "poem-workshop-character-regex-meta:v1\n{";
+    entries(state.books.A)[0].content += " player edit";
+    const scope = mode === "unreadable" ? ["A", "B"] : ["A"];
+    const { ambiguous } = await manager.scan(scope);
+    const repair = ambiguous.find((item) => item.repair?.kind === "clear-pending").repair;
+    const before = clone([state.books, state.regex, state.records]);
+    const cleanup = manager.repairAmbiguous(scope, [repair.id]);
+    if (mode === "unshared") {
+      assert.deepEqual(await cleanup, { repaired: 1, skipped: 0 });
+      assert.deepEqual(state.regex, []);
+      assert.equal(state.records[id], undefined);
+    } else {
+      await assert.rejects(cleanup, /正则归属/);
+      assert.equal(state.writes, 0);
+      assert.deepEqual([state.books, state.regex, state.records], before);
+    }
+  }
+});
+
+test("clearing an interrupted update removes only the selected book, keeping shared rules and openings", async () => {
+  for (const mode of ["full", "indexless", "opening-only", "read-recovered"]) {
+    const { manager, state } = keyedHarness();
+    const release = linkedRelease();
+    if (mode === "opening-only") {
+      delete release.project.regexKeys;
+      delete release.files.regex;
+    }
+    const { instanceId } = await deliver(manager, release);
+    state.books.B = clone(mode === "indexless" ? entries(state.books.A) : state.books.A);
+    await deliver(manager, { action: "migrate", instanceId, targetWorldbook: "C", createWorldbook: true });
+    state.failFinalSave = true;
+    await assert.rejects(
+      deliver(manager, {
+        ...release,
+        action: "update",
+        instanceId,
+        targetWorldbook: "C",
+        project: { ...release.project, version: "2" },
+      }),
+      { writeOutcome: "partial_write" },
+    );
+    state.failFinalSave = false;
+    entries(state.books.C)[0].content += " player edit";
+    const retry = mode === "read-recovered";
+    if (retry) {
+      state.books.B = [];
+      state.fail = "B";
+    }
+    const scan = await manager.scan(mode === "full" ? undefined : retry ? ["B", "C"] : ["C"]);
+    const repair = scan.ambiguous.find((item) => item.repair?.kind === "clear-pending").repair;
+    if (retry) {
+      state.regex[0].replace_string += " PLAYER";
+      state.packs.start.external["cw:tale"].openings[0].text.value = "玩家手改剧情";
+      let reads = 0;
+      state.beforeRead = (name) => {
+        if (name === "B" && ++reads === 2) state.fail = null;
+      };
+    }
+    const before = clone([state.books.B, state.regex, state.packs]);
+    await manager.repairAmbiguous(scan.scope.worldbooks, [repair.id]);
+    assert.deepEqual(entries(state.books.C), []);
+    assert.equal(state.records[instanceId], undefined);
+    assert.deepEqual([state.books.B, state.regex, state.packs], before);
+  }
 });
 test("a mixed reinstall replaces a vacant script snapshot without blocking or duplicating ownership", async () => {
   const h = harness();
