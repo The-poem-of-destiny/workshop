@@ -36,6 +36,7 @@ import {
   reconcilePendingAfterSnapshotRefresh,
   reconcilePendingToggle,
   resolveAvailableWorldbooks,
+  toggleSaveFeedback,
   type WorldbookOriginFilter,
   type WorldbookStatusFilter,
   worldbookEntryKey,
@@ -311,19 +312,11 @@ export function WorldbookTreeTab({
     setSaveNotice(null);
     try {
       const result = await bridge.toggleWorldbooks(changes);
-      const parts: string[] = [];
-      if (result.updated.length > 0) parts.push(`已保存 ${result.updated.length} 项改动`);
-      if (result.skipped.length > 0) parts.push(`跳过 ${result.skipped.length} 项（条目已变化）`);
-      if (result.failures.length > 0) parts.push(`${result.failures.length} 项保存失败`);
-      setSaveNotice(parts.length > 0 ? `${parts.join("，")}。` : "未产生实际改动。");
-      if (result.failures.length > 0) {
-        setError({
-          message: `部分条目保存失败：${result.failures.map((f) => `${f.bookName}：${f.reason}`).join("；")}`,
-          detail: null,
-        });
-      }
       const reconciled = applyWorldbookToggleResultToLocalState(snapshot, effectivePending, result);
       if (seq === loadSeqRef.current) {
+        const feedback = toggleSaveFeedback(result);
+        setSaveNotice(feedback.notice);
+        setError(feedback.error);
         setSnapshot(reconciled.nextSnapshot);
         setPending(reconciled.nextPending);
       }
@@ -344,15 +337,15 @@ export function WorldbookTreeTab({
           );
         } catch (refreshReason) {
           if (seq !== loadSeqRef.current) return;
-          const formatted = formatUserErrorDetail(refreshReason);
-          setError({
-            message: "改动已写入酒馆，但刷新世界书列表失败；请点击「刷新所选世界书」同步最新状态。",
-            detail: formatted.detail ?? formatted.message,
-          });
+          setError(toggleSaveFeedback(result, formatUserErrorDetail(refreshReason)).error);
         }
       }
     } catch (reason) {
-      setError(formatUserErrorDetail(reason));
+      if (seq !== loadSeqRef.current) return;
+      setImpactModal(null);
+      setPending(new Map(effectivePending));
+      const error = formatUserErrorDetail(reason);
+      setError({ ...error, message: `${error.message} 请展开「世界书范围」，点击「刷新所选世界书」核对最新状态。` });
     } finally {
       setSaving(false);
     }
@@ -412,7 +405,7 @@ export function WorldbookTreeTab({
       />
 
       <WorldbookStatusBanners
-        error={impactModal ? null : error}
+        error={error}
         saveNotice={saveNotice}
         snapshot={snapshot}
         multiCoreWarnings={multiCoreWarnings}
@@ -524,7 +517,6 @@ export function WorldbookTreeTab({
         impactModal={impactModal}
         checkedSuggestions={checkedSuggestions}
         saving={busy}
-        error={error}
         onToggleSuggestion={(key, checked) => {
           setCheckedSuggestions((prev) => {
             const next = new Set(prev);

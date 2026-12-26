@@ -28,6 +28,7 @@ import {
   mergeWorldbookLinkedSuggestions,
   reconcilePendingAfterSnapshotRefresh,
   reconcilePendingToggle,
+  toggleSaveFeedback,
   worldbookEntryKey,
 } from "../web/src/features/worldbook-manager/worldbookManagerModel";
 
@@ -224,6 +225,17 @@ describe("worldbookManagerModel pure logic", () => {
       name: "[DLC][玩法]既有方案B",
       enabled: false,
     });
+  });
+
+  it("keeps the failed book and save reason alongside a later refresh error without reporting success", () => {
+    const failure = { bookName: "书甲", reason: "无法核实存盘结果" };
+    const refresh = { message: "读取失败", detail: "snapshot timeout" };
+    const feedback = toggleSaveFeedback({ updated: [], skipped: [], failures: [failure], booksSaved: [] }, refresh);
+    expect(feedback.notice).toBeNull();
+    expect(feedback.error?.message).toContain("未能确认");
+    expect(feedback.error?.message).toContain(failure.bookName);
+    expect(feedback.error?.message).toContain(failure.reason);
+    expect(feedback.error?.detail).toBe(refresh.detail);
   });
 
   it("reconciles local snapshot and prunes saved pending toggles immediately even if follow-up refresh fails", () => {
