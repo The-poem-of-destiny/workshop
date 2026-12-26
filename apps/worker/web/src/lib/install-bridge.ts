@@ -1,6 +1,8 @@
 import type {
   InstallAmbiguousRepairKind,
   InstallAnomalyKind,
+  InstallCompletion,
+  InstallConfirmOptions,
   InstallDiff,
   InstallInstance,
   InstallIntent,
@@ -24,6 +26,9 @@ import type {
 } from "@workshop/contracts/install";
 import { parseAuthorTokenEstimate } from "@workshop/domain";
 import { DiagnosticError } from "./api-errors";
+import { createHostTransport, isTauriHostOrigin, isTrustedHostSource, parseHostOrigin } from "./host-transport";
+
+export { isTauriHostOrigin, isTrustedHostSource, parseHostOrigin };
 
 export const INSTALL_WRITE_PROTOCOL: typeof HostWriteProtocol = "workshop-release-v1";
 export const MANUAL_ASSOCIATION_PROTOCOL: typeof HostManualProtocol = "workshop-manual-association-v1";
@@ -73,7 +78,7 @@ export class UncertainInstallError extends DiagnosticError {
   }
 }
 
-export type InstallCompletion = { instanceId: string; action: InstallIntent["action"]; scan: InstallScan };
+export type { InstallCompletion };
 export interface InstallBridge {
   scan(worldbooks?: string[]): Promise<InstallScan>;
   findManual(
@@ -87,21 +92,13 @@ export interface InstallBridge {
   convertLegacy(worldbooks: string[]): Promise<{ converted: number; skipped: number }>;
   repairAmbiguous(worldbooks: string[], repairIds: string[]): Promise<{ repaired: number; skipped: number }>;
   preview(intent: InstallIntent): Promise<InstallPreview>;
-  confirm(previewId: string): Promise<InstallCompletion>;
+  confirm(previewId: string, options?: InstallConfirmOptions): Promise<InstallCompletion>;
   cancel(previewId: string): Promise<{ cancelled: boolean }>;
   openExternalUrl(url: string): Promise<{ opened: boolean }>;
   dispose(): void;
 }
 
-const TAURI_HOST_ORIGIN = "tauri://localhost";
-const TAURI_HOST_ORIGINS = new Set([TAURI_HOST_ORIGIN, "http://tauri.localhost", "https://tauri.localhost"]);
-
 export type ExternalUrlOpenResult = "opened" | "failed" | "unsupported";
-
-/** Returns true when the host origin belongs to a Tauri WebView (desktop or mobile). */
-export function isTauriHostOrigin(origin: string | null | undefined): boolean {
-  return typeof origin === "string" && TAURI_HOST_ORIGINS.has(origin.trim());
-}
 
 /**
  * Opens an OAuth device-login URL via the host opener when supported, falling back to
@@ -125,33 +122,6 @@ export async function openDeviceLoginUrl(
     if (result === "failed") return false;
   }
   return Boolean(fallbackOpen(url, "_blank"));
-}
-
-/** Parses an allowed SillyTavern host origin (http/https origin or exact Tauri localhost origin). */
-export function parseHostOrigin(raw: string | null | undefined): string | null {
-  if (!raw) return null;
-  const trimmed = raw.trim();
-  if (trimmed === TAURI_HOST_ORIGIN) return TAURI_HOST_ORIGIN;
-  try {
-    const url = new URL(trimmed);
-    return url.protocol === "https:" || url.protocol === "http:" ? url.origin : null;
-  } catch {
-    return null;
-  }
-}
-
-export function isTrustedHostSource(eventSource: MessageEventSource | null, expectedHost: Window): boolean {
-  if (eventSource === expectedHost) return true;
-  try {
-    return (
-      eventSource !== null &&
-      typeof eventSource === "object" &&
-      "parent" in eventSource &&
-      (eventSource as Window).parent === expectedHost
-    );
-  } catch {
-    return false;
-  }
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -377,6 +347,69 @@ function isManualPage(value: unknown): value is ManualCandidatePage {
   );
 }
 
+function isConflictTargetRef(value: unknown): boolean {
+  if (
+    !isRecord(value) ||
+    typeof value.location !== "string" ||
+    !value.location ||
+    typeof value.entryName !== "string"
+  ) {
+    return false;
+  }
+  if (value.entryKind === "regex") {
+    return typeof value.regexId === "string" && value.regexId.length > 0;
+  }
+  return (
+    (value.entryKind === undefined || value.entryKind === "worldbook") &&
+    typeof value.uid === "number" &&
+    Number.isSafeInteger(value.uid)
+  );
+}
+
+function isConflictPlanList(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (item) =>
+        isRecord(item) &&
+        typeof item.ruleIndex === "number" &&
+        Number.isSafeInteger(item.ruleIndex) &&
+        item.ruleIndex >= 0 &&
+        (item.mode === "conflict" || item.mode === "override") &&
+        (item.targetKind === "original-entry" || item.targetKind === "project" || item.targetKind === "external") &&
+        (item.entryKind === undefined || item.entryKind === "worldbook" || item.entryKind === "regex") &&
+        typeof item.label === "string" &&
+        (item.status === "will_disable" ||
+          item.status === "already_disabled" ||
+          item.status === "unmatched" ||
+          item.status === "unsupported") &&
+        (item.matches === undefined || (Array.isArray(item.matches) && item.matches.every(isConflictTargetRef))) &&
+        (item.reason === undefined || typeof item.reason === "string"),
+    )
+  );
+}
+
+function isConflictCandidateList(value: unknown): boolean {
+  return Array.isArray(value) && value.every(isConflictTargetRef);
+}
+
+function isConflictReportList(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (item) =>
+        isRecord(item) &&
+        typeof item.label === "string" &&
+        (item.mode === "conflict" || item.mode === "override") &&
+        (item.entryKind === undefined || item.entryKind === "worldbook" || item.entryKind === "regex") &&
+        (item.status === "disabled" || item.status === "already_disabled" || item.status === "not_disabled") &&
+        (item.location === undefined || typeof item.location === "string") &&
+        (item.entryName === undefined || typeof item.entryName === "string") &&
+        (item.reason === undefined || typeof item.reason === "string"),
+    )
+  );
+}
+
 function isValidBridgeResult(type: string, result: unknown): boolean {
   switch (type) {
     case "cw:scan":
@@ -403,14 +436,17 @@ function isValidBridgeResult(type: string, result: unknown): boolean {
         (result.notices === undefined ||
           (Array.isArray(result.notices) && result.notices.every(isInstallPreviewNotice))) &&
         (result.warnings === undefined ||
-          (Array.isArray(result.warnings) && result.warnings.every((item) => typeof item === "string")))
+          (Array.isArray(result.warnings) && result.warnings.every((item) => typeof item === "string"))) &&
+        (result.conflictPlan === undefined || isConflictPlanList(result.conflictPlan)) &&
+        (result.conflictCandidates === undefined || isConflictCandidateList(result.conflictCandidates))
       );
     case "cw:confirm-install":
       return (
         isRecord(result) &&
         typeof result.instanceId === "string" &&
         isInstallAction(result.action) &&
-        isInstallScan(result.scan)
+        isInstallScan(result.scan) &&
+        (result.conflictReport === undefined || isConflictReportList(result.conflictReport))
       );
     case "cw:manual-find":
       return isManualPage(result);
@@ -474,89 +510,41 @@ export function createInstallBridge({
   source?: Window;
   timeoutMs?: number;
 }): InstallBridge {
-  if (origin === "*" || origin === "null" || parseHostOrigin(origin) !== origin) {
-    throw new Error("安装连接需要明确的酒馆 origin");
-  }
-  let disposed = false;
-  const pending = new Map<
-    string,
-    {
-      type: string;
-      resolve: (value: unknown) => void;
-      reject: (reason: Error) => void;
-      timer: number;
-    }
-  >();
-  function onMessage(event: MessageEvent): void {
-    if (
-      event.origin !== origin ||
-      !isTrustedHostSource(event.source, source) ||
-      !event.data ||
-      typeof event.data !== "object"
-    ) {
-      return;
-    }
-    const data = event.data as Record<string, unknown>;
-    if (typeof data.requestId !== "string") return;
-    const request = pending.get(data.requestId);
-    if (!request || data.type !== `${request.type}-result` || typeof data.ok !== "boolean") return;
-    pending.delete(data.requestId);
-    clearTimeout(request.timer);
-    if (data.ok) {
-      if (isValidBridgeResult(request.type, data.result)) {
-        request.resolve(data.result);
-      } else {
-        request.reject(
-          request.type === "cw:confirm-install"
-            ? new UncertainInstallError("partial_write", "酒馆返回的安装确认结果格式无效")
-            : new Error("酒馆返回的数据格式无效，请更新工坊脚本后重试。"),
-        );
-      }
-      return;
-    }
-    request.reject(buildBridgeFailure(request.type, data));
-  }
-  window.addEventListener("message", onMessage);
-  function request<T>(type: string, payload: Record<string, unknown> = {}): Promise<T> {
-    if (disposed) return Promise.reject(new Error("安装连接已关闭"));
-    // Correlation only; getRandomValues also works in local HTTP previews.
-    const requestId = Array.from(crypto.getRandomValues(new Uint32Array(4)), (word) =>
-      word.toString(16).padStart(8, "0"),
-    ).join("");
-    return new Promise<T>((resolve, reject) => {
-      const timer = window.setTimeout(
-        () => {
-          pending.delete(requestId);
-          if (type === "cw:confirm-install")
-            return reject(new UncertainInstallError("partial_write", "等待酒馆确认写入结果超时"));
-          reject(
-            new Error(
-              type === "cw:convert-legacy" || type === "cw:repair-ambiguous"
-                ? "等待酒馆写入结果超时；结果未知，请重新扫描并检查世界书，勿立即重复操作。"
-                : "等待酒馆响应超时，请重试。",
-            ),
-          );
-        },
-        resolveBridgeTimeoutMs(type, timeoutMs),
-      );
-      pending.set(requestId, { type, resolve: (value) => resolve(value as T), reject, timer });
-      try {
-        source.postMessage({ type, requestId, ...payload }, origin);
-      } catch (reason) {
-        clearTimeout(timer);
-        pending.delete(requestId);
-        reject(reason instanceof Error ? reason : new Error(String(reason)));
-      }
-    });
-  }
+  const transport = createHostTransport({
+    origin,
+    source,
+    timeoutMs,
+    resolveTimeoutMs: resolveBridgeTimeoutMs,
+    validateResult: isValidBridgeResult,
+    buildFailure: buildBridgeFailure,
+    buildInvalidResultError: (type) =>
+      type === "cw:confirm-install"
+        ? new UncertainInstallError("partial_write", "酒馆返回的安装确认结果格式无效")
+        : new Error("酒馆返回的数据格式无效，请更新工坊脚本后重试。"),
+    buildTimeoutError: (type) =>
+      type === "cw:confirm-install"
+        ? new UncertainInstallError("partial_write", "等待酒馆确认写入结果超时")
+        : new Error(
+            type === "cw:convert-legacy" || type === "cw:repair-ambiguous"
+              ? "等待酒馆写入结果超时；结果未知，请重新扫描并检查世界书，勿立即重复操作。"
+              : "等待酒馆响应超时，请重试。",
+          ),
+    buildDisposeError: (type) =>
+      type === "cw:confirm-install"
+        ? new UncertainInstallError("partial_write", "安装连接在确认完成前已关闭")
+        : new Error("安装连接已关闭"),
+    closedErrorMessage: "安装连接已关闭",
+    invalidOriginErrorMessage: "安装连接需要明确的酒馆 origin",
+  });
+
   function protectedRequest<T>(type: string, payload: Record<string, unknown>): Promise<T> {
     const blocked = getInstallBlock();
     if (blocked)
       return Promise.reject(type === "cw:confirm-install" ? new InstallNotStartedError(blocked) : new Error(blocked));
-    return request<T>(type, { ...payload, installWriteProtocol: INSTALL_WRITE_PROTOCOL });
+    return transport.request<T>(type, { ...payload, installWriteProtocol: INSTALL_WRITE_PROTOCOL });
   }
   function manualRequest<T>(type: string, manual?: unknown) {
-    return request<T>(type, { manualAssociationProtocol: MANUAL_ASSOCIATION_PROTOCOL, manual });
+    return transport.request<T>(type, { manualAssociationProtocol: MANUAL_ASSOCIATION_PROTOCOL, manual });
   }
   return {
     findManual: (input) => manualRequest<ManualCandidatePage>("cw:manual-find", input),
@@ -564,27 +552,19 @@ export function createInstallBridge({
     associateManual: (scanId, tokens) =>
       manualRequest<{ association: ManualAssociation }>("cw:manual-associate", { scanId, tokens }),
     unlinkManual: (id) => manualRequest<{ removed: boolean }>("cw:manual-unlink", id),
-    scan: (worldbooks) => request<InstallScan>("cw:scan", worldbooks !== undefined ? { worldbooks } : {}),
+    scan: (worldbooks) => transport.request<InstallScan>("cw:scan", worldbooks !== undefined ? { worldbooks } : {}),
     convertLegacy: (worldbooks) =>
       protectedRequest<{ converted: number; skipped: number }>("cw:convert-legacy", { worldbooks }),
     repairAmbiguous: (worldbooks, repairIds) =>
       protectedRequest<{ repaired: number; skipped: number }>("cw:repair-ambiguous", { worldbooks, repairIds }),
     preview: (intent) => protectedRequest<InstallPreview>("cw:preview-install", { intent }),
-    confirm: (previewId) => protectedRequest<InstallCompletion>("cw:confirm-install", { previewId }),
-    cancel: (previewId) => request<{ cancelled: boolean }>("cw:cancel-install", { previewId }),
-    openExternalUrl: (url) => request<{ opened: boolean }>("cw:open-external-url", { url }),
-    dispose() {
-      disposed = true;
-      window.removeEventListener("message", onMessage);
-      for (const entry of pending.values()) {
-        clearTimeout(entry.timer);
-        entry.reject(
-          entry.type === "cw:confirm-install"
-            ? new UncertainInstallError("partial_write", "安装连接在确认完成前已关闭")
-            : new Error("安装连接已关闭"),
-        );
-      }
-      pending.clear();
-    },
+    confirm: (previewId, options) =>
+      protectedRequest<InstallCompletion>("cw:confirm-install", {
+        previewId,
+        ...(options !== undefined ? { conflictOptions: options } : {}),
+      }),
+    cancel: (previewId) => transport.request<{ cancelled: boolean }>("cw:cancel-install", { previewId }),
+    openExternalUrl: (url) => transport.request<{ opened: boolean }>("cw:open-external-url", { url }),
+    dispose: () => transport.dispose(),
   };
 }

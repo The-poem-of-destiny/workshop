@@ -503,7 +503,7 @@ export function Subscriptions({
               >
                 <button
                   type="button"
-                  className="subscription-cover block aspect-video w-[148px] cursor-pointer overflow-hidden rounded-lg border border-border bg-surface-raised p-0 max-[900px]:w-[120px] max-[560px]:w-full"
+                  className="subscription-cover block aspect-[4/3] w-[148px] cursor-pointer overflow-hidden rounded-lg border border-border bg-surface-raised p-0 max-[900px]:w-[120px] max-[560px]:w-full"
                   aria-label={`查看 ${project.title} 详情`}
                   onClick={(event) => openProject(project, event.currentTarget)}
                 >

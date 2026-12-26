@@ -1,5 +1,6 @@
 import { inspectApiUsage } from "./api-catalogue.mjs";
 import { inspectCapabilities } from "./capabilities.mjs";
+import { inspectDestinedMeta } from "./destined-meta.mjs";
 import {
   createParseBudget,
   evaluateServerBudgetUsage,
@@ -120,8 +121,8 @@ function analyze(inputs, serverRunner, options = {}) {
     audit: auditStatus(findings),
     certification: certificationStatus(findings),
     rules: server
-      ? "EJS:L1-L7; COMMON:M1-M5,U2-U5; API:API1-API2; VAR:VAR1-VAR3; HINTS:AH1-AH4; EJS-PARSE,JS-PARSE,CHECKER-INTERNAL,CHECKER-LIMIT"
-      : "EJS:L1-L7; VAR:VAR1-VAR3; EJS-PARSE,JS-PARSE,CHECKER-INTERNAL,CHECKER-LIMIT",
+      ? "EJS:L1-L7; COMMON:M1-M5,U2-U5; API:API1-API2; VAR:VAR1-VAR3; HINTS:AH1-AH4; DESTINED-META; EJS-PARSE,JS-PARSE,CHECKER-INTERNAL,CHECKER-LIMIT"
+      : "EJS:L1-L7; VAR:VAR1-VAR3; DESTINED-META; EJS-PARSE,JS-PARSE,CHECKER-INTERNAL,CHECKER-LIMIT",
     files: books.map((book) => ({
       fileName: book.fileName,
       size: book.size,
@@ -147,6 +148,7 @@ function analyze(inputs, serverRunner, options = {}) {
 
 function analyzeEntry(entry, serverRunner, budget, findings, add, variableUsages) {
   inspectDecorators(entry, findings);
+  for (const record of inspectDestinedMeta(entry)) add(entry, record);
   const isEjsSource = entry.sourceType === "worldbook" || entry.sourceType === "start";
   const ejs =
     isEjsSource && entry.hasEjs

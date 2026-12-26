@@ -349,6 +349,7 @@ export function Installed({
   onScan,
   onRetry,
   onOpen,
+  onOpenWorldbookEntries,
   onUpdate,
   onUninstall,
   onMigrate,
@@ -376,6 +377,7 @@ export function Installed({
   onScan: (worldbooks?: string[]) => void;
   onRetry: () => void;
   onOpen: (item: InstalledItem) => void;
+  onOpenWorldbookEntries?: (item: InstalledItem) => void;
   onUpdate: (item: InstalledItem) => void;
   onUninstall: (item: InstalledItem) => void;
   onMigrate: (item: InstalledItem) => void;
@@ -613,6 +615,7 @@ export function Installed({
               mutating={mutating || Boolean(installBlock)}
               onRetry={onRetry}
               onOpen={onOpen}
+              onOpenWorldbookEntries={onOpenWorldbookEntries}
               onUpdate={onUpdate}
               onUninstall={onUninstall}
               onMigrate={onMigrate}

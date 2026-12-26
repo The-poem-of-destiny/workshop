@@ -28,8 +28,8 @@ import submitScriptSource from "../../../agent-submission/submit.mjs";
 import type { Env } from "../../env";
 import { jsonError } from "../helpers.js";
 
-export const AGENT_SUBMISSION_SKILL_VERSION = "2026-12-21.1";
-const AGENT_SUBMISSION_UPDATED_AT = "2026-12-21T10:40:00.000Z";
+export const AGENT_SUBMISSION_SKILL_VERSION = "2026-12-23.1";
+const AGENT_SUBMISSION_UPDATED_AT = "2026-12-23T14:10:00.000Z";
 
 const CARD_COMPATIBILITY = {
   cardName: "命定之诗与黄昏之歌",
@@ -66,13 +66,13 @@ interface AgentSchemaDefinition {
 const AGENT_REFERENCES: readonly AgentReferenceDefinition[] = [
   {
     id: "workshop-rules",
-    title: "工坊投稿与过检手册：分类边界、世界书命名与外链白名单",
+    title: "工坊投稿与过检手册：分类边界、世界书命名、destined_meta 与外链白名单",
     layer: "workshop-spec",
     projectTypes: ["系统核心", "角色", "世界与事件", "玩法机制", "美化与优化", "开局设定"],
-    topics: ["taxonomy", "worldbook-naming", "ejs-check", "external-links"],
-    whenToRead: "首次投稿或核对分类边界、世界书命名、过检红线与图床白名单时阅读。",
+    topics: ["taxonomy", "worldbook-naming", "destined-meta", "ejs-check", "external-links"],
+    whenToRead: "首次投稿或核对分类边界、世界书命名、destined_meta 条目关系写法、过检红线与图床白名单时阅读。",
     targetCardVersion: TARGET_CARD_VERSION_LABEL,
-    updatedAt: "2026-12-20",
+    updatedAt: "2026-12-23",
     content: refWorkshopRules,
   },
   {

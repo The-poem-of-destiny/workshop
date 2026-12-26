@@ -134,8 +134,12 @@ async function checkDetailLayout(detail, login, isMobile) {
   const { left, top, right, bottom, width, height } = layout;
   assert.ok(left >= -1 && top >= -1 && right <= width + 1 && bottom <= height + 1, "detail stays inside the iframe");
   if (isMobile) {
-    assert.ok(left <= 1 && top <= 1 && right >= width - 1 && bottom >= height - 1, "mobile detail fills its viewport");
-    await detail.getByRole("button", { name: "返回", exact: true }).waitFor();
+    assert.ok(
+      left <= 1 && top >= 8 && top <= 24 && right >= width - 1 && bottom >= height - 1,
+      `mobile detail renders as a bottom sheet anchored to the bottom (${top.toFixed(1)}px top inset)`,
+    );
+    await detail.getByRole("button", { name: "下滑退出", exact: true }).waitFor();
+    assert.equal(await detail.getByRole("button", { name: "返回", exact: true }).count(), 0);
   } else {
     // A reserved scrollbar gutter can offset the dialog's visual midpoint.
     assert.ok(
@@ -199,7 +203,20 @@ export async function checkTavernCompatibility({ browser, base, check, observePa
           } else {
             await preview.getByText("在已检查的内容中未检测到外部链接。").waitFor();
           }
-          await preview.getByRole("button", { name: "关闭", exact: true }).click();
+          if (isMobile) {
+            const previewHandle = preview.getByRole("button", { name: "下滑退出", exact: true });
+            const handleBox = await previewHandle.boundingBox();
+            assert.ok(handleBox, "mobile preview renders pull-to-dismiss handle");
+            const px = handleBox.x + handleBox.width / 2;
+            const py = handleBox.y + handleBox.height / 2;
+            await page.mouse.move(px, py);
+            await page.mouse.down();
+            await page.mouse.move(px, py + 190, { steps: 10 });
+            await page.mouse.up();
+            await preview.waitFor({ state: "hidden" });
+          } else {
+            await preview.getByRole("button", { name: "关闭", exact: true }).click();
+          }
 
           const acquisition = page.waitForResponse(
             (response) => new URL(response.url()).pathname === `/api/v1/projects/${project.id}/acquisitions`,

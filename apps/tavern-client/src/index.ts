@@ -1,5 +1,11 @@
 /* SillyTavern script: Creative Workshop host, installer and bridge. */
-import { INSTALL_WRITE_PROTOCOL, type InstallIntent, MANUAL_ASSOCIATION_PROTOCOL } from "@workshop/contracts/install";
+import {
+  INSTALL_WRITE_PROTOCOL,
+  type InstallConfirmOptions,
+  type InstallIntent,
+  MANUAL_ASSOCIATION_PROTOCOL,
+} from "@workshop/contracts/install";
+import { WORLDBOOK_MANAGER_PROTOCOL } from "@workshop/contracts/worldbook-manager";
 import { createComparisonCache } from "./comparison-cache.js";
 import { describeWindowSizeFailure, logHelp, logProblem, setClientLabel, setWebRevision } from "./diagnostics.js";
 import {
@@ -25,6 +31,11 @@ import { readCharacterPacks } from "./pack-host.js";
 import { characterRegexHost, characterRegexRewriteWarning, legacyPromptWarning } from "./regex-host.js";
 import { monitorStartup, reportStartupBlocked } from "./startup.js";
 import { createWorldbookUpdater, verifyWorldbookSave } from "./worldbook-host.js";
+import {
+  createTavernWorldbookManager,
+  dispatchWorldbookManagerAction,
+  readTavernWorldbookContext,
+} from "./worldbook-manager.js";
 
 const CLIENT_VERSION = __CW_CLIENT_VERSION__;
 const CLIENT_BUILD_TOKEN = __CW_CLIENT_BUILD_TOKEN__;
@@ -468,6 +479,8 @@ async function manualStorage() {
 
 const manualAssociations = createManualAssociations(installationHost, manualStorage);
 
+const worldbookManager = createTavernWorldbookManager(getSillyTavernContext, installationHost);
+
 function sanitizeCompatDiagnosticToken(value: unknown, maxLength = 80): string {
   if (typeof value !== "string") return "";
   const trimmed = value.trim().slice(0, maxLength);
@@ -556,40 +569,16 @@ async function checkInstallCompatibility(): Promise<InstallCompatibilityResult> 
   return { state: "unverified" };
 }
 
-function resolveChatWorldbookName(): string | null {
-  try {
-    if (typeof getChatWorldbookName === "function") {
-      const fromHelper = getChatWorldbookName("current");
-      if (typeof fromHelper === "string" && fromHelper.trim().length > 0) return fromHelper;
-    }
-  } catch {
-    // Fallback to SillyTavern context when helper API is unavailable or throws.
-  }
-  try {
-    const ctx = getSillyTavernContext();
-    const fromMeta = ctx?.chatMetadata?.world_info;
-    if (typeof fromMeta === "string" && fromMeta.trim().length > 0) return fromMeta;
-  } catch {
-    // Ignore unreadable chat metadata.
-  }
-  return null;
-}
-
 async function contextPayload() {
-  const bindings = getCharWorldbookNames("current");
   const character = selectedCharacter(getSillyTavernContext());
   return {
     connected: true,
     characterName: character?.name ?? null,
     characterAvatar: character?.avatar ?? null,
-    worldbooks: {
-      primary: bindings.primary,
-      additional: bindings.additional || [],
-      chat: resolveChatWorldbookName(),
-      available: getWorldbookNames(),
-    },
+    worldbooks: readTavernWorldbookContext(getSillyTavernContext),
     installationScan: null,
     installWriteProtocol: INSTALL_WRITE_PROTOCOL,
+    worldbookManagerProtocol: WORLDBOOK_MANAGER_PROTOCOL,
     ...(manualBrowserStorage() ? { manualAssociationProtocol: MANUAL_ASSOCIATION_PROTOCOL } : {}),
     clientVersion: CLIENT_VERSION,
     clientChannel: SCRIPT_CHANNEL,
@@ -921,9 +910,15 @@ function onMessage(
     intent: InstallIntent;
     installWriteProtocol?: unknown;
     manualAssociationProtocol?: unknown;
+    worldbookManagerProtocol?: unknown;
     manual?: unknown;
     previewId?: string;
+    conflictOptions?: InstallConfirmOptions;
     worldbooks?: unknown;
+    bookName?: unknown;
+    uid?: unknown;
+    changes?: unknown;
+    expectedCharacter?: unknown;
     repairIds?: unknown;
     requestId?: string;
     dirty?: unknown;
@@ -1034,11 +1029,19 @@ function onMessage(
     "cw:convert-legacy": () => installations.convertLegacy(data.worldbooks),
     "cw:repair-ambiguous": () => installations.repairAmbiguous(data.worldbooks, data.repairIds),
     "cw:preview-install": () => installations.preview(data.intent),
-    "cw:confirm-install": () => installations.confirm(String(data.previewId ?? "")),
+    "cw:confirm-install": () => installations.confirm(String(data.previewId ?? ""), data.conflictOptions),
     "cw:cancel-install": () => installations.cancel(String(data.previewId ?? "")),
     "cw:open-external-url": () => openExternalUrlInHost(hostWindow(), data.url, workshopOrigin()),
   };
-  const handler = handlers[data.type];
+  const worldbookAction = dispatchWorldbookManagerAction(worldbookManager, data.type, data);
+  const handler = worldbookAction
+    ? () => {
+        if (data?.worldbookManagerProtocol !== WORLDBOOK_MANAGER_PROTOCOL)
+          throw new Error("网页与工坊脚本的世界书管理协议不匹配，请刷新网页并更新脚本。");
+        if (liveOfficialInstanceCount() > 1) throw new Error(DUPLICATE_CLIENT_ERROR);
+        return worldbookAction();
+      }
+    : handlers[data.type];
   if (handler) {
     let notStarted = data.type === "cw:confirm-install";
     Promise.resolve()

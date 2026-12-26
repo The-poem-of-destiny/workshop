@@ -911,4 +911,201 @@ describe("source trust and exact-origin enforcement in createInstallBridge", () 
       bridge.dispose();
     }
   });
+
+  it("round-trips optional conflictPlan, conflictCandidates, conflictOptions, and conflictReport across preview and confirm", async () => {
+    const validScan = wireClone(makeFullScan());
+    const previewPayload: InstallPreview = {
+      previewId: "pv-conflict",
+      instanceId: "inst-1",
+      action: "install",
+      instance: null,
+      target: { worldbook: "扩展书", character: null },
+      playerChanges: [],
+      changes: [],
+      conflictPlan: [
+        {
+          ruleIndex: 0,
+          mode: "override",
+          targetKind: "original-entry",
+          entryKind: "worldbook",
+          label: "状态栏",
+          status: "unmatched",
+          reason: "未找到",
+        },
+        {
+          ruleIndex: 1,
+          mode: "override",
+          targetKind: "original-entry",
+          entryKind: "regex",
+          label: "战斗美化",
+          status: "will_disable",
+          matches: [{ entryKind: "regex", location: "主角.png", regexId: "rx-1", entryName: "[本体]战斗美化" }],
+        },
+      ],
+      conflictCandidates: [
+        { entryKind: "worldbook", location: "主世界书", uid: 42, entryName: "旧状态栏" },
+        { entryKind: "regex", location: "主角.png", regexId: "rx-1", entryName: "[本体]战斗美化" },
+      ],
+    };
+    const confirmPayload = {
+      instanceId: "inst-1",
+      action: "install" as const,
+      scan: validScan,
+      conflictReport: [
+        {
+          label: "状态栏",
+          mode: "override" as const,
+          entryKind: "worldbook" as const,
+          status: "disabled" as const,
+          location: "主世界书",
+          entryName: "旧状态栏",
+        },
+        {
+          label: "战斗美化",
+          mode: "override" as const,
+          entryKind: "regex" as const,
+          status: "disabled" as const,
+          location: "主角.png",
+          entryName: "[本体]战斗美化",
+        },
+      ],
+    };
+    const captured: Record<string, unknown>[] = [];
+    const { bridge } = setupBridgeHarness({
+      timeoutMs: 100,
+      onPostMessage: ({ payload }, emit, trustedHost) => {
+        captured.push(payload);
+        if (payload.type === "cw:preview-install") {
+          emit({
+            origin: HOST_ORIGIN,
+            source: trustedHost,
+            data: { type: "cw:preview-install-result", requestId: payload.requestId, ok: true, result: previewPayload },
+          });
+        } else if (payload.type === "cw:confirm-install") {
+          emit({
+            origin: HOST_ORIGIN,
+            source: trustedHost,
+            data: { type: "cw:confirm-install-result", requestId: payload.requestId, ok: true, result: confirmPayload },
+          });
+        }
+      },
+    });
+    try {
+      const preview = await bridge.preview({ action: "install" } as InstallIntent);
+      expect(preview.conflictPlan).toEqual(previewPayload.conflictPlan);
+      expect(preview.conflictCandidates).toEqual(previewPayload.conflictCandidates);
+
+      const confirmed = await bridge.confirm("pv-conflict", {
+        disableConflictTargets: [
+          { entryKind: "worldbook", location: "主世界书", uid: 42, ruleIndex: 0 },
+          { entryKind: "regex", location: "主角.png", regexId: "rx-1", ruleIndex: 1 },
+        ],
+      });
+      expect(confirmed.conflictReport).toEqual(confirmPayload.conflictReport);
+      expect(captured[1]).toMatchObject({
+        type: "cw:confirm-install",
+        previewId: "pv-conflict",
+        conflictOptions: {
+          disableConflictTargets: [
+            { entryKind: "worldbook", location: "主世界书", uid: 42, ruleIndex: 0 },
+            { entryKind: "regex", location: "主角.png", regexId: "rx-1", ruleIndex: 1 },
+          ],
+        },
+      });
+    } finally {
+      bridge.dispose();
+    }
+  });
+
+  it("rejects malformed conflictPlan/conflictCandidates/conflictReport while keeping omitted legacy payloads valid", async () => {
+    const validScan = wireClone(makeFullScan());
+    const badPreviews = [
+      {
+        previewId: "pv-bad-1",
+        instanceId: "inst-1",
+        action: "install",
+        instance: null,
+        target: { worldbook: "扩展书", character: null },
+        playerChanges: [],
+        changes: [],
+        conflictPlan: [
+          {
+            ruleIndex: 0,
+            mode: "override",
+            targetKind: "original-entry",
+            entryKind: "invalid-kind",
+            label: "状态栏",
+            status: "unmatched",
+          },
+        ],
+      },
+      {
+        previewId: "pv-bad-2",
+        instanceId: "inst-1",
+        action: "install",
+        instance: null,
+        target: { worldbook: "扩展书", character: null },
+        playerChanges: [],
+        changes: [],
+        conflictCandidates: [{ location: "", uid: 1, entryName: "空书名" }],
+      },
+      {
+        previewId: "pv-bad-3",
+        instanceId: "inst-1",
+        action: "install",
+        instance: null,
+        target: { worldbook: "扩展书", character: null },
+        playerChanges: [],
+        changes: [],
+        conflictCandidates: [{ entryKind: "regex", location: "主角.png", regexId: "", entryName: "空正则ID" }],
+      },
+    ];
+    let step = 0;
+    const { bridge } = setupBridgeHarness({
+      timeoutMs: 100,
+      onPostMessage: ({ payload }, emit, trustedHost) => {
+        if (payload.type === "cw:preview-install") {
+          const result =
+            step < badPreviews.length
+              ? badPreviews[step++]
+              : {
+                  previewId: "pv-legacy",
+                  instanceId: "inst-1",
+                  action: "install",
+                  instance: null,
+                  target: { worldbook: "扩展书", character: null },
+                  playerChanges: [],
+                  changes: [],
+                };
+          emit({
+            origin: HOST_ORIGIN,
+            source: trustedHost,
+            data: { type: "cw:preview-install-result", requestId: payload.requestId, ok: true, result },
+          });
+        } else if (payload.type === "cw:confirm-install") {
+          const result =
+            payload.previewId === "pv-bad-confirm"
+              ? { instanceId: "inst-1", action: "install", scan: validScan, conflictReport: "not-an-array" }
+              : { instanceId: "inst-1", action: "install", scan: validScan };
+          emit({
+            origin: HOST_ORIGIN,
+            source: trustedHost,
+            data: { type: "cw:confirm-install-result", requestId: payload.requestId, ok: true, result },
+          });
+        }
+      },
+    });
+    try {
+      await expect(bridge.preview({ action: "install" } as InstallIntent)).rejects.toThrow("格式无效");
+      await expect(bridge.preview({ action: "install" } as InstallIntent)).rejects.toThrow("格式无效");
+      await expect(bridge.preview({ action: "install" } as InstallIntent)).rejects.toThrow("格式无效");
+      const legacyPreview = await bridge.preview({ action: "install" } as InstallIntent);
+      expect(legacyPreview.conflictPlan).toBeUndefined();
+      const legacyConfirmed = await bridge.confirm("pv-legacy");
+      expect(legacyConfirmed.conflictReport).toBeUndefined();
+      await expect(bridge.confirm("pv-bad-confirm")).rejects.toBeInstanceOf(UncertainInstallError);
+    } finally {
+      bridge.dispose();
+    }
+  });
 });

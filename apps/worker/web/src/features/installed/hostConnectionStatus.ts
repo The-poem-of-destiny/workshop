@@ -2,6 +2,7 @@ import type { InstallScan, WorldbookTokenEstimateContract } from "@workshop/cont
 import { formatUnverifiedClientMessage } from "../../lib/api-client";
 import { INSTALL_WRITE_PROTOCOL, isInstallScan } from "../../lib/install-bridge";
 import { newId } from "../../lib/newId";
+import { WORLDBOOK_MANAGER_PROTOCOL } from "../../lib/worldbook-bridge";
 import { sumTokenEstimates } from "./installedStats";
 import type { ParsedHostWorldbooks } from "./scanScope";
 
@@ -13,6 +14,7 @@ export interface HostContext {
   installationScan?: InstallScan | null;
   installWriteProtocol?: string;
   manualAssociationProtocol?: string;
+  worldbookManagerProtocol?: string;
   clientVersion?: string;
   clientChannel?: "stable" | "staging" | "compatibility";
   clientBuildToken?: string;
@@ -51,10 +53,17 @@ function parseWorldbooks(value: unknown): ParsedHostWorldbooks | null {
   if (typeof value.chat !== "string" && value.chat !== null && value.chat !== undefined) return null;
   if (!Array.isArray(value.additional) || !value.additional.every((item) => typeof item === "string")) return null;
   if (!Array.isArray(value.available) || !value.available.every((item) => typeof item === "string")) return null;
+  if (
+    value.global !== undefined &&
+    (!Array.isArray(value.global) || !value.global.every((item) => typeof item === "string"))
+  ) {
+    return null;
+  }
   return {
     primary: typeof value.primary === "string" ? value.primary : null,
     additional: value.additional,
     ...(value.chat !== undefined ? { chat: typeof value.chat === "string" ? value.chat : null } : {}),
+    ...(value.global !== undefined ? { global: value.global } : {}),
     available: value.available,
   };
 }
@@ -115,6 +124,8 @@ function parseSharedContextFields(data: Record<string, unknown>) {
     installWriteProtocol: typeof data.installWriteProtocol === "string" ? data.installWriteProtocol : undefined,
     manualAssociationProtocol:
       typeof data.manualAssociationProtocol === "string" ? data.manualAssociationProtocol : undefined,
+    worldbookManagerProtocol:
+      typeof data.worldbookManagerProtocol === "string" ? data.worldbookManagerProtocol : undefined,
     clientVersion: typeof data.clientVersion === "string" ? data.clientVersion : undefined,
     clientChannel,
     clientBuildToken: typeof data.clientBuildToken === "string" ? data.clientBuildToken.trim() : undefined,
@@ -202,6 +213,10 @@ export function createHostContextTracker(): HostContextTracker {
       return parseHostContext(data);
     },
   };
+}
+
+export function isWorldbookManagerSupported(context: HostContext | null | undefined): boolean {
+  return Boolean(context?.connected && context.worldbookManagerProtocol === WORLDBOOK_MANAGER_PROTOCOL);
 }
 
 export function installBlockReason(context: HostContext | null, embedded: boolean): string | null {

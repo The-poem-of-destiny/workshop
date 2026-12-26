@@ -268,6 +268,9 @@ describe("InstallPreviewStep anomalies, notices, and worldbook switch reset noti
         worldbookTarget: false,
         create: false,
         isTargetAlreadyBound: true,
+        conflictSelection: {},
+        onToggleConflict: () => {},
+        onSetAllAutoConflicts: () => {},
       }),
     );
   }

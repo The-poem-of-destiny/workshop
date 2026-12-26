@@ -2,11 +2,13 @@ import { request } from "node:http";
 import { checkCatalogueRefresh } from "./browser-catalogue-refresh.mjs";
 import { checkCatalogueSubscriptions } from "./browser-catalogue-subscriptions.mjs";
 import { checkCatalogueCompactMode } from "./browser-compact-mode.mjs";
+import { checkPublishedCover } from "./browser-cover-framing.mjs";
 import {
   checkDiscoveryEndorsementReturn,
   checkDiscoveryFirstDrawOnBrowseReturn,
 } from "./browser-discovery-refresh.mjs";
 import { checkLazyDialogSplitting } from "./browser-lazy-dialogs.mjs";
+import { checkMobileDiscoveryAndDetailSheet } from "./browser-mobile-gestures.mjs";
 import { checkPrivateVersionNotes } from "./browser-version-notes.mjs";
 import { assert, closeContext, closePage, sleep, tokens } from "./harness.mjs";
 
@@ -150,31 +152,6 @@ async function checkDiscoveryActions({ browser, observePage, base, check }, fixt
   });
 }
 
-// A square image must be cropped inside the 16:9 frame. Checking object-position
-// alone misses a grid track that grows to the image's intrinsic height.
-async function checkPublishedCover(frame, surface) {
-  await frame.scrollIntoViewIfNeeded();
-  const cover = await frame.locator("img").evaluate(async (img) => {
-    await img.decode();
-    const box = img.parentElement;
-    const style = getComputedStyle(img);
-    return {
-      frame: [box.clientWidth, box.clientHeight],
-      image: [img.offsetWidth, img.offsetHeight],
-      fit: style.objectFit,
-      position: style.objectPosition,
-      zoom: new DOMMatrixReadOnly(style.transform).a,
-    };
-  });
-  assert(
-    cover.image.every((size, i) => size > 0 && Math.abs(size - cover.frame[i]) <= 1) &&
-      cover.fit === "cover" &&
-      cover.position === "0% 100%" &&
-      cover.zoom === 1.25,
-    `${surface} must show the published cover crop: ${JSON.stringify(cover)}`,
-  );
-}
-
 async function checkAnonymousSearchAndDetail(ctx, state) {
   const { base, browser, observePage, readHomeDiscovery, screenshot, check } = ctx;
   const { project } = state;
@@ -184,6 +161,7 @@ async function checkAnonymousSearchAndDetail(ctx, state) {
   const fixture = batch.items.find((item) => item.id === project.project.id);
   assert(batch.batchId && fixture, "the real scheduled discovery batch includes the published fixture");
   await checkDiscoveryActions(ctx, fixture);
+  await checkMobileDiscoveryAndDetailSheet(ctx, fixture);
   await checkDiscoveryEndorsementReturn(ctx, fixture);
   await checkDiscoveryFirstDrawOnBrowseReturn(ctx, fixture);
   await check("browser anonymous search and detail", async () => {

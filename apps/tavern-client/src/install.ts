@@ -1,4 +1,4 @@
-import type { InstallIntent, InstallPreview } from "@workshop/contracts/install";
+import type { InstallConfirmOptions, InstallIntent, InstallPreview } from "@workshop/contracts/install";
 import { projectWorldbook } from "./host-projection.js";
 import { capture, discover } from "./install-discovery.js";
 import type { DiscoverOptions } from "./install-discovery-helpers.js";
@@ -213,7 +213,7 @@ export function createInstallManager(host: InstallHost, options: InstallPlanOpti
       });
     }
   }
-  async function confirm(previewId: string) {
+  async function confirm(previewId: string, confirmOptions?: InstallConfirmOptions) {
     if (busy) {
       throw new InstallWriteError("content_not_written", "另一个安装操作正在执行", "另一个安装操作正在执行");
     }
@@ -237,7 +237,7 @@ export function createInstallManager(host: InstallHost, options: InstallPlanOpti
           throw new InstallWriteError("content_not_written", "预览已取消，请重新预览", "预览已取消，请重新预览");
         }
         enteredApply = true;
-        return applyPlan(host, plan, checkCancelled, scan, comparisons);
+        return applyPlan(host, plan, checkCancelled, scan, comparisons, confirmOptions);
       });
     } catch (error) {
       if (!enteredApply && !(error instanceof InstallWriteError)) {

@@ -3,6 +3,7 @@ export type ParsedHostWorldbooks = {
   additional: string[];
   available: string[];
   chat?: string | null;
+  global?: string[];
 };
 
 export type HostWorldbooks = Partial<ParsedHostWorldbooks>;
@@ -23,4 +24,21 @@ export function resolveScanScope(worldbooks: HostWorldbooks | null | undefined, 
       ? selectedWorldbooks
       : null;
   return { availableBooks, characterBooks, selectedWorldbooks, prunedSelection };
+}
+
+export function resolveEffectiveWorldbooks(worldbooks: HostWorldbooks | null | undefined): string[] {
+  const available = new Set(worldbooks?.available ?? []);
+  const ordered: string[] = [];
+  const seen = new Set<string>();
+  const push = (name: string | null | undefined) => {
+    if (typeof name !== "string" || !name.trim() || seen.has(name)) return;
+    if (available.size > 0 && !available.has(name)) return;
+    seen.add(name);
+    ordered.push(name);
+  };
+  push(worldbooks?.primary);
+  for (const name of worldbooks?.additional ?? []) push(name);
+  push(worldbooks?.chat);
+  for (const name of worldbooks?.global ?? []) push(name);
+  return ordered;
 }

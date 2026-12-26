@@ -1,8 +1,16 @@
-import type { InstallDiff, InstallIntent, InstallPreview, InstallPreviewAnomaly } from "@workshop/contracts";
+import type {
+  InstallConflictSelection,
+  InstallDiff,
+  InstallIntent,
+  InstallPreview,
+  InstallPreviewAnomaly,
+} from "@workshop/contracts";
 import { clsx } from "clsx";
 import { Alert } from "../../components/ui/alert";
 import { Badge } from "../../components/ui/badge";
 import { Input } from "../../components/ui/input";
+import { type ConflictSelectionMap, countDistinctSelectedTargets } from "./conflictSelection";
+import { InstallConflictPreviewSection } from "./InstallConflictSection";
 import { formatLocationLabel, type localChangeRisk, previewAnomalies, previewNotices } from "./installReview";
 import type { HostWorldbooks } from "./scanScope";
 import { normalizeVersionLabel } from "./version-match";
@@ -319,6 +327,29 @@ function DiffList({ changes, empty }: { changes: InstallDiff[]; empty: string })
   );
 }
 
+function previewSummary(
+  risk: ReturnType<typeof localChangeRisk>,
+  isUninstall: boolean,
+  anomalyCount: number,
+  overwriteCount: number,
+  addCount: number,
+) {
+  if (risk) {
+    const warning = risk === "unknown" ? "无法核对原始内容，可能有本地修改。" : "检测到本地修改。";
+    return (
+      warning + (isUninstall ? "卸载会删除此处的作品内容和修改。" : "更新会按新版本覆盖或移除旧内容，不会合并修改。")
+    );
+  }
+  if (anomalyCount) {
+    return isUninstall
+      ? `发现 ${anomalyCount} 项异常残留，确认后将一并清理并卸载。`
+      : `发现 ${anomalyCount} 项同作品异常或旧内容，确认后将自动清理并重新写入。`;
+  }
+  if (isUninstall) return `将移除 ${overwriteCount + addCount} 项内容`;
+  if (overwriteCount) return `将覆盖或移除 ${overwriteCount} 项已有内容`;
+  return addCount ? `仅新增 ${addCount} 项内容` : "无条目变更";
+}
+
 export function InstallPreviewStep({
   label,
   stale,
@@ -328,6 +359,10 @@ export function InstallPreviewStep({
   worldbookTarget,
   create,
   isTargetAlreadyBound,
+  conflictSelection,
+  onToggleConflict,
+  onSetAllAutoConflicts,
+  showUninstallOverrideHint = false,
 }: {
   label: string;
   stale: boolean;
@@ -337,6 +372,10 @@ export function InstallPreviewStep({
   worldbookTarget: boolean;
   create: boolean;
   isTargetAlreadyBound: boolean;
+  conflictSelection: ConflictSelectionMap;
+  onToggleConflict: (target: InstallConflictSelection) => void;
+  onSetAllAutoConflicts: (checked: boolean) => void;
+  showUninstallOverrideHint?: boolean;
 }) {
   const visibleChanges = preview.changes.filter((change) => !isInternalRegistryDiff(change));
   const visiblePlayerChanges = preview.instance?.state === "baselineUnknown" ? [] : preview.playerChanges;
@@ -354,23 +393,13 @@ export function InstallPreviewStep({
   const sharedScopeNotices = notices.filter((notice) => notice.kind === "shared_scope");
   const overwriteCount = visibleChanges.filter((change) => change.before !== null).length;
   const addCount = visibleChanges.filter((change) => change.before === null).length;
+  const selectedConflictCount = countDistinctSelectedTargets(conflictSelection);
   const isUninstall = intent.action === "uninstall";
   const showsWorldbookSwitchReset =
     intent.action === "update" && visibleChanges.some((change) => change.kind === "worldbook");
-  const bannerText = risk
-    ? (risk === "unknown" ? "无法核对原始内容，可能有本地修改。" : "检测到本地修改。") +
-      (isUninstall ? "卸载会删除此处的作品内容和修改。" : "更新会按新版本覆盖或移除旧内容，不会合并修改。")
-    : anomalies.length > 0
-      ? isUninstall
-        ? `发现 ${anomalies.length} 项异常残留，确认后将一并清理并卸载。`
-        : `发现 ${anomalies.length} 项同作品异常或旧内容，确认后将自动清理并重新写入。`
-      : isUninstall
-        ? `将移除 ${visibleChanges.length} 项内容`
-        : overwriteCount
-          ? `将覆盖或移除 ${overwriteCount} 项已有内容`
-          : addCount
-            ? `仅新增 ${addCount} 项内容`
-            : "无条目变更";
+  const baseBannerText = previewSummary(risk, isUninstall, anomalies.length, overwriteCount, addCount);
+  const bannerText =
+    selectedConflictCount > 0 ? `${baseBannerText}，并将停用 ${selectedConflictCount} 条原卡条目` : baseBannerText;
   const bindText = isTargetAlreadyBound ? "已绑定到当前角色卡" : "不新增角色卡绑定";
 
   return (
@@ -489,6 +518,23 @@ export function InstallPreviewStep({
           {create ? "新建目标世界书" : "写入现有世界书"} · {bindText}
         </p>
       ) : null}
+      {isUninstall && showUninstallOverrideHint ? (
+        <div
+          role="status"
+          className="mt-3 rounded-lg border border-accent/35 bg-accent/10 px-3 py-2 text-xs leading-relaxed text-accent-strong"
+        >
+          本作品曾标注替代某些本体条目或正则，卸载后如需恢复，可在「已安装 → 世界书条目」或「角色正则」中手动重新开启。
+        </div>
+      ) : null}
+      <InstallConflictPreviewSection
+        key={preview.previewId}
+        intent={intent}
+        preview={preview}
+        selection={conflictSelection}
+        disabled={stale}
+        onToggle={onToggleConflict}
+        onSetAllAuto={onSetAllAutoConflicts}
+      />
       {visiblePlayerChanges.length > 0 ? (
         <>
           <h4 className="mt-5 mb-2 text-sm font-semibold text-ink">

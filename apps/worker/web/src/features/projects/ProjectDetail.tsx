@@ -1,7 +1,6 @@
 import type { ProjectType } from "@workshop/domain";
 import { clsx } from "clsx";
 import {
-  ArrowLeft,
   Bookmark,
   BookOpen,
   ChevronDown,
@@ -26,7 +25,14 @@ import type {
   ReportRequiredError,
 } from "../../api";
 import { projectTypeBadgeClass } from "../../components/ui/badge";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
+import {
+  Dialog,
+  DialogBody,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from "../../components/ui/dialog";
 import { LoadErrorPanel } from "../../components/ui/error-state";
 import { Markdown } from "../../lib/markdown";
 import { prefetchTurnstileToken } from "../../lib/turnstile";
@@ -259,7 +265,8 @@ function DetailDialog({
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
         maxWidth="max-w-[1320px]"
-        mobileSheet
+        mobileSheet="dismissible"
+        onSheetDismiss={onClose}
         layout="stack"
         heightLimit="detail"
         className="detail h-[min(92dvh,980px)] p-0 min-[769px]:max-preview:h-[calc(100dvh_-_16px)] min-[769px]:max-preview:max-h-[calc(100dvh_-_16px)] min-[769px]:max-preview:w-[calc(100vw_-_16px)]"
@@ -430,16 +437,8 @@ export function ProjectDetail({
 
   return (
     <DetailDialog opener={opener} onClose={onClose}>
-      <DialogHeader className="flex-none border-b border-border bg-surface/95 py-3 pl-6 pr-13 max-sm:px-3.5 max-sm:py-2.5">
+      <DialogHeader className="flex-none border-b border-border bg-surface/95 py-3 pl-6 pr-13 max-sheet:px-3.5 max-sheet:pb-2.5 max-sheet:pt-1.5">
         <div className="flex min-w-0 items-center gap-2.5">
-          <button
-            type="button"
-            className="mobile-sheet-back hidden min-h-9 flex-none items-center gap-1.5 rounded-md border border-border-strong bg-surface-raised px-2.5 py-1 text-sm text-ink max-sheet:inline-flex max-sheet:min-h-10 [&_svg]:size-4"
-            onClick={onClose}
-          >
-            <ArrowLeft aria-hidden="true" />
-            <span>返回</span>
-          </button>
           <DialogTitle className="m-0 min-w-0 pr-0 font-serif text-md font-semibold leading-tight tracking-[0.02em] text-ink [overflow-wrap:anywhere]">
             {project?.title ?? "作品详情"}
           </DialogTitle>
@@ -460,7 +459,7 @@ export function ProjectDetail({
         <DialogDescription className="sr-only">项目详情</DialogDescription>
       </DialogHeader>
       {detail && project ? (
-        <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-6 pb-7 pt-5 max-[900px]:p-3 max-sm:overflow-x-hidden max-sm:px-3.5 max-sm:pb-6 max-sm:pt-3">
+        <DialogBody className="flex flex-col gap-3.5 px-6 pb-7 pt-5 max-[900px]:p-3 max-sm:overflow-x-hidden max-sm:px-3.5 max-sm:pb-6 max-sm:pt-3">
           <div className="m-0 flex flex-col gap-1.5">
             <ArchivedProjectBanner archivedAt={project.archivedAt} />
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
@@ -680,9 +679,9 @@ export function ProjectDetail({
               />
             </section>
           </div>
-        </div>
+        </DialogBody>
       ) : (
-        <div className="flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-6 pb-7 pt-5 max-[900px]:p-3">
+        <DialogBody className="flex flex-col gap-3.5 px-6 pb-7 pt-5 max-[900px]:p-3">
           {error ? (
             <LoadErrorPanel title="无法加载作品详情" error={error} onRetry={retry} />
           ) : (
@@ -690,7 +689,7 @@ export function ProjectDetail({
               正在加载详情…
             </p>
           )}
-        </div>
+        </DialogBody>
       )}
     </DetailDialog>
   );

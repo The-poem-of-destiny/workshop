@@ -18,7 +18,20 @@ await build({
   outfile,
   logLevel: "silent",
 });
-const { entryIdentity, writeEntry, readIndex, updateIndex, indexProject } = await import(pathToFileURL(outfile).href);
+const { entryIdentity, stripEntryIdentity, writeEntry, readIndex, updateIndex, indexProject } = await import(
+  pathToFileURL(outfile).href
+);
+const modelOutfile = path.join(dir, "install-model.mjs");
+await build({
+  entryPoints: [path.resolve("src/install-model.ts")],
+  bundle: true,
+  format: "esm",
+  platform: "node",
+  banner: { js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);' },
+  outfile: modelOutfile,
+  logLevel: "silent",
+});
+const { identity } = await import(pathToFileURL(modelOutfile).href);
 after(() => rm(dir, { recursive: true, force: true }));
 
 const INDEX_NAME = "[工坊]创意工坊项目注册表";
@@ -131,4 +144,99 @@ test("error details surface single-line YAML errors, duplicate blocks, missing f
       ]),
     /缺少有效的 project_id 或 version_id/,
   );
+});
+
+test("co-located destined_meta and workshop_entry survive writeEntry, stripEntryIdentity, and -%> tags", () => {
+  const coLocated = [
+    "<%#",
+    "destined_meta:",
+    "  version: 1",
+    "  relations:",
+    "    conflicts:",
+    "      - mode: conflict",
+    '        target: "[命运抽卡]"',
+    "workshop_entry:",
+    "  version: 1",
+    "  project_id: project",
+    "  entry_key: entry",
+    "  version_id: v1",
+    "-%>",
+    "正文内容",
+  ].join("\n");
+
+  assert.deepEqual(entryIdentity(coLocated), id);
+
+  // stripEntryIdentity removes only workshop_entry and preserves destined_meta.
+  const stripped = stripEntryIdentity(coLocated);
+  assert.equal(entryIdentity(stripped), null);
+  assert.ok(stripped.includes("正文内容"));
+  const strippedBlocks = [...stripped.matchAll(/<%#([\s\S]*?)-?%>/g)].map((m) => parseYaml(m[1]));
+  assert.equal(strippedBlocks.length, 1);
+  assert.deepEqual(strippedBlocks[0], {
+    destined_meta: {
+      version: 1,
+      relations: {
+        conflicts: [{ mode: "conflict", target: "[命运抽卡]" }],
+      },
+    },
+  });
+
+  // Single-key workshop_entry block is removed entirely.
+  const singleOnly = `<%#\nworkshop_entry:\n  version: 1\n  project_id: project\n  entry_key: entry\n  version_id: v1\n-%>\n纯正文`;
+  assert.equal(stripEntryIdentity(singleOnly), "\n纯正文");
+
+  // writeEntry updating a co-located block preserves destined_meta.
+  const updated = writeEntry({ content: coLocated }, { projectId: "project", key: "entry", version: "v2" });
+  assert.deepEqual(entryIdentity(updated.content), { projectId: "project", key: "entry", version: "v2" });
+  const updatedParsed = parseYaml([...updated.content.matchAll(/<%#([\s\S]*?)-?%>/g)][0][1]);
+  assert.deepEqual(updatedParsed.destined_meta, strippedBlocks[0].destined_meta);
+});
+
+test("two-stage pruning ignores unrelated human EJS comments with arbitrary non-YAML text", () => {
+  const humanGarbage = "<%# TODO: [broken: yaml: {not closed -%>\n<%# 备注: 1: 2: 3 %>\n正文内容";
+  assert.equal(entryIdentity(humanGarbage), null);
+  assert.equal(stripEntryIdentity(humanGarbage), humanGarbage);
+
+  const written = writeEntry({ content: humanGarbage }, id);
+  assert.deepEqual(entryIdentity(written.content), id);
+  assert.ok(written.content.startsWith(humanGarbage));
+
+  const indexRow = {
+    name: INDEX_NAME,
+    content: `<%# 人类注释: [未闭合 %>\n${block("workshop_index:\n  version: 1\n  projects: []")}`,
+  };
+  assert.deepEqual(readIndex([indexRow]), []);
+});
+
+test("identity() legacy coexistence check uses stripEntryIdentity without dropping destined_meta or false-failing matching legacy", () => {
+  const legacyPayload = JSON.stringify({
+    cw_project_id: "project",
+    cw_entry_key: "entry",
+    cw_project_version: "v1",
+    cw_project_name_display: "P",
+    cw_name_format_version: 4,
+  });
+  const coLocatedNative = [
+    "<%#",
+    "destined_meta:",
+    "  version: 1",
+    "workshop_entry:",
+    "  version: 1",
+    "  project_id: project",
+    "  entry_key: entry",
+    "  version_id: v1",
+    "-%>",
+  ].join("\n");
+  const matching = `<%# poem-workshop-meta:v1-start\n${legacyPayload}\npoem-workshop-meta:v1-end %>\n${coLocatedNative}\n正文`;
+  assert.deepEqual(identity({ content: matching }), { ...id, format: "native" });
+
+  const mismatchPayload = JSON.stringify({
+    cw_project_id: "other-project",
+    cw_entry_key: "entry",
+    cw_project_version: "v1",
+    cw_project_name_display: "P",
+    cw_name_format_version: 4,
+  });
+  const mismatched = `<%# poem-workshop-meta:v1-start\n${mismatchPayload}\npoem-workshop-meta:v1-end %>\n${coLocatedNative}\n正文`;
+  assert.throws(() => identity({ content: mismatched }), /新旧正文身份冲突/);
 });

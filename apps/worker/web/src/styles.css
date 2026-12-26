@@ -6,9 +6,9 @@
 @import "./styles/intro.css";
 @import "./features/projects/ProjectCardCompact.css";
 
-/* Inclusive viewport breakpoints shared by mobile sheets (<=768px) and source previews (<=900px). */
-@custom-variant max-sheet (@media (max-width: 768px));
+/* Inclusive viewport breakpoints: wider max-preview first so narrower max-sheet wins the cascade. */
 @custom-variant max-preview (@media (max-width: 900px));
+@custom-variant max-sheet (@media (max-width: 768px));
 
 @theme inline {
   --color-bg: var(--bg);

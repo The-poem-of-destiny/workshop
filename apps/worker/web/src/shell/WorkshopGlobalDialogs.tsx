@@ -281,6 +281,8 @@ export function WorkshopGlobalDialogs({
   context,
   installBlock,
   completeInstall,
+  onHostMutated,
+  onOpenWorldbookManager,
   inspectInstall,
   instanceChoice,
   setInstanceChoice,
@@ -316,6 +318,8 @@ export function WorkshopGlobalDialogs({
   context: ReturnType<typeof useHostConnection>["context"];
   installBlock: string | null;
   completeInstall: ReturnType<typeof useHostConnection>["completeInstall"];
+  onHostMutated: () => void;
+  onOpenWorldbookManager?: () => void;
   inspectInstall: () => void;
   instanceChoice: ReturnType<typeof useHostConnection>["instanceChoice"];
   setInstanceChoice: ReturnType<typeof useHostConnection>["setInstanceChoice"];
@@ -499,7 +503,8 @@ export function WorkshopGlobalDialogs({
         <Dialog open onOpenChange={setInboxOpen}>
           <DialogContent
             ref={inboxContentRef}
-            mobileSheet
+            mobileSheet="dismissible"
+            onSheetDismiss={() => setInboxOpen(false)}
             layout="stack"
             heightLimit="workflow"
             maxWidth="max-w-[600px]"
@@ -508,12 +513,7 @@ export function WorkshopGlobalDialogs({
               focusAccountButton();
             }}
           >
-            <DeferredDialogBody
-              title="收件箱"
-              contentRef={inboxContentRef}
-              mobileBack={{ onBack: () => setInboxOpen(false) }}
-              onClose={() => setInboxOpen(false)}
-            >
+            <DeferredDialogBody title="收件箱" contentRef={inboxContentRef} onClose={() => setInboxOpen(false)}>
               <InboxDialogContent
                 items={inbox.items}
                 unreadCount={inbox.unreadCount}
@@ -573,10 +573,13 @@ export function WorkshopGlobalDialogs({
                 intent={installTarget.intent}
                 scan={context?.installationScan ?? null}
                 bridge={bridge}
+                projectRequirements={installTarget.requirements}
                 installBlock={installBlock}
                 worldbooks={context?.worldbooks ?? null}
                 characterName={context?.characterName ?? null}
                 onCompleted={completeInstall}
+                onHostMutated={onHostMutated}
+                onOpenWorldbookManager={onOpenWorldbookManager}
                 onInspect={inspectInstall}
                 onClose={() => setInstallTarget(null)}
                 dialogControlRef={installDialogControlRef}

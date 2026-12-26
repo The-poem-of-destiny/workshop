@@ -11,6 +11,7 @@ A browser script running inside SillyTavern. It opens the Workshop site in an if
 | Rule identity, ordering and native field persistence | [`src/regex-identity.ts`](src/regex-identity.ts), [`src/regex-persistence.ts`](src/regex-persistence.ts) |
 | Host scanning and legacy normalization | [`src/install-discovery.ts`](src/install-discovery.ts) |
 | Worldbook registry and entry EJS-comment YAML identity encoding/decoding | [`src/workshop-yaml.ts`](src/workshop-yaml.ts) |
+| Local worldbook & regex inspection and lossless toggle operations | [`src/worldbook-manager.ts`](src/worldbook-manager.ts); shared contracts in [`worldbook-manager.ts`](../../packages/contracts/src/worldbook-manager.ts) |
 | Permission/location checks and preview diff | [`src/install-preview.ts`](src/install-preview.ts); shared identities and diff types in [`src/install-model.ts`](src/install-model.ts) |
 | Confirmed host writes and read-back verification | [`src/installation.ts`](src/installation.ts); best-effort baseline cache in [`src/comparison-cache.ts`](src/comparison-cache.ts); legacy records in [`src/install-registry.ts`](src/install-registry.ts) and trusted origins in [`src/origin-settings.ts`](src/origin-settings.ts) |
 | Translate content into host worldbook/regex/pack-slot representations | [`src/host-projection.ts`](src/host-projection.ts), [`src/regex-host.ts`](src/regex-host.ts), [`src/pack-host.ts`](src/pack-host.ts) |

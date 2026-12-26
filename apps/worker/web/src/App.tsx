@@ -20,6 +20,7 @@ import { RequestIdBadge } from "./components/ui/error-state";
 import { ToastViewport, useToastQueue } from "./components/ui/toast";
 import { useCatalogue } from "./features/catalogue/useCatalogue";
 import { WorkshopCatalogue } from "./features/catalogue/WorkshopCatalogue";
+import { useInstalledWorkspaceCommands } from "./features/installed/InstalledWorkspace";
 import { ManualContentProvider } from "./features/installed/ManualContent";
 import { type HostContext, useHostConnection } from "./features/installed/useHostConnection";
 import { useInstalledProjects } from "./features/installed/useInstalledProjects";
@@ -679,15 +680,14 @@ function WorkshopApp() {
   );
   useHomeErrorSync(home, setError);
   const { discoveryPoolById, discoveryNow } = useDiscoveryPoolById(discoverySnapshot.discovery);
-  const inspectInstall = () => {
-    void setView("installed").then((moved) => {
-      if (!moved) return;
-      clearSavedScroll();
-      setSelected(null);
-      host.setInstallTarget(null);
-      host.prepareInstallInspection();
+  const { installedCommand, clearInstalledCommand, inspectInstall, openWorldbookManager, openWorldbookEntriesForItem } =
+    useInstalledWorkspaceCommands({
+      setView,
+      clearSavedScroll,
+      setSelected,
+      setInstallTarget: host.setInstallTarget,
+      prepareInstallInspection: host.prepareInstallInspection,
     });
-  };
 
   const installedAvailable = embedded || Boolean(host.context?.connected);
   const reviewer = me?.role === "reviewer" || me?.role === "owner";
@@ -869,6 +869,13 @@ function WorkshopApp() {
             installedAvailable={installedAvailable}
             installedItems={installedItems}
             context={host.context}
+            worldbookBridge={host.worldbookBridge}
+            worldbookManagerSupported={host.worldbookManagerSupported}
+            installedCommand={installedCommand}
+            onClearInstalledCommand={clearInstalledCommand}
+            onOpenWorldbookEntries={openWorldbookEntriesForItem}
+            onHostMutated={host.markHostMutated}
+            isMobile={isMobile}
             installBlock={host.installBlock}
             installedLoading={installedLoading}
             installedPending={installedPending}
@@ -978,6 +985,8 @@ function WorkshopApp() {
         context={host.context}
         installBlock={host.installBlock}
         completeInstall={host.completeInstall}
+        onHostMutated={host.markHostMutated}
+        onOpenWorldbookManager={host.worldbookManagerSupported ? openWorldbookManager : undefined}
         inspectInstall={inspectInstall}
         instanceChoice={host.instanceChoice}
         setInstanceChoice={host.setInstanceChoice}

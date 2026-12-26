@@ -6,6 +6,7 @@ import {
   InstallNotStartedError,
   UncertainInstallError,
 } from "../../lib/install-bridge";
+import { requiresManualConflictReview } from "./conflictSelection";
 import { matchesInstallIntent, previewAnomalies, previewNotices } from "./installReview";
 
 type Item = { id: string; title: string };
@@ -71,6 +72,10 @@ export async function confirmBatchPreview(
     await bridge.cancel(preview.previewId).catch(() => undefined);
     const summaries = unconfirmedAnomalies.map((anomaly) => anomaly.summary).join("；");
     return { status: "skipped", detail: `检测到需要确认的异常或旧内容（${summaries}），请单独预览后确认。` };
+  }
+  if (requiresManualConflictReview(preview)) {
+    await bridge.cancel(preview.previewId).catch(() => undefined);
+    return { status: "skipped", detail: "该项目声明了需要确认的冲突条目，请单独预览后确认。" };
   }
   try {
     const result = await bridge.confirm(preview.previewId);
