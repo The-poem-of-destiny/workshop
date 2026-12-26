@@ -1,11 +1,10 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import { checkTavernCompatibility } from "./browser-tavern-compat.mjs";
 import { checkTavernStartup } from "./browser-tavern-startup.mjs";
 import { clientAuth, closePage, sleep, tokens } from "./harness.mjs";
-import { installTavernHost } from "./tavern-host.mjs";
+import { installTavernHost, jqueryScriptPath } from "./tavern-host.mjs";
 
 export async function runTavernClientCheck(
   { browser, check, clientOutput, base, observePage, screenshot, api },
@@ -274,7 +273,7 @@ async function checkMenuRecovery({ browser, check, observePage }, bundle) {
           route.fulfill({ contentType: "text/html", body: "<p>Workshop iframe</p>" }),
         );
         await page.goto("https://host.site.test/");
-        await page.addScriptTag({ path: fileURLToPath(import.meta.resolve("jquery")) });
+        await page.addScriptTag({ path: jqueryScriptPath });
         const script = await page.locator("#script-frame").elementHandle();
         const scriptFrame = await script.contentFrame();
         await scriptFrame.evaluate(() => {
@@ -713,7 +712,7 @@ async function checkBatchUpdateAfterColdReload({ browser, check, base, observePa
 
 async function loadClient(page, bundle) {
   await page.goto("https://host.site.test/");
-  await page.addScriptTag({ path: fileURLToPath(import.meta.resolve("jquery")) });
+  await page.addScriptTag({ path: jqueryScriptPath });
   await page.evaluate(installTavernHost);
   await page.evaluate(() => localStorage.setItem("cw_agreement_accepted", "true"));
   await page.addScriptTag({ path: bundle });
