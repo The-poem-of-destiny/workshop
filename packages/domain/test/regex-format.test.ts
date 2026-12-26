@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { formatRegexScriptName, normalizeRegexBaseName } from "../src/regex-format.js";
+import {
+  extractWorkshopRegexGroup,
+  formatRegexScriptName,
+  hasWorkshopRegexPrefix,
+  normalizeRegexBaseName,
+} from "../src/regex-format.js";
 
 describe("formatRegexScriptName", () => {
   it("formats plain names into canonical bracket format and escapes title brackets", () => {
@@ -74,5 +79,21 @@ describe("normalizeRegexBaseName", () => {
     expect(normalizeRegexBaseName("第一章 - 状态栏")).toBe("第一章 - 状态栏");
     expect(normalizeRegexBaseName("  状态栏美化  ")).toBe("状态栏美化");
     expect(normalizeRegexBaseName("foo-bar")).toBe("foo-bar");
+  });
+});
+
+describe("hasWorkshopRegexPrefix & extractWorkshopRegexGroup", () => {
+  it("recognizes workshop regex prefixes and extracts bracket or legacy dash groups while ignoring prose", () => {
+    expect(hasWorkshopRegexPrefix("[工坊][星海物语]状态栏")).toBe(true);
+    expect(hasWorkshopRegexPrefix("[WS][星海物语]状态栏")).toBe(true);
+    expect(hasWorkshopRegexPrefix("  [工坊]状态栏  ")).toBe(true);
+    expect(hasWorkshopRegexPrefix("矮人锻造工坊")).toBe(false);
+    expect(hasWorkshopRegexPrefix("[情欲UI]矮人锻造工坊")).toBe(false);
+
+    expect(extractWorkshopRegexGroup("[工坊][星海物语]状态栏")).toBe("星海物语");
+    expect(extractWorkshopRegexGroup("[WS][星海物语]状态栏")).toBe("星海物语");
+    expect(extractWorkshopRegexGroup("[工坊] 星海物语 - 状态栏")).toBe("星海物语");
+    expect(extractWorkshopRegexGroup("[工坊]状态栏")).toBeNull();
+    expect(extractWorkshopRegexGroup("矮人锻造工坊")).toBeNull();
   });
 });

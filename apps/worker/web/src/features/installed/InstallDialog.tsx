@@ -36,6 +36,7 @@ interface InstallDialogContentProps {
   scan: InstallScan | null;
   bridge: InstallBridge;
   projectRequirements?: ConflictProjectRequirements | null;
+  projectTitleMap?: ReadonlyMap<string, string>;
   installBlock: string | null;
   worldbooks?: InstallDialogWorldbooks | null;
   characterName?: string | null;
@@ -74,6 +75,7 @@ export function reviewActions(
   action: InstallIntent["action"],
   risk: ReturnType<typeof localChangeRisk>,
   hasAnomalies = false,
+  duplicateCollisions?: { total: number; selected: number },
 ) {
   if (hasAnomalies) {
     const confirmByAction: Record<InstallIntent["action"], string> = {
@@ -88,6 +90,21 @@ export function reviewActions(
       keepStyle: "secondary",
       confirmStyle: "destructive",
     } as const;
+  }
+  if (duplicateCollisions && duplicateCollisions.total > 0) {
+    return duplicateCollisions.selected > 0
+      ? ({
+          keep: "取消，保留现状",
+          confirm: `确认${actionLabels[action]}并覆盖所选条目`,
+          keepStyle: "secondary",
+          confirmStyle: "destructive",
+        } as const)
+      : ({
+          keep: "取消，保留现状",
+          confirm: `确认${actionLabels[action]}（保留冲突条目）`,
+          keepStyle: "secondary",
+          confirmStyle: "secondary",
+        } as const);
   }
   if (!risk)
     return {
@@ -249,6 +266,7 @@ function InstallSession({
   scan,
   bridge,
   projectRequirements,
+  projectTitleMap,
   installBlock,
   worldbooks,
   characterName,
@@ -279,6 +297,10 @@ function InstallSession({
     previewId: string;
     map: ConflictSelectionMap;
   } | null>(null);
+  const [duplicateSelectionState, setDuplicateSelectionState] = useState<{
+    previewId: string;
+    tokens: Set<string>;
+  } | null>(null);
   const [completed, setCompleted] = useState<InstallCompletion | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<UserFacingError | null>(null);
@@ -292,7 +314,20 @@ function InstallSession({
   const label = actionLabels[intent.action];
   const risk = preview && !stale ? localChangeRisk(preview) : null;
   const hasAnomalies = Boolean(preview && !stale && previewAnomalies(preview).length > 0);
-  const decision = reviewActions(intent.action, risk, hasAnomalies);
+  const duplicateCollisionCount = preview && !stale ? (preview.duplicateCollisions?.length ?? 0) : 0;
+  const activeDuplicateTokens = useMemo(
+    () =>
+      preview && duplicateSelectionState?.previewId === preview.previewId
+        ? duplicateSelectionState.tokens
+        : new Set<string>(),
+    [duplicateSelectionState, preview],
+  );
+  const decision = reviewActions(
+    intent.action,
+    risk,
+    hasAnomalies,
+    duplicateCollisionCount > 0 ? { total: duplicateCollisionCount, selected: activeDuplicateTokens.size } : undefined,
+  );
   const activeConflictSelection = useMemo(
     () =>
       preview && conflictSelectionState?.previewId === preview.previewId
@@ -355,6 +390,7 @@ function InstallSession({
       }
       setPreview(null);
       setConflictSelectionState(null);
+      setDuplicateSelectionState(null);
       const next = await bridge.preview(
         worldbookTarget
           ? {
@@ -373,6 +409,7 @@ function InstallSession({
       previewId.current = next.previewId;
       setPreview(next);
       setConflictSelectionState({ previewId: next.previewId, map: initialConflictSelection(next) });
+      setDuplicateSelectionState({ previewId: next.previewId, tokens: new Set<string>() });
       setStale(false);
     } catch (reason) {
       if (active.current) setError(formatUserErrorDetail(reason));
@@ -410,7 +447,7 @@ function InstallSession({
     setBusy(true);
     setError(null);
     const id = preview.previewId;
-    const confirmOptions = toConfirmConflictOptions(preview, activeConflictSelection);
+    const confirmOptions = toConfirmConflictOptions(preview, activeConflictSelection, activeDuplicateTokens);
     // The host consumes a preview on every confirm attempt, including stale failures.
     previewId.current = null;
     try {
@@ -451,6 +488,7 @@ function InstallSession({
       previewId.current = null;
       setPreview(null);
       setConflictSelectionState(null);
+      setDuplicateSelectionState(null);
       setError(null);
     } catch (reason) {
       if (active.current) setError(formatUserErrorDetail(reason));
@@ -506,6 +544,18 @@ function InstallSession({
     },
     [preview],
   );
+  const handleToggleDuplicateToken = useCallback(
+    (token: string, checked: boolean) => {
+      if (!preview || lock.current) return;
+      setDuplicateSelectionState((current) => {
+        const next = current && current.previewId === preview.previewId ? new Set(current.tokens) : new Set<string>();
+        if (checked) next.add(token);
+        else next.delete(token);
+        return { previewId: preview.previewId, tokens: next };
+      });
+    },
+    [preview],
+  );
 
   if (uncertain && preview) {
     return (
@@ -550,12 +600,15 @@ function InstallSession({
       conflictSelection={activeConflictSelection}
       onToggleConflict={handleToggleConflict}
       onSetAllAutoConflicts={handleSetAllAutoConflicts}
+      projectTitleMap={projectTitleMap}
+      selectedDuplicateTokens={activeDuplicateTokens}
+      onToggleDuplicateToken={handleToggleDuplicateToken}
       showUninstallOverrideHint={showUninstallOverrideHint}
     />
   );
   const reviewButton = renderReviewButton({
     risk,
-    hasAnomalies,
+    hasAnomalies: hasAnomalies || duplicateCollisionCount > 0,
     preview,
     stale,
     worldbookTarget,

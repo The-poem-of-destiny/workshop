@@ -10,6 +10,7 @@ import {
   Suspense,
   useEffect,
   useLayoutEffect,
+  useMemo,
   useRef,
   useState,
 } from "react";
@@ -345,6 +346,15 @@ export function WorkshopGlobalDialogs({
   });
 
   const [policyDraft, setPolicyDraft] = useState<PolicyQuizDraft>(EMPTY_POLICY_DRAFT);
+  const projectTitleMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const item of installedItems) {
+      if (item.project?.title) {
+        map.set(item.instance.projectId, item.project.title);
+      }
+    }
+    return map;
+  }, [installedItems]);
   const pendingPolicyUserId = pendingPolicyUser?.id ?? null;
   const previousPendingUserId = useRef<string | null>(pendingPolicyUserId);
   useEffect(() => {
@@ -574,6 +584,7 @@ export function WorkshopGlobalDialogs({
                 scan={context?.installationScan ?? null}
                 bridge={bridge}
                 projectRequirements={installTarget.requirements}
+                projectTitleMap={projectTitleMap}
                 installBlock={installBlock}
                 worldbooks={context?.worldbooks ?? null}
                 characterName={context?.characterName ?? null}

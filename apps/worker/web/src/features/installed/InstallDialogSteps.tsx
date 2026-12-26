@@ -383,6 +383,9 @@ export function InstallPreviewStep({
   conflictSelection,
   onToggleConflict,
   onSetAllAutoConflicts,
+  projectTitleMap,
+  selectedDuplicateTokens,
+  onToggleDuplicateToken,
   showUninstallOverrideHint = false,
 }: {
   label: string;
@@ -397,11 +400,15 @@ export function InstallPreviewStep({
   conflictSelection: ConflictSelectionMap;
   onToggleConflict: (target: InstallConflictSelection) => void;
   onSetAllAutoConflicts: (checked: boolean) => void;
+  projectTitleMap?: ReadonlyMap<string, string>;
+  selectedDuplicateTokens?: ReadonlySet<string>;
+  onToggleDuplicateToken?: (token: string, checked: boolean) => void;
   showUninstallOverrideHint?: boolean;
 }) {
   const visibleChanges = preview.changes.filter((change) => !isInternalRegistryDiff(change));
   const visiblePlayerChanges = preview.instance?.state === "baselineUnknown" ? [] : preview.playerChanges;
   const anomalies = previewAnomalies(preview);
+  const duplicateCollisions = preview.duplicateCollisions ?? [];
   const anomalyOccurrences = new Map<string, number>();
   const keyedAnomalies = anomalies.map((anomaly) => {
     const identity = `${anomaly.kind}:${anomaly.scope}:${anomaly.location ?? ""}:${anomaly.summary}`;
@@ -417,11 +424,24 @@ export function InstallPreviewStep({
   const addCount = visibleChanges.filter((change) => change.before === null).length;
   const selectedConflictCount = countDistinctSelectedTargets(conflictSelection);
   const isUninstall = intent.action === "uninstall";
+  const hasWorldbookDuplicateOverwrite = anomalies.some(
+    (anomaly) => anomaly.kind === "duplicate_name_overwrite" && anomaly.scope === "worldbook",
+  );
   const showsWorldbookSwitchReset =
-    intent.action === "update" && visibleChanges.some((change) => change.kind === "worldbook");
+    (intent.action === "update" && visibleChanges.some((change) => change.kind === "worldbook")) ||
+    hasWorldbookDuplicateOverwrite;
   const baseBannerText = previewSummary(risk, isUninstall, anomalies.length, overwriteCount, addCount);
-  const bannerText =
-    selectedConflictCount > 0 ? `${baseBannerText}，并将停用 ${selectedConflictCount} 条原卡条目` : baseBannerText;
+  const selectedDuplicateCount = duplicateCollisions.filter((collision) =>
+    selectedDuplicateTokens?.has(collision.token),
+  ).length;
+  const duplicateSuffix =
+    selectedDuplicateCount > 0
+      ? `，并将覆盖所选的 ${selectedDuplicateCount} 项跨作品同名条目`
+      : duplicateCollisions.length > 0
+        ? `（含 ${duplicateCollisions.length} 项跨作品同名冲突，默认保留）`
+        : "";
+  const conflictSuffix = selectedConflictCount > 0 ? `，并将停用 ${selectedConflictCount} 条原卡条目` : "";
+  const bannerText = `${baseBannerText}${duplicateSuffix}${conflictSuffix}`;
   const bindText = isTargetAlreadyBound ? "已绑定到当前角色卡" : "不新增角色卡绑定";
 
   return (
@@ -432,7 +452,7 @@ export function InstallPreviewStep({
       <div
         className={clsx(
           "mt-2.5 mb-3 rounded-lg border px-3 py-2.5 text-compact font-medium leading-normal",
-          risk || anomalies.length > 0 || overwriteCount > 0
+          risk || anomalies.length > 0 || duplicateCollisions.length > 0 || overwriteCount > 0
             ? "border-warning/48 bg-warning/12 text-warning"
             : "border-[#6ab57e]/36 bg-[#6ab57e]/10 text-[#a8d8b5]",
         )}
@@ -441,6 +461,49 @@ export function InstallPreviewStep({
         {bannerText}
         {visibleChanges.some((change) => change.kind === "start") ? " 开局设定的变更会影响整张角色卡。" : null}
       </div>
+      {duplicateCollisions.length > 0 ? (
+        <Alert tone="danger" role="alert" className="mb-3 flex flex-col gap-2 px-3.5 py-3">
+          <strong className="text-sm font-semibold text-danger">跨作品同名冲突（默认不覆盖，勾选后才会替换）</strong>
+          <p className="m-0 text-xs leading-relaxed text-[#ffddd6]/90">
+            以下条目当前归属其他工坊作品。不勾选时将原样保留；勾选后将在本次安装中覆盖替换这些条目。
+          </p>
+          <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-xs">
+            {duplicateCollisions.map((collision) => {
+              const checked = selectedDuplicateTokens?.has(collision.token) ?? false;
+              const ownerLabel =
+                projectTitleMap?.get(collision.ownerProjectId) ?? `其他作品 (${collision.ownerProjectId})`;
+              return (
+                <li key={collision.token}>
+                  <label className="flex cursor-pointer items-start gap-2 rounded-md border border-danger-border/60 bg-black/20 px-2.5 py-2 text-[#ffddd6]">
+                    <input
+                      type="checkbox"
+                      className="mt-0.5 shrink-0 accent-[var(--danger)]"
+                      checked={checked}
+                      disabled={stale || busy}
+                      onChange={(event) => onToggleDuplicateToken?.(collision.token, event.target.checked)}
+                    />
+                    <div className="min-w-0 flex-1 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <Badge tone={collision.kind} size="xs">
+                          {collision.kind === "worldbook" ? "世界书" : "角色正则"}
+                        </Badge>
+                        <span className="font-medium text-ink [overflow-wrap:anywhere]">
+                          {collision.entryName}
+                          {collision.count > 1 ? `（${collision.count} 条）` : ""}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-[#ffddd6]/80">
+                        <span>位置：{collision.location}</span>
+                        <span>归属：{ownerLabel}</span>
+                      </div>
+                    </div>
+                  </label>
+                </li>
+              );
+            })}
+          </ul>
+        </Alert>
+      ) : null}
       {anomalies.length > 0 ? (
         <Alert tone="warning" role="alert" className="mb-3 flex flex-col gap-2 px-3.5 py-3">
           <strong className="text-sm font-semibold text-warning">
@@ -469,7 +532,9 @@ export function InstallPreviewStep({
       {showsWorldbookSwitchReset ? (
         <Alert tone="info" className="mb-3 leading-relaxed">
           <strong className="font-semibold text-ink">世界书条目开关提示：</strong>
-          更新后，世界书条目的启用/关闭状态会重置为作者默认设置。如果你手动调整过可选条目的开关，请在更新完成后自行重新调整。
+          {intent.action === "update" ? "更新后" : "覆盖写入后"}
+          ，世界书条目的启用/关闭状态会重置为作者默认设置。如果你手动调整过可选条目的开关，请在
+          {intent.action === "update" ? "更新完成后" : "完成后"}自行重新调整。
         </Alert>
       ) : null}
       {hostRiskNotices.length > 0 ? (

@@ -680,14 +680,20 @@ function WorkshopApp() {
   );
   useHomeErrorSync(home, setError);
   const { discoveryPoolById, discoveryNow } = useDiscoveryPoolById(discoverySnapshot.discovery);
-  const { installedCommand, clearInstalledCommand, inspectInstall, openWorldbookManager, openWorldbookEntriesForItem } =
-    useInstalledWorkspaceCommands({
-      setView,
-      clearSavedScroll,
-      setSelected,
-      setInstallTarget: host.setInstallTarget,
-      prepareInstallInspection: host.prepareInstallInspection,
-    });
+  const {
+    installedCommand,
+    clearInstalledCommand,
+    inspectInstall,
+    openWorldbookManager,
+    openWorldbookEntriesForItem,
+    openUnmanagedGroup,
+  } = useInstalledWorkspaceCommands({
+    setView,
+    clearSavedScroll,
+    setSelected,
+    setInstallTarget: host.setInstallTarget,
+    prepareInstallInspection: host.prepareInstallInspection,
+  });
 
   const installedAvailable = embedded || Boolean(host.context?.connected);
   const reviewer = me?.role === "reviewer" || me?.role === "owner";
@@ -874,6 +880,8 @@ function WorkshopApp() {
             installedCommand={installedCommand}
             onClearInstalledCommand={clearInstalledCommand}
             onOpenWorldbookEntries={openWorldbookEntriesForItem}
+            onOpenUnmanagedGroup={openUnmanagedGroup}
+            onSearchWorkshop={(query) => browseWith(() => catalogue.setSearch(query))}
             onHostMutated={host.markHostMutated}
             isMobile={isMobile}
             installBlock={host.installBlock}

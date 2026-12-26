@@ -43,9 +43,11 @@ import {
 } from "./worldbookManagerModel";
 
 export interface WorldbookInitialProjectFilter {
-  projectId: string;
+  projectId?: string;
   projectTitle?: string;
   worldbook?: string | null;
+  origin?: WorldbookOriginFilter;
+  search?: string;
   nonce: number;
 }
 
@@ -180,10 +182,12 @@ export function WorldbookTreeTab({
 
     void (async () => {
       if (targetBooks.length > 0 && !(await confirmDiscardPending())) return;
-      setProjectFilter({ id: filterToApply.projectId, title: filterToApply.projectTitle });
-      setOriginFilter("all");
+      setProjectFilter(
+        filterToApply.projectId ? { id: filterToApply.projectId, title: filterToApply.projectTitle } : null,
+      );
+      setOriginFilter(filterToApply.origin ?? "all");
       setStatusFilter("all");
-      setSearch("");
+      setSearch(filterToApply.search ?? "");
       if (targetBooks.length > 0) {
         hasCustomizedBooks.current = true;
         setSelectedBooks(targetBooks);

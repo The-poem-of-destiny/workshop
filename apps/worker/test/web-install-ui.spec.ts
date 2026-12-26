@@ -1,7 +1,18 @@
-import type { InstallDiff, InstallInstance, InstallIntent, InstallPreview, ProjectSummary } from "@workshop/contracts";
+import type {
+  InstallDiff,
+  InstallInstance,
+  InstallIntent,
+  InstallPreview,
+  InstallScan,
+  InstallUnmanagedGroup,
+  ProjectSummary,
+  RegexManagerSummary,
+} from "@workshop/contracts";
 import { type ComponentType, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { confirmBatchPreview } from "../web/src/features/installed/batchQueue";
+import { toConfirmConflictOptions } from "../web/src/features/installed/conflictSelection";
 import { installedCopyChoices } from "../web/src/features/installed/installReview";
 import {
   canInstallToNewLocation,
@@ -9,10 +20,12 @@ import {
   type InstallScanRegexScope,
   type InstallState,
 } from "../web/src/features/installed/projectInstallState";
+import { filterRegexSummaries } from "../web/src/features/worldbook-manager/worldbookManagerModel";
 
 // Dynamic path indirection keeps apps/worker/tsconfig.json (non-JSX) clean while web/tsconfig.json typechecks .tsx.
 const installDialogPath = "../web/src/features/installed/InstallDialog.tsx";
 const installDialogStepsPath = "../web/src/features/installed/InstallDialogSteps.tsx";
+const installedPath = "../web/src/features/installed/Installed.tsx";
 const projectDetailPath = "../web/src/features/projects/ProjectDetail.tsx";
 const cardMoreMenuPath = "../web/src/features/projects/CardMoreMenu.tsx";
 
@@ -21,11 +34,15 @@ const { reviewActions } = (await import(installDialogPath)) as {
     action: InstallIntent["action"],
     risk: "edited" | "unknown" | null,
     hasAnomalies?: boolean,
+    duplicateCollisions?: { total: number; selected: number },
   ) => { keep: string; confirm: string; keepStyle: string; confirmStyle: string };
 };
 const { diffEntryTitle, InstallPreviewStep } = (await import(installDialogStepsPath)) as {
   diffEntryTitle: (change: InstallDiff, fallbackIndex: number) => string;
   InstallPreviewStep: ComponentType<Record<string, unknown>>;
+};
+const { Installed } = (await import(installedPath)) as {
+  Installed: ComponentType<Record<string, unknown>>;
 };
 const { DetailInstallCard } = (await import(projectDetailPath)) as {
   DetailInstallCard: ComponentType<Record<string, unknown>>;
@@ -417,5 +434,270 @@ describe("selecting among historical copies", () => {
     const unknown = choices(["unknown", "unknown"]);
     expect(new Set(unknown.map((c) => c.label)).size).toBe(2);
     for (const { label, item } of unknown) expect(label).toContain(item.instance.instanceId);
+  });
+});
+
+describe("unmanaged workshop discovery UI and jump filters", () => {
+  const unmanagedGroups: InstallUnmanagedGroup[] = [
+    {
+      id: "unmanaged:wb:主世界书:手导扩展",
+      kind: "worldbook",
+      location: { worldbook: "主世界书", character: null },
+      groupName: "手导扩展",
+      entryCount: 3,
+      enabledCount: 2,
+      entryNames: ["[工坊][DLC][玩法机制][手导扩展]条目A", "[工坊][DLC][玩法机制][手导扩展]条目B"],
+      tokenEstimate: {
+        schemaVersion: 1,
+        constantTokens: 240,
+        conditionalTokens: 120,
+        disabledTokens: 60,
+        constantCount: 1,
+        conditionalCount: 1,
+        disabledCount: 1,
+        hasEjs: false,
+        ejsEntryCount: 0,
+      },
+    },
+    {
+      id: "unmanaged:regex:主角.png:",
+      kind: "regex",
+      location: { worldbook: null, character: "主角.png" },
+      groupName: null,
+      entryCount: 1,
+      enabledCount: 1,
+      entryNames: ["[WS]未分组正则"],
+    },
+  ];
+
+  function makeFullScan(unmanaged: InstallUnmanagedGroup[]): InstallScan {
+    return {
+      instances: [],
+      scope: {
+        worldbooks: ["主世界书"],
+        character: "主角.png",
+        regex: "current-character-only",
+        otherCharacters: "not-scanned",
+      },
+      failures: [],
+      ambiguous: [],
+      unmanaged,
+    };
+  }
+
+  it("renders calm unmanaged workshop section even when managed list is empty and omits update/uninstall/toggle controls", () => {
+    const markup = renderToStaticMarkup(
+      createElement(Installed, {
+        scan: makeFullScan(unmanagedGroups),
+        worldbooks: null,
+        characterName: "主角",
+        items: [],
+        installBlock: null,
+        loading: false,
+        scanning: false,
+        converting: false,
+        conversionReceipt: null,
+        onConvertLegacy: async () => {},
+        repairing: false,
+        repairReceipt: null,
+        onRepairAmbiguous: async () => {},
+        mutating: false,
+        onScan: () => {},
+        onRetry: () => {},
+        onOpen: () => {},
+        onOpenUnmanagedGroup: () => {},
+        onSearchWorkshop: () => {},
+        onUpdate: () => {},
+        onUninstall: () => {},
+        onMigrate: () => {},
+        onInspect: () => {},
+      }),
+    );
+
+    expect(markup).toContain("未托管的工坊内容");
+    expect(markup).toContain("手导扩展");
+    expect(markup).toContain("未分组的工坊条目");
+    expect(markup).toContain("查看 / 开关条目");
+    expect(markup).toContain("查看 / 开关正则");
+    // Only grouped unmanaged entries render the workshop search shortcut.
+    expect(markup.split("去工坊搜索").length - 1).toBe(1);
+    // No toggle checkboxes, update buttons, or uninstall buttons on unmanaged cards.
+    expect(markup).not.toContain('type="checkbox"');
+    expect(markup).not.toContain(">更新<");
+    expect(markup).not.toContain(">卸载<");
+  });
+
+  it("includes untagged [工坊]/[WS] regexes in workshopOnly filter", () => {
+    const regexes: RegexManagerSummary[] = [
+      {
+        id: "rx-unmanaged",
+        scope: "character",
+        scriptName: "[WS]状态栏美化",
+        enabled: true,
+        findRegex: "foo",
+        source: ["ai_output"],
+        destination: ["display"],
+      },
+      {
+        id: "rx-native",
+        scope: "character",
+        scriptName: "普通正则",
+        enabled: true,
+        findRegex: "bar",
+        source: ["ai_output"],
+        destination: ["display"],
+      },
+    ];
+    expect(
+      filterRegexSummaries(regexes, {
+        search: "",
+        status: "all",
+        workshopOnly: true,
+        projectId: null,
+      }).map((item) => item.id),
+    ).toEqual(["rx-unmanaged"]);
+  });
+});
+
+describe("cross-project duplicateCollisions & duplicate_name_overwrite preview/batch guard", () => {
+  const duplicatePreview: InstallPreview = {
+    previewId: "pv-dup-ui",
+    instanceId: "inst-new",
+    action: "install",
+    instance: null,
+    target: { worldbook: "主世界书", character: "主角.png" },
+    playerChanges: [],
+    changes: [
+      {
+        kind: "worldbook",
+        key: "object:0",
+        before: JSON.stringify({ name: "[工坊][DLC][角色][测试]同名条目" }),
+        after: JSON.stringify({ name: "[工坊][DLC][角色][测试]同名条目" }),
+      },
+    ],
+    anomalies: [
+      {
+        kind: "duplicate_name_overwrite",
+        scope: "worldbook",
+        summary: "将覆盖 1 条同名未托管条目",
+        location: "主世界书",
+      },
+    ],
+    duplicateCollisions: [
+      {
+        token: "tok-known",
+        kind: "worldbook",
+        location: "主世界书",
+        entryName: "[工坊][DLC][角色][A]重名条目",
+        ownerProjectId: "proj-known",
+        count: 2,
+      },
+      {
+        token: "tok-unknown",
+        kind: "regex",
+        location: "主角.png",
+        entryName: "[工坊][B]重名正则",
+        ownerProjectId: "proj-unknown",
+        count: 1,
+      },
+    ],
+  };
+
+  it("renders cross-project duplicateCollisions unchecked by default, reflects checked state, and shows switch reset on duplicate_name_overwrite", () => {
+    const projectTitleMap = new Map<string, string>([["proj-known", "已知作品A"]]);
+    const renderPreview = (selectedDuplicateTokens: ReadonlySet<string>) =>
+      renderToStaticMarkup(
+        createElement(InstallPreviewStep, {
+          label: "安装",
+          stale: false,
+          busy: false,
+          preview: duplicatePreview,
+          risk: null,
+          intent: { action: "install", project: { id: "proj-1", version: "v2" }, files: { worldbook: "{}" } },
+          worldbookTarget: false,
+          create: false,
+          isTargetAlreadyBound: true,
+          conflictSelection: {},
+          onToggleConflict: () => {},
+          onSetAllAutoConflicts: () => {},
+          projectTitleMap,
+          selectedDuplicateTokens,
+        }),
+      );
+
+    const defaultMarkup = renderPreview(new Set());
+    expect(defaultMarkup).toContain("世界书条目开关提示");
+    expect(defaultMarkup).toContain("含 2 项跨作品同名冲突，默认保留");
+    expect(defaultMarkup).toContain("归属：已知作品A");
+    expect(defaultMarkup).toContain("归属：其他作品 (proj-unknown)");
+    expect(defaultMarkup).not.toContain('checked=""');
+
+    const checkedMarkup = renderPreview(new Set(["tok-known"]));
+    expect(checkedMarkup.split('checked=""').length - 1).toBe(1);
+    expect(checkedMarkup).toContain("并将覆盖所选的 1 项跨作品同名条目");
+  });
+
+  it("omits overwriteDuplicateTokens when unchecked, sends checked tokens, and merges cleanly with conflict selections", () => {
+    expect(toConfirmConflictOptions(duplicatePreview, {}, new Set())).toBeUndefined();
+    expect(toConfirmConflictOptions(duplicatePreview, {}, new Set(["tok-known"]))).toEqual({
+      overwriteDuplicateTokens: ["tok-known"],
+    });
+
+    const withConflictPlan: InstallPreview = {
+      ...duplicatePreview,
+      conflictPlan: [
+        {
+          ruleIndex: 0,
+          mode: "override",
+          targetKind: "original-entry",
+          entryKind: "worldbook",
+          label: "本体条目",
+          status: "will_disable",
+          matches: [{ entryKind: "worldbook", location: "主世界书", uid: 7, entryName: "本体条目" }],
+        },
+      ],
+    };
+    const conflictSelection = {
+      "0:worldbook:主世界书\x007": { entryKind: "worldbook" as const, location: "主世界书", uid: 7, ruleIndex: 0 },
+    };
+    expect(toConfirmConflictOptions(withConflictPlan, conflictSelection, new Set())).toEqual({
+      disableConflictTargets: [{ entryKind: "worldbook", location: "主世界书", uid: 7, ruleIndex: 0 }],
+    });
+    expect(toConfirmConflictOptions(withConflictPlan, conflictSelection, new Set(["tok-known"]))).toEqual({
+      disableConflictTargets: [{ entryKind: "worldbook", location: "主世界书", uid: 7, ruleIndex: 0 }],
+      overwriteDuplicateTokens: ["tok-known"],
+    });
+
+    expect(reviewActions("install", null, false, { total: 2, selected: 0 })).toMatchObject({
+      confirmStyle: "secondary",
+    });
+    expect(reviewActions("install", null, false, { total: 2, selected: 1 })).toMatchObject({
+      confirmStyle: "destructive",
+    });
+  });
+
+  it("skips batch confirmation and cancels preview when duplicateCollisions are present", async () => {
+    const cancel = vi.fn(async () => ({ cancelled: true }));
+    const confirm = vi.fn();
+    const previewOnlyCollision: InstallPreview = {
+      ...duplicatePreview,
+      anomalies: undefined,
+    };
+    const step = await confirmBatchPreview(
+      {
+        preview: vi.fn(),
+        cancel,
+        confirm,
+      },
+      previewOnlyCollision,
+      { allowedAnomalyKinds: "all" },
+    );
+
+    expect(step).toEqual({
+      status: "skipped",
+      detail: "检测到与其他已安装作品同名的条目冲突，请单独预览并确认是否覆盖。",
+    });
+    expect(cancel).toHaveBeenCalledExactlyOnceWith("pv-dup-ui");
+    expect(confirm).not.toHaveBeenCalled();
   });
 });

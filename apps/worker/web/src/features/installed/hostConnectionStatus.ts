@@ -341,6 +341,15 @@ export function mergeInstallationScan(previous: InstallScan | null | undefined, 
     };
   }
 
+  const mergedUnmanaged = [
+    ...(previous.unmanaged ?? []).filter((group) => {
+      if (group.kind === "regex") return false;
+      const book = group.location.worldbook;
+      return book !== null && !scannedBooks.has(book);
+    }),
+    ...(next.unmanaged ?? []),
+  ];
+
   return {
     instances: mergedInstances,
     scope: {
@@ -351,6 +360,7 @@ export function mergeInstallationScan(previous: InstallScan | null | undefined, 
     },
     failures: [...previous.failures.filter((item) => !isInNextScope(item.location)), ...next.failures],
     ambiguous: [...previous.ambiguous.filter((item) => !isInNextScope(item.location)), ...next.ambiguous],
+    ...(mergedUnmanaged.length > 0 ? { unmanaged: mergedUnmanaged } : {}),
     ...(tokenSummary ? { tokenSummary } : {}),
   };
 }

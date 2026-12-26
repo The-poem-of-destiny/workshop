@@ -1,3 +1,4 @@
+import type { InstallUnmanagedGroup } from "@workshop/contracts";
 import type { ErrorInfo, ReactNode, RefObject } from "react";
 import { Component, lazy, Suspense } from "react";
 import { api, formatUserErrorDetail, type ProjectSummary, type ReportError } from "../api";
@@ -128,6 +129,8 @@ export function WorkshopWorkspaces({
   installedCommand,
   onClearInstalledCommand,
   onOpenWorldbookEntries,
+  onOpenUnmanagedGroup,
+  onSearchWorkshop,
   onHostMutated,
   isMobile,
   installBlock,
@@ -179,6 +182,8 @@ export function WorkshopWorkspaces({
   installedCommand: InstalledWorkspaceCommand | null;
   onClearInstalledCommand: () => void;
   onOpenWorldbookEntries: (item: InstalledItem) => void;
+  onOpenUnmanagedGroup: (group: InstallUnmanagedGroup) => void;
+  onSearchWorkshop: (query: string) => void;
   onHostMutated: () => void;
   isMobile: boolean;
   installBlock: string | null;
@@ -384,6 +389,8 @@ export function WorkshopWorkspaces({
               setSelected(item.project);
             }}
             onOpenWorldbookEntries={worldbookManagerSupported ? onOpenWorldbookEntries : undefined}
+            onOpenUnmanagedGroup={worldbookManagerSupported ? onOpenUnmanagedGroup : undefined}
+            onSearchWorkshop={onSearchWorkshop}
             onUpdate={(item) => {
               if (!item.project) return;
               void prepareInstall(item.project, "update", item.instance.instanceId);

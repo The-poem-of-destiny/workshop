@@ -130,9 +130,16 @@ export function countDistinctSelectedTargets(selection: ConflictSelectionMap): n
 export function toConfirmConflictOptions(
   preview: InstallPreview | null | undefined,
   selection: ConflictSelectionMap,
+  selectedDuplicateTokens?: ReadonlySet<string>,
 ): InstallConfirmOptions | undefined {
-  if (!preview?.conflictPlan?.length) return undefined;
-  return { disableConflictTargets: Object.values(selection) };
+  const hasConflictPlan = Boolean(preview?.conflictPlan?.length);
+  const overwriteDuplicateTokens =
+    selectedDuplicateTokens && selectedDuplicateTokens.size > 0 ? [...selectedDuplicateTokens] : undefined;
+  if (!hasConflictPlan && !overwriteDuplicateTokens) return undefined;
+  return {
+    ...(hasConflictPlan ? { disableConflictTargets: Object.values(selection) } : {}),
+    ...(overwriteDuplicateTokens ? { overwriteDuplicateTokens } : {}),
+  };
 }
 
 export function filterConflictCandidates(

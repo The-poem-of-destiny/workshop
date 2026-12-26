@@ -60,6 +60,7 @@ import {
 import { reportMatchingRecord } from "./record-recovery.js";
 import { collectRuleClaims } from "./regex-claims.js";
 import { globalRuleIds, ruleIdentity } from "./regex-identity.js";
+import { collectUnmanagedGroups } from "./unmanaged-duplicate.js";
 import { isIndex, readIndex } from "./workshop-yaml.js";
 
 export { hasCharacterRegexFailure, hasCharacterStartFailure, installedDifferences };
@@ -968,6 +969,7 @@ export async function discover(
     await maybeYield();
   }
   const tokenSummary = await summarizeScanTokens(books, validGroups, getRowContribution, maybeYield);
+  const unmanaged = await collectUnmanagedGroups(snapshot, regexAssigned.claims, getRowContribution, maybeYield);
   return {
     vacantRecords,
     groups,
@@ -986,6 +988,7 @@ export async function discover(
       },
       failures: snapshot.failures,
       ambiguous,
+      ...(unmanaged.length > 0 ? { unmanaged } : {}),
       tokenSummary,
     } as InstallScan,
   };

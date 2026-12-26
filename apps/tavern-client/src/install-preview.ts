@@ -57,6 +57,7 @@ import {
   REGEX_PANEL_GUIDANCE,
 } from "./project-ownership.js";
 import { planRuleIds, regexBehavior, ruleIdentity, standaloneRegexTarget, verifyRuleScope } from "./regex-identity.js";
+import { finalizeRegexDuplicateOverwrites, prepareDuplicateOverwrites } from "./unmanaged-duplicate.js";
 import {
   cleanIncomingLegacy,
   indexProject,
@@ -883,6 +884,17 @@ export async function preparePlan(
   const collected = collectProjectCleanupTargets(snapshot, found, projectId, target, intent, old);
   const { cleanup } = collected;
   const anomalies: InstallPreviewAnomaly[] = [...collected.anomalies];
+  const { collisionState, ownedCleanupRegexRows, regexDuplicateOverwrites } = prepareDuplicateOverwrites(
+    snapshot,
+    found,
+    projectId,
+    target.worldbook,
+    intent,
+    book,
+    content.regex,
+    cleanup,
+    anomalies,
+  );
 
   const peerRegex = findPeerRegexCopy(found, old, projectId, target.worldbook);
   const plannedRules =
@@ -890,6 +902,7 @@ export async function preparePlan(
       ? { rows: content.regex, regexRuleKeys: undefined, omittedKeysAnomaly: false }
       : planRuleIds(host, snapshot, found, intent, old, content.regex, {
           previousRows: cleanup.regexRows,
+          ownedPreviousRows: ownedCleanupRegexRows,
           reusableCopyId: collected.reusableCopyId,
           peerCopyId: peerRegex.copyId,
           forceFreshCopy: collected.forceFreshRegexCopy,
@@ -955,6 +968,7 @@ export async function preparePlan(
     plannedRules.shared ? peerRegex.peerBooks : undefined,
   );
   if (rules.keepRegex) delete cleanup.manifestProjectId;
+  finalizeRegexDuplicateOverwrites(rules.keepRegex, regexDuplicateOverwrites, anomalies, collisionState);
   const touched = touchedBookNames(snapshot, old, target.worldbook, book, cleanup);
   const registryChanges = touched.flatMap((name) => {
     const rows = snapshot.books.get(name) ?? [];
@@ -999,6 +1013,7 @@ export async function preparePlan(
     playerChanges,
     changes: [...differences("worldbook", beforeBookRows, book), ...registryChanges, ...regexChanges, ...startChanges],
     ...(anomalies.length > 0 ? { anomalies } : {}),
+    ...(collisionState.collisions.length > 0 ? { duplicateCollisions: collisionState.collisions } : {}),
     ...(notices.length > 0 ? { notices } : {}),
     ...(conflictPlanState ? { conflictPlan: conflictPlanState.plan } : {}),
     ...(conflictPlanState?.candidates ? { conflictCandidates: conflictPlanState.candidates } : {}),
@@ -1011,6 +1026,7 @@ export async function preparePlan(
     standaloneId: movedBookId ?? standalone,
     regexRuleKeys,
     cleanup,
+    ...(collisionState.targets.size > 0 ? { duplicateCollisionTargets: collisionState.targets } : {}),
     snapshot,
     scopeWorldbooks,
     old,

@@ -1,4 +1,5 @@
 import type { RegexManagerSnapshot, RegexManagerSummary } from "@workshop/contracts";
+import { hasWorkshopRegexPrefix } from "@workshop/domain";
 import { clsx } from "clsx";
 import { AlertTriangle, Info, RefreshCcw, RotateCcw, Save, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -116,6 +117,10 @@ function RegexRow({
                 <Badge tone="regex" size="xs">
                   工坊模组
                 </Badge>
+              ) : hasWorkshopRegexPrefix(item.scriptName) ? (
+                <Badge tone="neutral" size="xs">
+                  未托管工坊
+                </Badge>
               ) : null}
             </div>
             <div className="mt-1 flex flex-wrap gap-x-2.5 gap-y-0.5 text-[11px] text-dim">
@@ -163,16 +168,26 @@ function RegexRow({
   );
 }
 
+export interface RegexInitialFilter {
+  search?: string;
+  workshopOnly?: boolean;
+  nonce: number;
+}
+
 export function RegexManagerTab({
   bridge,
   characterName,
   projectTitleMap,
+  initialFilter,
+  onClearInitialFilter,
   onDirtyChange,
   onHostMutated,
 }: {
   bridge: WorldbookBridge;
   characterName?: string | null;
   projectTitleMap: ReadonlyMap<string, string>;
+  initialFilter?: RegexInitialFilter | null;
+  onClearInitialFilter?: () => void;
   onDirtyChange: (dirty: boolean) => void;
   onHostMutated: () => void;
 }) {
@@ -188,6 +203,16 @@ export function RegexManagerTab({
   const [workshopOnly, setWorkshopOnly] = useState(false);
   const [pending, setPending] = useState<Map<string, boolean>>(() => new Map());
   const loadSeqRef = useRef(0);
+  const handledFilterNonce = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!initialFilter || initialFilter.nonce === handledFilterNonce.current) return;
+    handledFilterNonce.current = initialFilter.nonce;
+    onClearInitialFilter?.();
+    setSearch(initialFilter.search ?? "");
+    setWorkshopOnly(Boolean(initialFilter.workshopOnly));
+    setStatusFilter("all");
+  }, [initialFilter, onClearInitialFilter]);
 
   useEffect(() => {
     onDirtyChange(pending.size > 0);

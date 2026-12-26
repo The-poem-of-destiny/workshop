@@ -1,8 +1,13 @@
+import type { InstallUnmanagedGroup } from "@workshop/contracts";
 import { BookOpen, Layers, Regex } from "lucide-react";
 import type { ComponentType, ReactNode } from "react";
 import { lazy, useCallback, useEffect, useId, useRef, useState } from "react";
 import { handleTabListKeyDown, TabButton } from "../../components/ui/tabs";
-import type { WorldbookInitialProjectFilter, WorldbookManagerTabId } from "../worldbook-manager/WorldbookManager";
+import type {
+  RegexInitialFilter,
+  WorldbookInitialProjectFilter,
+  WorldbookManagerTabId,
+} from "../worldbook-manager/WorldbookManager";
 import type { useHostConnection } from "./useHostConnection";
 import type { useInstalledProjects } from "./useInstalledProjects";
 
@@ -15,6 +20,7 @@ export type InstalledWorkspaceTab = "mods" | WorldbookManagerTabId;
 export interface InstalledWorkspaceCommand {
   tab: InstalledWorkspaceTab;
   projectFilter?: WorldbookInitialProjectFilter;
+  regexFilter?: RegexInitialFilter;
   nonce: number;
 }
 
@@ -34,12 +40,19 @@ export function useInstalledWorkspaceCommands({
   const [installedCommand, setInstalledCommand] = useState<InstalledWorkspaceCommand | null>(null);
   const installedCommandNonceRef = useRef(0);
   const issueInstalledCommand = useCallback(
-    (tab: InstalledWorkspaceTab, projectFilter?: Omit<WorldbookInitialProjectFilter, "nonce">) => {
+    (
+      tab: InstalledWorkspaceTab,
+      filters?: {
+        projectFilter?: Omit<WorldbookInitialProjectFilter, "nonce">;
+        regexFilter?: Omit<RegexInitialFilter, "nonce">;
+      },
+    ) => {
       installedCommandNonceRef.current += 1;
       const nonce = installedCommandNonceRef.current;
       setInstalledCommand({
         tab,
-        ...(projectFilter ? { projectFilter: { ...projectFilter, nonce } } : {}),
+        ...(filters?.projectFilter ? { projectFilter: { ...filters.projectFilter, nonce } } : {}),
+        ...(filters?.regexFilter ? { regexFilter: { ...filters.regexFilter, nonce } } : {}),
         nonce,
       });
     },
@@ -76,10 +89,38 @@ export function useInstalledWorkspaceCommands({
         clearSavedScroll();
         setSelected(null);
         issueInstalledCommand("worldbooks", {
-          projectId: item.instance.projectId,
-          projectTitle: item.project?.title,
-          worldbook: item.instance.location.worldbook,
+          projectFilter: {
+            projectId: item.instance.projectId,
+            projectTitle: item.project?.title,
+            worldbook: item.instance.location.worldbook,
+          },
         });
+      });
+    },
+    [clearSavedScroll, issueInstalledCommand, setSelected, setView],
+  );
+  const openUnmanagedGroup = useCallback(
+    (group: InstallUnmanagedGroup) => {
+      void setView("installed").then((moved) => {
+        if (!moved) return;
+        clearSavedScroll();
+        setSelected(null);
+        if (group.kind === "worldbook") {
+          issueInstalledCommand("worldbooks", {
+            projectFilter: {
+              worldbook: group.location.worldbook,
+              origin: "workshop",
+              search: group.groupName ?? "",
+            },
+          });
+        } else {
+          issueInstalledCommand("regexes", {
+            regexFilter: {
+              search: group.groupName ?? "",
+              workshopOnly: true,
+            },
+          });
+        }
       });
     },
     [clearSavedScroll, issueInstalledCommand, setSelected, setView],
@@ -90,6 +131,7 @@ export function useInstalledWorkspaceCommands({
     inspectInstall,
     openWorldbookManager,
     openWorldbookEntriesForItem,
+    openUnmanagedGroup,
   };
 }
 
@@ -147,6 +189,9 @@ export function InstalledWorkspace({
   const [pendingProjectFilter, setPendingProjectFilter] = useState<WorldbookInitialProjectFilter | null>(
     () => command?.projectFilter ?? null,
   );
+  const [pendingRegexFilter, setPendingRegexFilter] = useState<RegexInitialFilter | null>(
+    () => command?.regexFilter ?? null,
+  );
   const [worldbookDirty, setWorldbookDirty] = useState(false);
   const [regexDirty, setRegexDirty] = useState(false);
   const consumedNonceRef = useRef<number | null>(null);
@@ -156,10 +201,13 @@ export function InstalledWorkspace({
     setActiveTab(next);
     if (next === "worldbooks") {
       setHasVisitedWorldbooks(true);
+      setPendingRegexFilter(null);
     } else {
       setPendingProjectFilter(null);
       if (next === "regexes") {
         setHasVisitedRegexes(true);
+      } else {
+        setPendingRegexFilter(null);
       }
     }
   }, []);
@@ -171,11 +219,14 @@ export function InstalledWorkspace({
     if (command.tab === "worldbooks") {
       setHasVisitedWorldbooks(true);
       setPendingProjectFilter(command.projectFilter ?? null);
+      setPendingRegexFilter(null);
+    } else if (command.tab === "regexes") {
+      setHasVisitedRegexes(true);
+      setPendingRegexFilter(command.regexFilter ?? null);
+      setPendingProjectFilter(null);
     } else {
       setPendingProjectFilter(null);
-      if (command.tab === "regexes") {
-        setHasVisitedRegexes(true);
-      }
+      setPendingRegexFilter(null);
     }
     onClearCommand();
   }, [command, onClearCommand]);
@@ -188,6 +239,10 @@ export function InstalledWorkspace({
 
   const clearPendingProjectFilter = useCallback(() => {
     setPendingProjectFilter(null);
+  }, []);
+
+  const clearPendingRegexFilter = useCallback(() => {
+    setPendingRegexFilter(null);
   }, []);
 
   const handleWorldbookDirtyChange = useCallback((dirty: boolean) => {
@@ -282,6 +337,8 @@ export function InstalledWorkspace({
               installedItems={installedItems}
               initialProjectFilter={null}
               onClearInitialProjectFilter={NOOP}
+              initialRegexFilter={pendingRegexFilter}
+              onClearInitialRegexFilter={clearPendingRegexFilter}
               isMobile={isMobile}
               onDirtyChange={handleRegexDirtyChange}
               onHostMutated={onHostMutated}

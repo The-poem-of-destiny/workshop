@@ -167,6 +167,13 @@ export type CleanupTargets = {
   recordIds: string[];
   manifestProjectId?: string;
 };
+export type DuplicateCollisionTarget = {
+  kind: "worldbook" | "regex";
+  location: string;
+  ownerProjectId: string;
+  entryName: string;
+  rows: Row[];
+};
 export type Plan = {
   keepStart: boolean;
   keepRegex: boolean;
@@ -175,6 +182,7 @@ export type Plan = {
   standaloneId: string | null;
   regexRuleKeys?: Record<string, string>;
   cleanup: CleanupTargets;
+  duplicateCollisionTargets?: Map<string, DuplicateCollisionTarget>;
   snapshot: Snapshot;
   scopeWorldbooks: string[];
   old: Group | null | undefined;

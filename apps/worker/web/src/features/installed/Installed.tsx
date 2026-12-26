@@ -1,7 +1,8 @@
-import type { InstallAmbiguousRepair, InstallScan } from "@workshop/contracts";
+import type { InstallAmbiguousRepair, InstallScan, InstallUnmanagedGroup } from "@workshop/contracts";
 import { clsx } from "clsx";
 import { BookOpen, RefreshCcw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { DiagnosticDetails } from "../../components/ui/diagnostic-details";
 import { AmbiguousRepairDialog, AmbiguousRepairSection, ScanWriteReceipt } from "./AmbiguousRepairSection";
@@ -19,6 +20,7 @@ import { InstalledRow } from "./InstalledRow";
 import { InstalledTokenOverview } from "./InstalledTokenOverview";
 import {
   countInstalledFilters,
+  formatTokenCount,
   type InstalledFilterKey,
   type InstalledItem,
   type InstalledSortKey,
@@ -329,6 +331,111 @@ function BatchUpdateItemList({ items, muted = false }: { items: InstalledItem[];
   );
 }
 
+function keyUnmanagedEntryNames(entryNames: readonly string[]): Array<{ name: string; key: string }> {
+  const occurrences = new Map<string, number>();
+  return entryNames.map((name) => {
+    const count = occurrences.get(name) ?? 0;
+    occurrences.set(name, count + 1);
+    return { name, key: `${name}\0${count}` };
+  });
+}
+
+function UnmanagedWorkshopSection({
+  groups,
+  onOpenUnmanagedGroup,
+  onSearchWorkshop,
+}: {
+  groups: readonly InstallUnmanagedGroup[];
+  onOpenUnmanagedGroup?: (group: InstallUnmanagedGroup) => void;
+  onSearchWorkshop?: (query: string) => void;
+}) {
+  if (groups.length === 0) return null;
+  return (
+    <section
+      className="flex flex-col gap-3 rounded-[10px] border border-border bg-surface p-4"
+      aria-labelledby="unmanaged-workshop-heading"
+    >
+      <div className="flex flex-col gap-1">
+        <h2 id="unmanaged-workshop-heading" className="m-0 text-base font-semibold text-ink">
+          未托管的工坊内容（手动导入 / 无识别标记）
+        </h2>
+        <p className="m-0 text-xs leading-[1.55] text-muted">
+          这些条目使用了工坊标题命名，但缺少工坊识别标记，不支持自动更新或卸载；可前往世界书/正则管理自由开关，或重新安装对应作品覆盖接管。
+        </p>
+      </div>
+      <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
+        {groups.map((group) => {
+          const isWorldbook = group.kind === "worldbook";
+          const locationText = isWorldbook
+            ? `世界书：${group.location.worldbook ?? "未知"}`
+            : `角色卡：${group.location.character ?? "当前角色"}`;
+          return (
+            <li
+              key={group.id}
+              className="flex flex-col items-stretch justify-between gap-3 rounded-[10px] border border-border bg-bg/45 p-3.5 md:flex-row md:items-center md:gap-4"
+            >
+              <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <h3 className="m-0 break-words text-sm font-semibold text-ink">
+                    {group.groupName ?? "未分组的工坊条目"}
+                  </h3>
+                  <Badge tone={isWorldbook ? "worldbook" : "regex"} size="xs">
+                    {isWorldbook ? "世界书" : "角色正则"}
+                  </Badge>
+                  <Badge tone="neutral" size="xs">
+                    未托管 · 无识别标记
+                  </Badge>
+                </div>
+                <p className="m-0 flex flex-wrap gap-x-3.5 gap-y-1 break-words text-xs text-dim">
+                  <span>{locationText}</span>
+                  <span className="tabular-nums">
+                    已启用 {group.enabledCount}/{group.entryCount} 条
+                  </span>
+                </p>
+                {group.tokenEstimate ? (
+                  <p className="m-0 text-xs text-muted tabular-nums">
+                    常驻约 {formatTokenCount(group.tokenEstimate.constantTokens)} · 按需约{" "}
+                    {formatTokenCount(group.tokenEstimate.conditionalTokens)} token
+                    {group.tokenEstimate.hasEjs ? ` · 含 ${group.tokenEstimate.ejsEntryCount} 条动态脚本` : ""}
+                  </p>
+                ) : null}
+                {group.entryNames.length > 0 ? (
+                  <details className="mt-0.5 text-xs">
+                    <summary className="cursor-pointer select-none text-dim hover:text-ink">
+                      查看条目名称（{group.entryNames.length} 条）
+                    </summary>
+                    <ul className="mt-1.5 mb-0 list-disc space-y-0.5 pl-5 text-muted">
+                      {keyUnmanagedEntryNames(group.entryNames).map(({ name, key }) => (
+                        <li key={key} className="break-words">
+                          {name}
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                ) : null}
+              </div>
+              {onOpenUnmanagedGroup || (group.groupName && onSearchWorkshop) ? (
+                <div className="flex flex-wrap items-center justify-start gap-2 md:shrink-0 md:justify-end">
+                  {onOpenUnmanagedGroup ? (
+                    <Button type="button" size="sm" variant="secondary" onClick={() => onOpenUnmanagedGroup(group)}>
+                      {isWorldbook ? "查看 / 开关条目" : "查看 / 开关正则"}
+                    </Button>
+                  ) : null}
+                  {group.groupName && onSearchWorkshop ? (
+                    <Button type="button" size="sm" variant="ghost" onClick={() => onSearchWorkshop(group.groupName!)}>
+                      去工坊搜索
+                    </Button>
+                  ) : null}
+                </div>
+              ) : null}
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 export function Installed({
   scan,
   worldbooks,
@@ -350,6 +457,8 @@ export function Installed({
   onRetry,
   onOpen,
   onOpenWorldbookEntries,
+  onOpenUnmanagedGroup,
+  onSearchWorkshop,
   onUpdate,
   onUninstall,
   onMigrate,
@@ -378,6 +487,8 @@ export function Installed({
   onRetry: () => void;
   onOpen: (item: InstalledItem) => void;
   onOpenWorldbookEntries?: (item: InstalledItem) => void;
+  onOpenUnmanagedGroup?: (group: InstallUnmanagedGroup) => void;
+  onSearchWorkshop?: (query: string) => void;
   onUpdate: (item: InstalledItem) => void;
   onUninstall: (item: InstalledItem) => void;
   onMigrate: (item: InstalledItem) => void;
@@ -623,6 +734,13 @@ export function Installed({
           ))}
         </ul>
       )}
+      {!loading && scan?.unmanaged && scan.unmanaged.length > 0 ? (
+        <UnmanagedWorkshopSection
+          groups={scan.unmanaged}
+          onOpenUnmanagedGroup={onOpenUnmanagedGroup}
+          onSearchWorkshop={onSearchWorkshop}
+        />
+      ) : null}
       {legacyDialogBooks ? (
         <LegacyMigrationDialog
           worldbooks={legacyDialogBooks}
