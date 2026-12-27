@@ -82,10 +82,20 @@ export function normalizeRegexBaseName(name: string): string {
 /** Canonical rule name within its project; remove only the generated project wrapper, not author groups. */
 export function regexIdentityName(rawName: string, context: RegexFormatContext, priorTitle?: string): string {
   if (!hasWorkshopRegexPrefix(rawName)) return rawName.trim();
-  const group = extractWorkshopRegexGroup(rawName);
-  // Explicit old Workshop wrappers can survive a project rename in an exported file.
-  // Never discard an arbitrary author group or an unprefixed bracket in the name.
-  const priorWrapper =
-    priorTitle && group && [priorTitle.trim(), sanitizeWorldbookGroupName(priorTitle)].includes(group);
-  return normalizeRegexBaseName(formatRegexScriptName(rawName, priorWrapper ? { projectTitle: priorTitle } : context));
+  const rest = rawName.trim().replace(LEADING_WORKSHOP_PREFIX, "").trim();
+  // Recognize complete known wrappers, not a generic bracket/dash group. The
+  // longest matching wrapper wins when the current and previous titles overlap.
+  let length = 0;
+  const titles = [context.projectTitle, ...(priorTitle ? [priorTitle] : [])];
+  for (const title of titles) {
+    const group = sanitizeWorldbookGroupName(title);
+    const canonical = `[${group}]`;
+    if (rest.startsWith(canonical)) length = Math.max(length, canonical.length);
+    for (const legacyTitle of [(title ?? "").trim(), group]) {
+      if (!legacyTitle) continue;
+      const legacy = `${legacyTitle} -`;
+      if (rest === legacy || rest.startsWith(`${legacy} `)) length = Math.max(length, legacy.length);
+    }
+  }
+  return rest.slice(length).trim() || "未命名正则";
 }

@@ -1711,15 +1711,17 @@ describe("authoring write paths", () => {
   });
 
   it("freezes regex keys by unique names first and remaining unique behavior across uploads", async () => {
+    const originalTitle = "[星海] - 重制";
+    const renamedTitle = `${originalTitle} - 新版`;
     const created = await request("/", {
       method: "POST",
-      body: JSON.stringify({ title: "Regex identity", projectType: "角色" }),
+      body: JSON.stringify({ title: originalTitle, projectType: "角色" }),
     });
     const draft = authoringProjectResponseSchema.parse(await created.json());
     const projectId = draft.project.id;
     const client = await seedClientChannel(bindings.DB, now);
     let rowVersion = draft.rowVersion;
-    async function publish(rules?: unknown[], title = "Regex identity") {
+    async function publish(rules?: unknown[], title = originalTitle) {
       let versionId = draft.workingVersionId;
       if (rowVersion !== draft.rowVersion) {
         const next = await request(`/${projectId}/versions`, {
@@ -1763,32 +1765,34 @@ describe("authoring write paths", () => {
       return (await acquired.json<{ release: { regexKeys?: string[] } }>()).release.regexKeys;
     }
 
-    const a = { scriptName: "[WS]Regex identity - A", findRegex: "a", replaceString: "x" };
+    const a = { scriptName: `[WS]${originalTitle} - A`, findRegex: "a", replaceString: "x" };
     const b = { scriptName: "B", findRegex: "b", replaceString: "y" };
     const duplicate = { scriptName: "duplicate", findRegex: "c", replaceString: "z" };
     const renamed = { scriptName: "old name", findRegex: "d", replaceString: "w" };
     const grouped = { scriptName: "[meaningful]A", findRegex: "e", replaceString: "v" };
-    const staleWrapper = { scriptName: "[工坊][Regex identity]Stable", findRegex: "f", replaceString: "u" };
-    const authorGroup = { scriptName: "[Regex identity]Author group", findRegex: "g", replaceString: "t" };
-    const first = await publish([a, b, duplicate, duplicate, renamed, grouped, staleWrapper, authorGroup]);
-    expect(first).toHaveLength(8);
-    expect(new Set(first).size).toBe(8);
+    const staleWrapper = { scriptName: "[工坊][【星海】 - 重制]Stable", findRegex: "f", replaceString: "u" };
+    const authorGroup = { scriptName: "[【星海】 - 重制]Author group", findRegex: "g", replaceString: "t" };
+    const staleLegacy = { scriptName: `[工坊] ${originalTitle} - 状态栏`, findRegex: "h", replaceString: "s" };
+    const first = await publish([a, b, duplicate, duplicate, renamed, grouped, staleWrapper, authorGroup, staleLegacy]);
+    expect(first).toHaveLength(9);
+    expect(new Set(first).size).toBe(9);
     expect(await publish()).toEqual(first);
 
     const next = await publish(
       [
-        { ...b, scriptName: "[工坊][Renamed project]A", name: "not the installed name" },
+        { ...b, scriptName: `[工坊] ${renamedTitle} - A`, name: "not the installed name" },
         { ...a, scriptName: "C" },
         duplicate,
         { ...renamed, scriptName: "new name" },
         { ...grouped, scriptName: "[different]A", replaceString: "changed" },
         { ...staleWrapper, replaceString: "new body" },
         { ...authorGroup, replaceString: "new body" },
+        { ...staleLegacy, replaceString: "edited status" },
       ],
-      "Renamed project",
+      renamedTitle,
     );
-    expect(next).toHaveLength(7);
-    expect(new Set(next).size).toBe(7);
+    expect(next).toHaveLength(8);
+    expect(new Set(next).size).toBe(8);
     expect(next![0]).toBe(first![0]); // Name wins despite behavior matching B.
     expect(first).not.toContain(next![1]); // A's key was consumed by its name.
     expect(first).not.toContain(next![2]); // Duplicate candidates do not guess ownership.
@@ -1796,6 +1800,7 @@ describe("authoring write paths", () => {
     expect(first).not.toContain(next![4]); // The author's group is part of the name.
     expect(next![5]).toBe(first![6]); // Old explicit project wrapper survives a project rename.
     expect(next![6]).toBe(first![7]); // Unprefixed author bracket remains part of its name.
+    expect(next![7]).toBe(first![8]); // Full prior title with brackets/dash survives rename and edit.
   });
 
   it("round-trips recommended pairings beside hard dependencies", async () => {
