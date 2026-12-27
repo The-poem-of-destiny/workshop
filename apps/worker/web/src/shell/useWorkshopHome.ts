@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api, type HomeResponse } from "../api";
 import { parseSiteContent } from "../lib/siteContent";
-import { seedTurnstileConfig } from "../lib/turnstile";
 import {
   canRefreshDiscoveryOnReturn,
   canRefreshDiscoveryPeriodically,
@@ -162,7 +161,6 @@ export function useWorkshopHome(browsing: boolean) {
     read.request.then(
       (data) => {
         if (!active) return;
-        seedTurnstileConfig(data.turnstile);
         setSnapshot((previous) => {
           // Keep the original home reference so catalog requests and state are unaffected.
           const discoveryReadDeadline = read.freshUntil;

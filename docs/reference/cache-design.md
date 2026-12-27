@@ -34,7 +34,7 @@ Workers Cache 在所有环境停用；使用 Cache API 的缓存按 PoP 独立�
 | 方法与路径 | 用途 | 对外默认策略 | 内部缓存与实时门禁 |
 | --- | --- | --- | --- |
 | GET `/health` | 版本和绑定存在性 | N | 无 |
-| GET `/home` | 首页三段聚合，含发现栏及公开 `turnstile` 配置（前端优先复用，`/api/v1/turnstile/config` 保留回退） | 全成功 P60；部分或全部失败 N | 公开成功投影 60 秒；部分或全部失败不缓存 |
+| GET `/home` | 首页三段聚合，含发现栏 | 全成功 P60；部分或全部失败 N | 公开成功投影 60 秒；部分或全部失败不缓存 |
 | GET `/projects`、`/projects/batch` | 列表与批量摘要 | P60 | 公开投影 60 秒；batch 每次最多 50 个 ID |
 | GET `/collections/:id`、`/authors/:id` | 公开合集摘要与作者公开主页摘要 | P60 | 公开投影 60 秒 |
 | GET `/projects/:id`、`/projects/:id/entries` | 公开详情及索引 | P60 | 公开投影 60 秒 |

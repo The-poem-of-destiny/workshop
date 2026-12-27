@@ -8,7 +8,6 @@ import {
   formatUserErrorDetail,
   getSessionGeneration,
   type HomeResponse,
-  type ProjectDetail as ProjectDetailData,
   type ProjectSummary,
   type ReportError,
   type UserFacingError,
@@ -38,7 +37,7 @@ import { useSubscribedProjects } from "./features/projects/subscriptionUpdates";
 import { type DetailExitState, useDetailExitState } from "./features/projects/useDetailExitState";
 import { useDiscoveryPresentationTime } from "./features/projects/useDiscoveryPresentationTime";
 import { useProjectInteractions } from "./features/projects/useProjectInteractions";
-import { type PrefetchedProjectDetail, usePublishedDetail } from "./features/projects/usePublishedDetail";
+import { usePublishedDetail } from "./features/projects/usePublishedDetail";
 import { type ExternalUrlOpenResult, type InstallBridge, isTauriHostOrigin } from "./lib/install-bridge";
 import { ExternalUrlContext } from "./lib/WorkshopLink";
 import { webBuildHostOrigin } from "./lib/web-build";
@@ -267,23 +266,16 @@ function useAppFeedback() {
 
 function useSelectedProjectDetail(discordPrompt: DiscordPromptTarget | null) {
   const [selected, setSelected] = useState<ProjectSummary | null>(null);
-  const [prefetchedDetail, setPrefetchedDetail] = useState<PrefetchedProjectDetail | null>(null);
-  const pendingPrefetchRef = useRef<PrefetchedProjectDetail | null>(null);
   const savedScrollYRef = useRef<number | null>(null);
   const clearSavedScroll = useCallback(() => {
     savedScrollYRef.current = null;
   }, []);
   const openProjectDetail = useCallback((project: ProjectSummary | null) => {
-    const pending = pendingPrefetchRef.current;
-    pendingPrefetchRef.current = null;
     if (project) savedScrollYRef.current = window.scrollY;
-    setPrefetchedDetail(pending && project && pending.detail.id === project.id ? pending : null);
     setSelected(project);
   }, []);
   const closeProjectDetail = useCallback(() => {
     if (discordPrompt) return;
-    pendingPrefetchRef.current = null;
-    setPrefetchedDetail(null);
     setSelected(null);
     const savedY = savedScrollYRef.current;
     savedScrollYRef.current = null;
@@ -295,20 +287,7 @@ function useSelectedProjectDetail(discordPrompt: DiscordPromptTarget | null) {
       });
     }
   }, [discordPrompt]);
-  const updateSelected = useCallback((project: ProjectSummary | null) => {
-    pendingPrefetchRef.current = null;
-    setPrefetchedDetail(null);
-    setSelected(project);
-  }, []);
-  return {
-    selected,
-    prefetchedDetail,
-    pendingPrefetchRef,
-    setSelected: updateSelected,
-    clearSavedScroll,
-    openProjectDetail,
-    closeProjectDetail,
-  };
+  return { selected, setSelected, clearSavedScroll, openProjectDetail, closeProjectDetail };
 }
 
 function useInboxNavigation({
@@ -325,7 +304,7 @@ function useInboxNavigation({
   setNotice,
   setError,
   leaveCatalogueDetail,
-  openPrefetchedDetail,
+  openCatalogueDetail,
   readDetailExitState,
 }: {
   me: ReturnType<typeof useWorkshopSession>["me"];
@@ -341,7 +320,7 @@ function useInboxNavigation({
   setNotice: (message: string | null) => void;
   setError: ReportError;
   leaveCatalogueDetail: (finish?: () => void) => void;
-  openPrefetchedDetail: (detail: ProjectDetailData) => void;
+  openCatalogueDetail: (project: ProjectSummary | null) => void;
   readDetailExitState: () => DetailExitState;
 }) {
   const [inboxOpen, setInboxOpen] = useState(false);
@@ -470,7 +449,7 @@ function useInboxNavigation({
           if (seq !== projectLookupSeqRef.current || session !== getSessionGeneration()) return;
           leaveCatalogueDetail(() => {
             detailOpener.current = null;
-            openPrefetchedDetail(detail);
+            openCatalogueDetail(detail);
           });
         });
       })
@@ -609,15 +588,8 @@ function WorkshopApp() {
   const changelog = useSiteChangelogUnread();
   const [discordPrompt, setDiscordPrompt] = useState<DiscordPromptTarget | null>(null);
   const detailOpener = useRef<HTMLElement | null>(null);
-  const {
-    selected,
-    prefetchedDetail,
-    pendingPrefetchRef,
-    setSelected,
-    clearSavedScroll,
-    openProjectDetail,
-    closeProjectDetail,
-  } = useSelectedProjectDetail(discordPrompt);
+  const { selected, setSelected, clearSavedScroll, openProjectDetail, closeProjectDetail } =
+    useSelectedProjectDetail(discordPrompt);
   const {
     error,
     errorDetail,
@@ -694,7 +666,7 @@ function WorkshopApp() {
   const { installedUpdateCount, installedItems, installedLoading, installedPending, reloadInstalledProjects } =
     useInstalledProjects(host.context, view === "installed");
   const [avatarFailed, setAvatarFailed] = useAvatarFailure(me?.avatarUrl);
-  const published = usePublishedDetail(isBanned ? undefined : selected?.id, prefetchedDetail);
+  const published = usePublishedDetail(isBanned ? undefined : selected?.id);
   const interactions = useProjectInteractions(
     me ? published.detail?.id : undefined,
     published.detail?.publishedVersionId,
@@ -735,20 +707,6 @@ function WorkshopApp() {
     open: openProjectDetail,
     close: closeProjectDetail,
   });
-  const openPrefetchedDetail = useCallback(
-    (detail: ProjectDetailData) => {
-      pendingPrefetchRef.current = { detail, session: getSessionGeneration() };
-      openCatalogueDetail(detail);
-    },
-    [openCatalogueDetail, pendingPrefetchRef],
-  );
-  const openPrefetchedDetailDirect = useCallback(
-    (detail: ProjectDetailData) => {
-      pendingPrefetchRef.current = { detail, session: getSessionGeneration() };
-      openProjectDetail(detail);
-    },
-    [openProjectDetail, pendingPrefetchRef],
-  );
   const browseWith = (apply?: () => void, mode: "replace" | "refine" = "replace"): void => {
     leaveCatalogueDetail(() => {
       const leavingView = view;
@@ -776,7 +734,7 @@ function WorkshopApp() {
       setNotice,
       setError,
       leaveCatalogueDetail,
-      openPrefetchedDetail,
+      openCatalogueDetail,
       readDetailExitState,
     });
 
@@ -913,7 +871,6 @@ function WorkshopApp() {
             subscriptions={subscriptions}
             detailOpener={detailOpener}
             setSelected={openProjectDetail}
-            onOpenPrefetchedProject={openPrefetchedDetailDirect}
             reviewer={reviewer}
             installedAvailable={installedAvailable}
             installedItems={installedItems}

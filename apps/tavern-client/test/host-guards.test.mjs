@@ -1283,11 +1283,12 @@ test("confirm-install tags writeOutcome: not_started only on pre-write rejection
   assert.equal(convertFail.writeOutcome, undefined);
 });
 
-test("reuses positive compatibility result across ready/preview/confirm until cw:invalidate-compatibility clears it", async () => {
+test("caches positive compatibility until invalidated and blocks stale pre-invalidation probes from authorizing writes", async () => {
   const h = await createHostHarness();
   h.openOverlay();
   h.resetCompatCalls();
 
+  // 1. Reuse positive cache across ready -> preview -> confirm, then force re-probe via invalidation.
   const ready = await h.sendFromFrame({ type: "cw:ready" });
   assert.equal(ready.installCompatibility?.state, "compatible");
   const preview = await h.sendFromFrame({
@@ -1304,7 +1305,7 @@ test("reuses positive compatibility result across ready/preview/confirm until cw
   assert.equal(confirm.ok, true);
   assert.equal(h.getCompatCalls(), 1);
 
-  h.setCompatHandler(async (url) => ({
+  const mismatchHandler = async (url) => ({
     ok: true,
     json: async () => ({
       channel: new URL(String(url)).searchParams.get("channel"),
@@ -1312,66 +1313,55 @@ test("reuses positive compatibility result across ready/preview/confirm until cw
       reason: "version_mismatch",
       required: "9.9.9",
     }),
-  }));
+  });
+  h.setCompatHandler(mismatchHandler);
   h.invalidateCompat();
   const afterInvalidate = await h.sendFromFrame({ type: "cw:request-context" });
   assert.equal(afterInvalidate.installCompatibility?.state, "version_mismatch");
   assert.equal(h.getCompatCalls(), 2);
-});
 
-test("stale in-flight compatibility probe cannot resurrect verifiedFrame or authorize writes after invalidation", async () => {
-  const h = await createHostHarness({
-    books: { BookA: [], BookB: [] },
-  });
-  h.openOverlay();
+  // 2. Stale pre-invalidation probe resolving late drops cw:context and blocks subsequent write/preview.
+  const writesBeforeBlocked = h.getWorldbookWrites();
+  const deferCompatible = () => {
+    let release;
+    let notify;
+    const entered = new Promise((resolve) => {
+      notify = resolve;
+    });
+    h.setCompatHandler(
+      (url) =>
+        new Promise((resolve) => {
+          notify();
+          release = () =>
+            resolve({
+              ok: true,
+              json: async () => ({
+                channel: new URL(String(url)).searchParams.get("channel"),
+                compatible: true,
+                required: CLIENT_VERSION,
+              }),
+            });
+        }),
+    );
+    return { entered, release: () => release() };
+  };
 
-  // 1. Slow probe P1 starts before invalidation; P2 resolves version_mismatch after invalidation; P1 resolves late with compatible.
-  let releaseP1;
-  let notifyP1Entered;
-  const p1Entered = new Promise((resolve) => {
-    notifyP1Entered = resolve;
-  });
-  h.setCompatHandler(
-    (url) =>
-      new Promise((resolve) => {
-        notifyP1Entered();
-        releaseP1 = () =>
-          resolve({
-            ok: true,
-            json: async () => ({
-              channel: new URL(String(url)).searchParams.get("channel"),
-              compatible: true,
-              required: CLIENT_VERSION,
-            }),
-          });
-      }),
-  );
+  const p1 = deferCompatible();
   h.dispatchMessage({
     origin: WORKSHOP_ORIGIN,
     source: h.getFrame().contentWindow,
     data: { type: "cw:request-context", requestId: "stale-probe" },
   });
-  await p1Entered;
-
+  await p1.entered;
   h.invalidateCompat();
-  h.setCompatHandler(async (url) => ({
-    ok: true,
-    json: async () => ({
-      channel: new URL(String(url)).searchParams.get("channel"),
-      compatible: false,
-      reason: "version_mismatch",
-      required: "9.9.9",
-    }),
-  }));
-  const p2 = await h.sendFromFrame({ type: "cw:request-context" });
-  assert.equal(p2.installCompatibility?.state, "version_mismatch");
+  h.setCompatHandler(mismatchHandler);
+  assert.equal((await h.sendFromFrame({ type: "cw:request-context" })).installCompatibility?.state, "version_mismatch");
 
-  releaseP1();
+  p1.release();
   for (let i = 0; i < 8; i += 1) await Promise.resolve();
   assert.equal(
     h.posted.some((msg) => msg.payload?.type === "cw:context" && msg.payload?.requestId === "stale-probe"),
     false,
-    "stale pre-invalidation cw:context reply must be dropped",
   );
 
   h.setCompatHandler(async () => ({ ok: false, status: 500, json: async () => ({}) }));
@@ -1383,39 +1373,19 @@ test("stale in-flight compatibility probe cannot resurrect verifiedFrame or auth
   assert.equal(blockedConvert.ok, false);
   assert.match(blockedConvert.message, /无法确认当前客户端可安装/);
 
-  // 2. An in-flight preview-install started before invalidation must be rejected even if its probe resolves compatible.
-  let releasePreviewProbe;
-  let notifyPreviewProbeEntered;
-  const previewProbeEntered = new Promise((resolve) => {
-    notifyPreviewProbeEntered = resolve;
-  });
-  h.setCompatHandler(
-    (url) =>
-      new Promise((resolve) => {
-        notifyPreviewProbeEntered();
-        releasePreviewProbe = () =>
-          resolve({
-            ok: true,
-            json: async () => ({
-              channel: new URL(String(url)).searchParams.get("channel"),
-              compatible: true,
-              required: CLIENT_VERSION,
-            }),
-          });
-      }),
-  );
+  const previewProbe = deferCompatible();
   const previewPromise = h.sendFromFrame({
     type: "cw:preview-install",
     installWriteProtocol: INSTALL_WRITE_PROTOCOL,
     intent: makeBookIntent(),
   });
-  await previewProbeEntered;
+  await previewProbe.entered;
   h.invalidateCompat();
-  releasePreviewProbe();
-  const previewResult = await previewPromise;
-  assert.equal(previewResult.ok, false);
-  assert.match(previewResult.message, /无法确认当前客户端可安装/);
-  assert.equal(h.getWorldbookWrites(), 0);
+  previewProbe.release();
+  const blockedPreview = await previewPromise;
+  assert.equal(blockedPreview.ok, false);
+  assert.match(blockedPreview.message, /无法确认当前客户端可安装/);
+  assert.equal(h.getWorldbookWrites(), writesBeforeBlocked);
 });
 
 test("manualStorage verifies same-origin /api/users/me with CSRF headers and rejects non-OK, timeout, invalid payload, drift, and localManual guard violations", async () => {
