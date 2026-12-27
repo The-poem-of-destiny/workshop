@@ -248,8 +248,8 @@ export async function revokeSubmissionToken(db: D1Database, userId: string): Pro
   await db.prepare(`DELETE FROM author_submission_tokens WHERE user_id = ?`).bind(userId).run();
 }
 
-export const TURNSTILE_PASS_TTL_MS = 8 * 60 * 1000;
-export const TURNSTILE_PASS_MAX_USES = 10;
+export const TURNSTILE_PASS_TTL_MS = 30 * 60 * 1000;
+export const TURNSTILE_PASS_MAX_USES = 30;
 
 export async function consumeTurnstilePass(db: D1Database, token: string, secret?: string): Promise<boolean> {
   const tokenHash = await hashSessionToken(token, secret);

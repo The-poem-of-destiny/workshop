@@ -361,13 +361,13 @@ describe("Turnstile auth ordering across preview, acquisitions, and downloads", 
 });
 
 describe("Real D1 Turnstile pass lifecycle", () => {
-  it("grants 9 follow-up uses after one siteverify, enforces the 10-use total cap, and refreshes on re-verification", async () => {
+  it("grants 29 follow-up uses after one siteverify, enforces the 30-use total cap, and refreshes on re-verification", async () => {
     const sessionHash = await seedUserWithSession({ userId: "u-pass", token: "pass-session-tok" });
     const clientHeaders = await seedPublishedProject("u-pass");
     const siteverify = stubSiteverify();
 
     const beforeMs = Date.now();
-    // 1st request: fresh Turnstile token hits siteverify and grants TURNSTILE_PASS_MAX_USES - 1 (9) remaining uses
+    // 1st request: fresh Turnstile token hits siteverify and grants TURNSTILE_PASS_MAX_USES - 1 (29) remaining uses
     const first = await SELF.fetch(`${ORIGIN}/api/v1/projects/p1/preview/worldbook`, {
       headers: { authorization: "Bearer pass-session-tok", "x-turnstile-token": "fresh-tok-1" },
     });
@@ -380,7 +380,7 @@ describe("Real D1 Turnstile pass lifecycle", () => {
     expect(expiresMs).toBeGreaterThanOrEqual(beforeMs + TURNSTILE_PASS_TTL_MS - 5_000);
     expect(expiresMs).toBeLessThanOrEqual(Date.now() + TURNSTILE_PASS_TTL_MS + 5_000);
 
-    // Follow-up requests #2..#10 across all three protected routes consume the D1 pass with zero siteverify calls
+    // Follow-up requests #2..#30 across all three protected routes consume the D1 pass with zero siteverify calls
     const followUps: Array<{ req: () => Promise<Response>; expectedStatus: number }> = [
       {
         req: () =>
@@ -419,12 +419,12 @@ describe("Real D1 Turnstile pass lifecycle", () => {
     expect(siteverify).toHaveBeenCalledTimes(1);
     expect((await readSessionPass(sessionHash))?.turnstile_pass_remaining).toBe(0);
 
-    // 11th request without a fresh Turnstile token must fail with 403 turnstile_required
-    const eleventh = await SELF.fetch(`${ORIGIN}/api/v1/projects/p1/preview/worldbook`, {
+    // 31st request without a fresh Turnstile token must fail with 403 turnstile_required
+    const afterCap = await SELF.fetch(`${ORIGIN}/api/v1/projects/p1/preview/worldbook`, {
       headers: { authorization: "Bearer pass-session-tok" },
     });
-    expect(eleventh.status).toBe(403);
-    expect(((await eleventh.json()) as { error: { code: string } }).error.code).toBe("turnstile_required");
+    expect(afterCap.status).toBe(403);
+    expect(((await afterCap.json()) as { error: { code: string } }).error.code).toBe("turnstile_required");
     expect(siteverify).toHaveBeenCalledTimes(1);
 
     // Re-verifying with a new token succeeds and grants a fresh pass
@@ -436,7 +436,7 @@ describe("Real D1 Turnstile pass lifecycle", () => {
     expect((await readSessionPass(sessionHash))?.turnstile_pass_remaining).toBe(TURNSTILE_PASS_MAX_USES - 1);
   });
 
-  it("refuses expired 8-minute pass TTL and falls back to requiring Turnstile", async () => {
+  it("refuses expired 30-minute pass TTL and falls back to requiring Turnstile", async () => {
     const expiredPassIso = new Date(Date.now() - 1_000).toISOString();
     const sessionHash = await seedUserWithSession({
       userId: "u-ttl",
