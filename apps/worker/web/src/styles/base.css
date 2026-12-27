@@ -173,7 +173,7 @@
 
 @media (hover: hover) and (pointer: fine) and (min-width: 769px) {
   html[data-longcat-viewport="enabled"] {
-    --longcat-viewport-gutter: 44px;
+    --longcat-viewport-gutter: 36px;
     scrollbar-gutter: auto;
     scrollbar-width: none;
   }

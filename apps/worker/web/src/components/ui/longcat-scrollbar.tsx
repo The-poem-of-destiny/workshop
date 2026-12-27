@@ -688,7 +688,7 @@ export function LongcatViewportScrollbar({
       enabled={desktopEnabled}
       ariaLabel={ariaLabel}
       onDiscreteChange={handleDiscreteChange}
-      className={clsx("fixed inset-y-0 right-0 z-[45] w-[44px]", className)}
+      className={clsx("fixed inset-y-0 right-0 z-[45] w-[36px]", className)}
     />
   );
 }

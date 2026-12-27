@@ -40,12 +40,12 @@ export interface LongcatSizingOptions {
 }
 
 export const LONGCAT_VIEWPORT_SIZING: LongcatSizingOptions = {
-  maxWidth: 40,
+  maxWidth: 34,
   minWidth: 26,
   maxStaticShare: 0.55,
   minTravel: 36,
   trackPaddingY: 4,
-  railExtraWidth: 4,
+  railExtraWidth: 2,
 };
 
 export const LONGCAT_AREA_SIZING: LongcatSizingOptions = {
