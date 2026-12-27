@@ -11,6 +11,8 @@ import {
   extractProjectEntries,
   matchRegexKeys,
   type ProjectEntryKind,
+  type RegexRuleFingerprint,
+  regexIdentityName,
   serializeRegexBehavior,
   validateProjectContentPresence,
 } from "@workshop/domain";
@@ -96,18 +98,25 @@ async function freezeRegexKeys(
   projectId: string,
   baseVersionId: string | null,
   sha256: string,
-  hashes: string[],
+  current: RegexRuleFingerprint[],
+  projectTitle: string,
 ): Promise<string[] | null> {
   const freshKey = () => crypto.randomUUID().replaceAll("-", "");
-  if (!baseVersionId) return hashes.map(freshKey);
+  if (!baseVersionId) return current.map(freshKey);
   const base = await db
-    .prepare(`SELECT v.regex_keys, v.regex_count, a.r2_key, a.sha256
+    .prepare(`SELECT v.regex_keys, v.regex_count, v.title, a.r2_key, a.sha256
       FROM project_versions v LEFT JOIN assets a ON a.version_id = v.id AND a.project_id = v.project_id AND a.kind = 'regex'
       WHERE v.project_id = ? AND v.id = ?`)
     .bind(projectId, baseVersionId)
-    .first<{ regex_keys: string | null; regex_count: number; r2_key: string | null; sha256: string | null }>();
+    .first<{
+      regex_keys: string | null;
+      regex_count: number;
+      title: string;
+      r2_key: string | null;
+      sha256: string | null;
+    }>();
   if (!base) return null;
-  if (base.regex_keys === null) return hashes.map(freshKey);
+  if (base.regex_keys === null) return current.map(freshKey);
   if (!base.r2_key || !base.sha256) return null;
   const previous = parseStoredJson(base.regex_keys, regexKeysSchema, {
     table: "project_versions",
@@ -116,7 +125,7 @@ async function freezeRegexKeys(
     versionId: baseVersionId,
   });
   if (previous.length !== base.regex_count) return null;
-  if (base.sha256 === sha256) return previous.length === hashes.length ? previous : null;
+  if (base.sha256 === sha256) return previous.length === current.length ? previous : null;
 
   // The public entry index does not store regex behavior hashes. Compare
   // against the immutable published file instead of reusing a partial match.
@@ -124,11 +133,21 @@ async function freezeRegexKeys(
   if (!bytes || (await sha256Hex(bytes)) !== base.sha256) return null;
   const entries = extractProjectEntries(JSON.parse(new TextDecoder().decode(bytes)), "regex");
   if (entries.length !== previous.length) return null;
-  const before: string[] = [];
+  const before: RegexRuleFingerprint[] = [];
   for (const { entry } of entries) {
-    before.push(await sha256Hex(new TextEncoder().encode(serializeRegexBehavior(entry)).buffer));
+    before.push({
+      name:
+        typeof entry.scriptName === "string" && entry.scriptName.trim()
+          ? regexIdentityName(entry.scriptName, { projectTitle: base.title })
+          : "",
+      behavior: await sha256Hex(new TextEncoder().encode(serializeRegexBehavior(entry)).buffer),
+    });
   }
-  return matchRegexKeys(hashes, before, previous).map((key) => key ?? freshKey());
+  const next = current.map(({ name, behavior }) => ({
+    name: regexIdentityName(name, { projectTitle }, base.title),
+    behavior,
+  }));
+  return matchRegexKeys(next, before, previous).map((key) => key ?? freshKey());
 }
 
 export async function submitVersion(
@@ -168,10 +187,27 @@ export async function submitVersion(
   let regexKeys: string | null = null;
   if (counts.regex) {
     const hashes = prevalidated.regexBehaviorHashes;
-    if (!hashes || hashes.length !== counts.regex || hashes.some((hash) => !/^[a-f0-9]{64}$/.test(hash))) {
+    const names = prevalidated.regexScriptNames;
+    if (
+      !hashes ||
+      hashes.length !== counts.regex ||
+      hashes.some((hash) => !/^[a-f0-9]{64}$/.test(hash)) ||
+      !names ||
+      names.length !== counts.regex ||
+      names.some((name) => typeof name !== "string" || !name.trim())
+    ) {
       return { ok: false, code: "invalid_content", message: "正则校验结果不完整，请重新提交" };
     }
-    const keys = await freezeRegexKeys(db, r2, projectId, basePublishedVersionId, prevalidated.hashes.regex!, hashes);
+    const rules = hashes.map((behavior, index) => ({ name: names[index]!, behavior }));
+    const keys = await freezeRegexKeys(
+      db,
+      r2,
+      projectId,
+      basePublishedVersionId,
+      prevalidated.hashes.regex!,
+      rules,
+      current.version_title,
+    );
     const parsedKeys = regexKeysSchema.safeParse(keys);
     if (!parsedKeys.success || parsedKeys.data.length !== counts.regex) {
       return { ok: false, code: "invalid_content", message: "无法核对上一版正则，请稍后再试" };

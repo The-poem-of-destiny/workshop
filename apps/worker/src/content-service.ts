@@ -144,6 +144,7 @@ async function sha256(value: string): Promise<string> {
 async function buildEntryIndex(files: ReadonlyArray<{ kind: ProjectEntryKind; text: string | null }>) {
   const entries: ProjectEntryIndex["entries"] = [];
   const regexBehaviorHashes: string[] = [];
+  const regexScriptNames: string[] = [];
   for (const file of files) {
     if (file.text === null) throw new Error(`Content index asset is missing: ${file.kind}`);
     let raw: unknown;
@@ -153,7 +154,11 @@ async function buildEntryIndex(files: ReadonlyArray<{ kind: ProjectEntryKind; te
       throw new Error(`Content index asset is not valid JSON: ${file.kind}`);
     }
     for (const ref of extractProjectEntries(raw, file.kind)) {
-      if (file.kind === "regex") regexBehaviorHashes.push(await sha256(serializeRegexBehavior(ref.entry)));
+      if (file.kind === "regex") {
+        regexBehaviorHashes.push(await sha256(serializeRegexBehavior(ref.entry)));
+        // Use the field that is actually installed, not the display index's name/comment fallback.
+        regexScriptNames.push(String(ref.entry.scriptName));
+      }
       const content =
         typeof ref.entry.content === "string"
           ? ref.entry.content
@@ -171,7 +176,7 @@ async function buildEntryIndex(files: ReadonlyArray<{ kind: ProjectEntryKind; te
       });
     }
   }
-  return { entries, regexBehaviorHashes };
+  return { entries, regexBehaviorHashes, regexScriptNames };
 }
 
 export class ContentService implements DurableObject {

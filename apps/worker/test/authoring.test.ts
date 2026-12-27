@@ -1710,7 +1710,7 @@ describe("authoring write paths", () => {
     expect(regexOnlySubmit.status).toBe(201);
   });
 
-  it("freezes project regex keys in file order and only carries unambiguous behavior across uploads", async () => {
+  it("freezes regex keys by unique names first and remaining unique behavior across uploads", async () => {
     const created = await request("/", {
       method: "POST",
       body: JSON.stringify({ title: "Regex identity", projectType: "角色" }),
@@ -1719,13 +1719,13 @@ describe("authoring write paths", () => {
     const projectId = draft.project.id;
     const client = await seedClientChannel(bindings.DB, now);
     let rowVersion = draft.rowVersion;
-    async function publish(rules?: unknown[]) {
+    async function publish(rules?: unknown[], title = "Regex identity") {
       let versionId = draft.workingVersionId;
       if (rowVersion !== draft.rowVersion) {
         const next = await request(`/${projectId}/versions`, {
           method: "POST",
           headers: { "if-match": String(rowVersion) },
-          body: JSON.stringify({ title: "Regex identity" }),
+          body: JSON.stringify({ title }),
         });
         expect(next.status).toBe(201);
         ({ versionId, rowVersion } = await next.json<{ versionId: string; rowVersion: number }>());
@@ -1763,17 +1763,36 @@ describe("authoring write paths", () => {
       return (await acquired.json<{ release: { regexKeys?: string[] } }>()).release.regexKeys;
     }
 
-    const rule = { scriptName: "same", findRegex: "a", replaceString: "x" };
-    const duplicate = { ...rule, minDepth: 2 };
-    const first = await publish([rule, duplicate, duplicate]);
-    expect(first).toHaveLength(3);
-    expect(new Set(first).size).toBe(3);
+    const a = { scriptName: "[WS]Regex identity - A", findRegex: "a", replaceString: "x" };
+    const b = { scriptName: "B", findRegex: "b", replaceString: "y" };
+    const duplicate = { scriptName: "duplicate", findRegex: "c", replaceString: "z" };
+    const renamed = { scriptName: "old name", findRegex: "d", replaceString: "w" };
+    const grouped = { scriptName: "[meaningful]A", findRegex: "e", replaceString: "v" };
+    const staleWrapper = { scriptName: "[工坊][Regex identity]Stable", findRegex: "f", replaceString: "u" };
+    const first = await publish([a, b, duplicate, duplicate, renamed, grouped, staleWrapper]);
+    expect(first).toHaveLength(7);
+    expect(new Set(first).size).toBe(7);
     expect(await publish()).toEqual(first);
 
-    const next = await publish([duplicate, { ...rule, scriptName: "renamed" }]);
-    expect(next).toHaveLength(2);
-    expect(next![1]).toBe(first![0]);
-    expect(first).not.toContain(next![0]);
+    const next = await publish(
+      [
+        { ...b, scriptName: "[工坊][Renamed project]A", name: "not the installed name" },
+        { ...a, scriptName: "C" },
+        duplicate,
+        { ...renamed, scriptName: "new name" },
+        { ...grouped, scriptName: "[different]A", replaceString: "changed" },
+        { ...staleWrapper, replaceString: "new body" },
+      ],
+      "Renamed project",
+    );
+    expect(next).toHaveLength(6);
+    expect(new Set(next).size).toBe(6);
+    expect(next![0]).toBe(first![0]); // Name wins despite behavior matching B.
+    expect(first).not.toContain(next![1]); // A's key was consumed by its name.
+    expect(first).not.toContain(next![2]); // Duplicate candidates do not guess ownership.
+    expect(next![3]).toBe(first![4]); // Rename with unchanged behavior.
+    expect(first).not.toContain(next![4]); // The author's group is part of the name.
+    expect(next![5]).toBe(first![6]); // Old explicit project wrapper survives a project rename.
   });
 
   it("round-trips recommended pairings beside hard dependencies", async () => {

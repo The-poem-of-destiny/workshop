@@ -17,6 +17,7 @@ export interface PrevalidatedContent {
   error: string | null;
   entries: ProjectEntryIndex["entries"];
   regexBehaviorHashes?: string[];
+  regexScriptNames?: string[];
   tokenEstimate?: WorldbookTokenEstimateContract | null;
 }
 

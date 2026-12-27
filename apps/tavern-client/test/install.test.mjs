@@ -354,6 +354,7 @@ test("published rules survive a new session, card copy, reorder and rename witho
   assert.equal(installed.scan.instances[0].instanceId, first.instanceId);
   assert.equal(installed.scan.instances[0].version, "v1");
   assert.deepEqual(h.state.records, {});
+  assert.equal(a.enabled, true);
   h.state.regex[0].enabled = false;
   const other = persistRegex({ ...b, script_name: "private", id: "player" });
   h.state.regex.splice(1, 0, other);
@@ -361,21 +362,24 @@ test("published rules survive a new session, card copy, reorder and rename witho
   const scan = await reload.manager.scan();
   assert.equal(scan.instances[0].version, "unknown");
   assert.equal(scan.instances[0].state, "baselineUnknown");
-  const update = await reload.manager.preview(
-    keyedIntent([publishedRule("b"), publishedRule("a", "renamed"), publishedRule("c")], first.instanceId, "v2"),
-  );
+  const nextRules = [publishedRule("b", "renamed"), publishedRule("a", "a", "edited body"), publishedRule("c")];
+  const update = await reload.manager.preview(keyedIntent(nextRules, first.instanceId, "v2"));
   assert.ok(update.playerChanges.length);
   const result = await reload.manager.confirm(update.previewId);
   assert.equal(result.scan.instances[0].state, "clean");
   assert.deepEqual(
     h.state.regex.map((r) => r.script_name),
-    ["[工坊][未命名项目]renamed", "private", "[工坊][未命名项目]b", "[工坊][未命名项目]c"],
+    ["[工坊][未命名项目]a", "private", "[工坊][未命名项目]renamed", "[工坊][未命名项目]c"],
   );
   assert.deepEqual(
     h.state.regex.slice(0, 3).map((r) => r.id),
     [a.id, "player", b.id],
   );
   assert.equal(h.state.regex[0].enabled, false);
+  assert.equal(h.state.regex[0].replace_string, "edited body");
+  const fresh = keyedHarness();
+  await deliver(fresh.manager, keyedIntent(nextRules, undefined, "v2"));
+  assert.equal(fresh.state.regex.find((row) => row.id.endsWith("a".repeat(32))).enabled, true);
   h.state.character = "copied.png";
   const copied = (await reload.manager.scan()).instances[0];
   assert.notEqual(copied.instanceId, first.instanceId);

@@ -226,22 +226,42 @@ export function serializeRegexBehavior(entry: Record<string, unknown>): string {
   });
 }
 
+export interface RegexRuleFingerprint {
+  name: string;
+  behavior: string;
+}
+
+/** Match only within one project. Names take priority over behavior, and each old key is consumed at most once. */
 export function matchRegexKeys(
-  hashes: readonly string[],
-  previous: readonly string[],
+  current: readonly RegexRuleFingerprint[],
+  previous: readonly RegexRuleFingerprint[],
   keys: readonly string[],
 ): (string | null)[] {
-  const unique = (values: readonly string[]) => {
+  const result: (string | null)[] = current.map(() => null);
+  const consumed = new Set<number>();
+  const unique = (
+    rules: readonly RegexRuleFingerprint[],
+    field: keyof RegexRuleFingerprint,
+    matched: (index: number) => boolean,
+  ) => {
     const positions = new Map<string, number | null>();
-    for (const [index, hash] of values.entries()) positions.set(hash, positions.has(hash) ? null : index);
+    for (const [index, rule] of rules.entries()) {
+      const value = rule[field];
+      if (value && !matched(index)) positions.set(value, positions.has(value) ? null : index);
+    }
     return positions;
   };
-  const before = unique(previous);
-  const after = unique(hashes);
-  return hashes.map((hash) => {
-    const index = before.get(hash);
-    return index == null || after.get(hash) == null ? null : (keys[index] ?? null);
-  });
+  for (const field of ["name", "behavior"] as const) {
+    const before = unique(previous, field, (index) => consumed.has(index));
+    const after = unique(current, field, (index) => result[index] !== null);
+    for (const [value, index] of after) {
+      const prior = before.get(value);
+      if (index == null || prior == null || !keys[prior]) continue;
+      result[index] = keys[prior]!;
+      consumed.add(prior);
+    }
+  }
+  return result;
 }
 
 function isSillyTavernRegexJson(raw: unknown): boolean {
