@@ -1,4 +1,9 @@
-import type { WorldbookManagerEntrySummary, WorldbookManagerSnapshot } from "@workshop/contracts";
+import type {
+  WorldbookManagerBindingRole,
+  WorldbookManagerEntrySummary,
+  WorldbookManagerSnapshot,
+} from "@workshop/contracts";
+import { resolveEffectiveWorldbookRoles } from "@workshop/domain";
 import type { IndentAttachWarning } from "@workshop/domain/worldbook-tree";
 import { clsx } from "clsx";
 import { AlertTriangle, RefreshCcw, ShieldAlert } from "lucide-react";
@@ -7,7 +12,7 @@ import type { UserFacingError } from "../../api";
 import { Button } from "../../components/ui/button";
 import { DiagnosticDetails } from "../../components/ui/diagnostic-details";
 import type { HostWorldbooks } from "../installed/scanScope";
-import { BINDING_ROLE_LABELS, getWorldbookBindingRoles } from "./worldbookManagerModel";
+import { BINDING_ROLE_LABELS } from "./worldbookManagerModel";
 
 export function WorldbookScopeSection({
   snapshot,
@@ -35,6 +40,7 @@ export function WorldbookScopeSection({
   onLoad: () => void;
 }) {
   const [bookSearch, setBookSearch] = useState("");
+  const bindingRoles = useMemo(() => resolveEffectiveWorldbookRoles(effectiveBindings), [effectiveBindings]);
   const filteredBookPicker = useMemo(() => {
     const q = bookSearch.trim().toLowerCase();
     return q ? availableBooks.filter((name) => name.toLowerCase().includes(q)) : availableBooks;
@@ -103,7 +109,7 @@ export function WorldbookScopeSection({
             <div className="grid max-h-52 grid-cols-[repeat(auto-fill,minmax(230px,1fr))] gap-2 overflow-y-auto p-0.5">
               {filteredBookPicker.map((name) => {
                 const checked = selectedBooks.includes(name);
-                const roles = getWorldbookBindingRoles(name, effectiveBindings);
+                const roles: WorldbookManagerBindingRole[] = bindingRoles.get(name) ?? ["available"];
                 return (
                   <label
                     key={name}

@@ -20,5 +20,6 @@ export * from "./token-estimate.js";
 export * from "./user-agent.js";
 export * from "./variable-usage.js";
 export * from "./version.js";
+export * from "./worldbook-bindings.js";
 export * from "./worldbook-format.js";
 export * from "./worldbook-tree.js";

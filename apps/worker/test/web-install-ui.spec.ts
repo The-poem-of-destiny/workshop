@@ -37,7 +37,14 @@ const { reviewActions } = (await import(installDialogPath)) as {
     duplicateCollisions?: { total: number; selected: number },
   ) => { keep: string; confirm: string; keepStyle: string; confirmStyle: string };
 };
-const { diffEntryTitle, InstallPreviewStep } = (await import(installDialogStepsPath)) as {
+const { buildWorldbookGroups, diffEntryTitle, InstallPreviewStep } = (await import(installDialogStepsPath)) as {
+  buildWorldbookGroups: (worldbooks: {
+    primary?: string;
+    additional?: string[];
+    chat?: string;
+    global?: string[];
+    available: string[];
+  }) => { bound: Array<{ name: string; label: string }>; unbound: Array<{ name: string; label: string }> };
   diffEntryTitle: (change: InstallDiff, fallbackIndex: number) => string;
   InstallPreviewStep: ComponentType<Record<string, unknown>>;
 };
@@ -700,4 +707,18 @@ describe("cross-project duplicateCollisions & duplicate_name_overwrite preview/b
     expect(cancel).toHaveBeenCalledExactlyOnceWith("pv-dup-ui");
     expect(confirm).not.toHaveBeenCalled();
   });
+});
+
+// A global-only book is active, but an unselected available book must remain a valid installation target.
+it("classifies install targets using current effective worldbooks", () => {
+  const groups = buildWorldbookGroups({
+    primary: "main",
+    global: ["main", "global", "gone"],
+    available: ["main", "global", "other"],
+  });
+  expect(groups.bound).toEqual([
+    { name: "main", label: "main（主世界书 / 全局世界书）" },
+    { name: "global", label: "global（全局世界书）" },
+  ]);
+  expect(groups.unbound.map((book) => book.name)).toEqual(["other"]);
 });

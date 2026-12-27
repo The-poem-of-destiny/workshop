@@ -7,6 +7,7 @@ import type {
   InstallConflictTargetRef,
   InstallIntent,
 } from "@workshop/contracts/install";
+import { resolveEffectiveWorldbookRoles } from "@workshop/domain";
 import {
   conflictRegexMatchKeys,
   type DestinedMetaMatchMode,
@@ -148,15 +149,11 @@ function collectConflictWorldbookNames(
   createWorldbook: boolean | undefined,
 ): string[] {
   const available = new Set(host.names());
-  const bindings = host.bindings();
-  const ordered: string[] = [];
-  const add = (name: string | null | undefined) => {
-    if (!name || !available.has(name) || ordered.includes(name)) return;
-    ordered.push(name);
-  };
-  add(bindings.primary);
-  for (const additional of bindings.additional ?? []) add(additional);
-  if (!createWorldbook) add(targetWorldbook);
+  // Conflict writes retain the existing character-bound + explicit target policy.
+  const ordered = [...resolveEffectiveWorldbookRoles(host.bindings(), available).keys()];
+  if (!createWorldbook && targetWorldbook && available.has(targetWorldbook) && !ordered.includes(targetWorldbook)) {
+    ordered.push(targetWorldbook);
+  }
   return ordered;
 }
 

@@ -6,6 +6,7 @@ import type {
   InstallPreview,
   InstallPreviewAnomaly,
 } from "@workshop/contracts";
+import { type EffectiveWorldbookRole, resolveEffectiveWorldbookRoles } from "@workshop/domain";
 import { clsx } from "clsx";
 import { Alert } from "../../components/ui/alert";
 import { Badge } from "../../components/ui/badge";
@@ -97,20 +98,23 @@ export function formatInstalledVersionStatus(
 export function buildWorldbookGroups(worldbooks: InstallDialogWorldbooks | null | undefined) {
   const primary = worldbooks?.primary ?? null;
   const additional = new Set(worldbooks?.additional ?? []);
-  const chat = worldbooks?.chat ?? null;
   const available = [...new Set(worldbooks?.available ?? [])];
   const bound: Array<{ name: string; label: string }> = [];
   const unbound: Array<{ name: string; label: string }> = [];
 
+  const rolesByBook = resolveEffectiveWorldbookRoles(worldbooks, available);
+  const labels: Record<EffectiveWorldbookRole, string> = {
+    primary: "主世界书",
+    additional: "附加世界书",
+    chat: "聊天世界书",
+    global: "全局世界书",
+  };
   for (const name of available) {
-    const tags: string[] = [];
-    if (name === primary) tags.push("主世界书");
-    if (additional.has(name)) tags.push("附加世界书");
-    if (chat && name === chat) tags.push("聊天世界书");
+    const tags = (rolesByBook.get(name) ?? []).map((role) => labels[role]);
     if (tags.length > 0) {
       bound.push({ name, label: `${name}（${tags.join(" / ")}）` });
     } else {
-      unbound.push({ name, label: `${name}（未绑定）` });
+      unbound.push({ name, label: `${name}（未生效）` });
     }
   }
   return { primary, additional, bound, unbound, available };
@@ -244,7 +248,7 @@ export function InstallTargetStep({
         >
           <option value="">请选择世界书</option>
           {bookGroups.bound.length > 0 ? (
-            <optgroup label="当前角色卡 / 聊天世界书">
+            <optgroup label="当前生效世界书">
               {bookGroups.bound.map((option) => (
                 <option key={option.name} value={option.name}>
                   {option.label}
@@ -253,7 +257,7 @@ export function InstallTargetStep({
             </optgroup>
           ) : null}
           {bookGroups.unbound.length > 0 ? (
-            <optgroup label="未绑定世界书">
+            <optgroup label="其他世界书（未生效）">
               {bookGroups.unbound.map((option) => (
                 <option key={option.name} value={option.name}>
                   {option.label}
@@ -268,6 +272,8 @@ export function InstallTargetStep({
       )}
       {isTargetAlreadyBound ? (
         <p className={INSTALL_BOUND_NOTE_CLASS}>该世界书已绑定到当前角色卡「{activeCharacter}」，无需重复绑定。</p>
+      ) : !create && bookGroups.bound.some((book) => book.name === trimmedTarget) ? (
+        <p className={INSTALL_BOUND_NOTE_CLASS}>该世界书当前已生效，无需另行绑定到角色卡。</p>
       ) : (
         <p className={INSTALL_BOUND_NOTE_CLASS}>
           如需绑定，安装后请在酒馆角色管理的「更多 → 链接到世界书」中附加目标书。

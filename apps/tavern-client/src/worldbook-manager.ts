@@ -6,7 +6,6 @@ import type {
   RegexToggleResult,
   RegexToggleSkippedItem,
   RegexToggleUpdatedItem,
-  WorldbookManagerBindingRole,
   WorldbookManagerBindings,
   WorldbookManagerBookSummary,
   WorldbookManagerEntryDetail,
@@ -24,6 +23,7 @@ import {
   estimateWorldbookEntryTokens,
   extractDestinedMeta,
   isRegExp,
+  resolveEffectiveWorldbookRoles,
   resolveWorldbookEntryStrategy,
 } from "@workshop/domain";
 import { parseDocument } from "yaml";
@@ -307,28 +307,12 @@ function collectBindings(host: WorldbookManagerHost): WorldbookManagerBindings {
   return { primary, additional, chat, global, available };
 }
 
-function resolveTargetBooks(requestedBooks: unknown, bindings: WorldbookManagerBindings): string[] {
-  const availableSet = new Set(bindings.available);
+function resolveTargetBooks(requestedBooks: unknown, available: string[], bound: string[]): string[] {
   if (Array.isArray(requestedBooks)) {
+    const availableSet = new Set(available);
     return uniqueStrings(requestedBooks).filter((name) => availableSet.has(name));
   }
-  const bound = uniqueStrings([
-    ...(bindings.primary ? [bindings.primary] : []),
-    ...bindings.additional,
-    ...(bindings.chat ? [bindings.chat] : []),
-    ...bindings.global,
-  ]).filter((name) => availableSet.has(name));
-  return bound.length > 0 ? bound : bindings.available.slice();
-}
-
-function computeBoundRoles(bookName: string, bindings: WorldbookManagerBindings): WorldbookManagerBindingRole[] {
-  const roles: WorldbookManagerBindingRole[] = [];
-  if (bindings.primary === bookName) roles.push("primary");
-  if (bindings.additional.includes(bookName)) roles.push("additional");
-  if (bindings.chat === bookName) roles.push("chat");
-  if (bindings.global.includes(bookName)) roles.push("global");
-  if (roles.length === 0) roles.push("available");
-  return roles;
+  return bound.length > 0 ? bound : available.slice();
 }
 
 function parseWorldbookToggleChanges(rawChanges: unknown): WorldbookToggleChange[] {
@@ -687,7 +671,8 @@ export function createWorldbookManager(host: WorldbookManagerHost) {
   return {
     async snapshotWorldbooks(requestedBooks?: unknown): Promise<WorldbookManagerSnapshot> {
       const worldbooks = collectBindings(host);
-      const targetBooks = resolveTargetBooks(requestedBooks, worldbooks);
+      const bindingRoles = resolveEffectiveWorldbookRoles(worldbooks, worldbooks.available);
+      const targetBooks = resolveTargetBooks(requestedBooks, worldbooks.available, [...bindingRoles.keys()]);
       const books: WorldbookManagerBookSummary[] = [];
       const entries: WorldbookManagerEntrySummary[] = [];
       const failures: WorldbookManagerFailure[] = [];
@@ -727,7 +712,7 @@ export function createWorldbookManager(host: WorldbookManagerHost) {
           constantTokens,
           conditionalTokens,
           disabledTokens,
-          boundRoles: computeBoundRoles(bookName, worldbooks),
+          boundRoles: bindingRoles.get(bookName) ?? ["available"],
         });
       }
 

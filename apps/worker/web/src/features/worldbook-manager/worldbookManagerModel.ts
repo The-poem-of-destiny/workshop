@@ -9,7 +9,7 @@ import type {
   WorldbookToggleChange,
   WorldbookToggleResult,
 } from "@workshop/contracts";
-import { hasWorkshopRegexPrefix } from "@workshop/domain";
+import { hasWorkshopRegexPrefix, resolveEffectiveWorldbookRoles } from "@workshop/domain";
 import { type ConflictMatchItem, detectConflicts } from "@workshop/domain/conflict-detection";
 import { resolveEffectiveRelations } from "@workshop/domain/destined-meta";
 import {
@@ -77,23 +77,8 @@ export function resolveAvailableWorldbooks(worldbooks: HostWorldbooks | null | u
     if (typeof name === "string" && name.trim().length > 0) set.add(name);
   };
   for (const name of worldbooks?.available ?? []) add(name);
-  add(worldbooks?.primary);
-  for (const name of worldbooks?.additional ?? []) add(name);
-  add(worldbooks?.chat);
-  for (const name of worldbooks?.global ?? []) add(name);
+  for (const name of resolveEffectiveWorldbookRoles(worldbooks).keys()) add(name);
   return Array.from(set).sort();
-}
-
-export function getWorldbookBindingRoles(
-  bookName: string,
-  worldbooks: HostWorldbooks | null | undefined,
-): WorldbookManagerBindingRole[] {
-  const roles: WorldbookManagerBindingRole[] = [];
-  if (worldbooks?.primary === bookName) roles.push("primary");
-  if ((worldbooks?.additional ?? []).includes(bookName)) roles.push("additional");
-  if (worldbooks?.chat === bookName) roles.push("chat");
-  if ((worldbooks?.global ?? []).includes(bookName)) roles.push("global");
-  return roles.length > 0 ? roles : ["available"];
 }
 
 export function formatStrategyLabel(strategyType: WorldbookEntryStrategyType): string {

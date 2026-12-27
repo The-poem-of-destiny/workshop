@@ -52,7 +52,7 @@
 
 清理操作的 `repair.id` 由当前客户端保存在内存。重扫后相同目标和内容可保留编号，目标变化或关闭窗口后需重新确认。执行时复核角色及受影响的原始内容，不能按同名、同键执行之前的删除。没有工坊索引数据的同名私人笔记不参与索引维护。旧正则清单须整份有效才能认领其中的规则。
 
-`InstallScan` 返回 `instances`、`scope`、`failures` 和 `ambiguous`。实例包含 ID、项目、版本、世界书及角色位置、`native`/`legacy` 来源、`clean`/`localChanged`/`baselineUnknown` 状态和条目数量（`entryCount`、`regexCount`、`startCount`；页面桥接对旧版客户端省略的 `startCount` 兼容读取以便正常完成版本不兼容提示握手）。`ambiguous` 条目可附带可选 `projectId`，便于网页在项目详情中提示「修复并重新安装」。`scope.worldbooks` 是扫描的世界书名称，`scope.character` 是当前角色；正则与受控角色变量槽位范围为 `current-character-only`，其他角色标记 `not-scanned`（当共享世界书实例登记在另一角色名下时，因未扫描该角色的正则与开局设定，世界书无改动的实例状态报告为 `baselineUnknown`）。读取失败与身份存疑不等同于未安装。
+`InstallScan` 返回 `instances`、`scope`、`failures` 和 `ambiguous`。实例包含 ID、项目、版本、世界书及角色位置、`native`/`legacy` 来源、`clean`/`localChanged`/`baselineUnknown` 状态和条目数量（`entryCount`、`regexCount`、`startCount`；页面桥接对旧版客户端省略的 `startCount` 兼容读取以便正常完成版本不兼容提示握手）。`ambiguous` 条目可附带可选 `projectId`，便于网页在项目详情中提示「修复并重新安装」。`scope.worldbooks` 是扫描的世界书名称，`scope.character` 是当前角色；正则与受控角色变量槽位范围为 `current-character-only`，其他角色标记 `not-scanned`（当共享世界书实例登记在另一角色名下时，因未扫描该角色的正则与开局设定，世界书无改动的实例状态报告为 `baselineUnknown`）。读取失败与身份存疑不等同于未安装。网页「已安装」手动扫描默认选择当前生效世界书（主、附加、聊天、已启用的全局世界书，去重并排除已知不可用的书）；显式选择范围或不扫描世界书时不改为默认。
 
 预览返回 `previewId`、`instanceId`、`action`、原 `instance` 或 null、`target`、`playerChanges`、`changes`、可选结构化异常清单 `anomalies`（`InstallPreviewAnomaly[]`，列出确认后将覆盖或移除的目标副本旧内容）、可选结构化提示 `notices`（`InstallPreviewNotice[]`，区分 `host_write_risk`、`unknown_ownership`、`shared_scope`）及兼容旧版网页的 `warnings`。差异项有 `kind`（`worldbook`、`regex` 或 `start`）、`key`、`before`、`after`，null 表示该侧不存在。`playerChanges` 是相对基线的差异（世界书与正则比对均先做规范化投影并剥离工坊身份元数据，避免格式转换或旧字段漂移触发误报）；基线未知时列出当前归属内容，并不证明全是玩家修改。预览不写入宿主数据。
 

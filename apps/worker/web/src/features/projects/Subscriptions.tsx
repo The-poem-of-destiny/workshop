@@ -118,7 +118,7 @@ function BatchInstallDialog({
           >
             <option value="">请选择世界书</option>
             {bookGroups.bound.length > 0 ? (
-              <optgroup label="当前角色卡 / 聊天世界书">
+              <optgroup label="当前生效世界书">
                 {bookGroups.bound.map((option) => (
                   <option key={option.name} value={option.name}>
                     {option.label}
@@ -127,7 +127,7 @@ function BatchInstallDialog({
               </optgroup>
             ) : null}
             {bookGroups.unbound.length > 0 ? (
-              <optgroup label="未绑定世界书">
+              <optgroup label="其他世界书（未生效）">
                 {bookGroups.unbound.map((option) => (
                   <option key={option.name} value={option.name}>
                     {option.label}
@@ -139,6 +139,8 @@ function BatchInstallDialog({
         )}
         {target.alreadyBound ? (
           <p className={INSTALL_BOUND_NOTE_CLASS}>该世界书已绑定到当前角色卡「{characterName}」，无需重复绑定。</p>
+        ) : !createWorldbook && bookGroups.bound.some((book) => book.name === target.options.targetWorldbook) ? (
+          <p className={INSTALL_BOUND_NOTE_CLASS}>该世界书当前已生效，无需另行绑定到角色卡。</p>
         ) : (
           <p className={INSTALL_BOUND_NOTE_CLASS}>
             如需绑定，安装后请在酒馆角色管理的「更多 → 链接到世界书」中附加目标书。

@@ -4,9 +4,16 @@ import { resolveEffectiveWorldbooks, resolveScanScope } from "../web/src/feature
 const character = { primary: "main", additional: ["extra", "main", "missing"], chat: "chat" };
 const host = { ...character, available: ["chat", "extra", "main", "other"] };
 
-it("scans available character bindings once by default and respects an explicit empty choice", () => {
+it("scans current effective bindings once by default, including enabled global books, without overriding explicit choices", () => {
+  const withGlobal = {
+    ...host,
+    global: ["global-book", "extra", "missing"],
+    available: [...host.available, "global-book"],
+  };
+  expect(resolveScanScope(withGlobal, null).selectedWorldbooks).toEqual(["main", "extra", "chat", "global-book"]);
+  expect(resolveScanScope(withGlobal, ["other"]).selectedWorldbooks).toEqual(["other"]);
+  expect(resolveScanScope(withGlobal, []).selectedWorldbooks).toEqual([]);
   expect(resolveScanScope(host, null).selectedWorldbooks).toEqual(["main", "extra", "chat"]);
-  expect(resolveScanScope(host, []).selectedWorldbooks).toEqual([]);
 });
 
 it("preserves saved choices while the host list is empty and prunes only after it arrives", () => {

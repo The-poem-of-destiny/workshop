@@ -1,4 +1,5 @@
 import type { InstallAmbiguousRepair, InstallScan, InstallUnmanagedGroup } from "@workshop/contracts";
+import { resolveEffectiveWorldbookRoles } from "@workshop/domain";
 import { clsx } from "clsx";
 import { BookOpen, RefreshCcw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
@@ -76,7 +77,7 @@ function formatCharacterCardName(name: string | null | undefined): string {
 function ScanScopePicker({
   worldbooks,
   availableBooks,
-  characterBooks,
+  effectiveBooks,
   selectedWorldbooks,
   customSelection,
   activeCharacter,
@@ -87,7 +88,7 @@ function ScanScopePicker({
 }: {
   worldbooks: HostWorldbooks;
   availableBooks: string[];
-  characterBooks: string[];
+  effectiveBooks: string[];
   selectedWorldbooks: string[];
   customSelection: string[] | null;
   activeCharacter: string | null;
@@ -97,7 +98,7 @@ function ScanScopePicker({
   onToggle: (name: string) => void;
 }) {
   const [bookFilter, setBookFilter] = useState("");
-  const additionalSet = useMemo(() => new Set(worldbooks.additional ?? []), [worldbooks]);
+  const bindingRoles = useMemo(() => resolveEffectiveWorldbookRoles(worldbooks), [worldbooks]);
   const filteredBooks = useMemo(() => {
     const query = bookFilter.trim().toLowerCase();
     return query ? availableBooks.filter((name) => name.toLowerCase().includes(query)) : availableBooks;
@@ -121,7 +122,7 @@ function ScanScopePicker({
         <div className="mt-3 grid gap-2.5">
           <p className="m-0 text-sm leading-[1.55] text-muted">
             扫描仅在你点击「{hasScan ? "重新扫描" : "开始扫描"}
-            」时执行，默认勾选当前角色卡主世界书、附加世界书与聊天世界书。
+            」时执行，默认勾选当前角色卡主世界书、附加世界书、聊天世界书与已启用的全局世界书。
           </p>
           <div className="flex flex-wrap gap-2">
             <Button
@@ -131,7 +132,7 @@ function ScanScopePicker({
               onClick={() => onSelect(null)}
               disabled={disabled}
             >
-              当前角色卡世界书（{characterBooks.length}）
+              当前生效世界书（{effectiveBooks.length}）
             </Button>
             <Button
               type="button"
@@ -166,9 +167,10 @@ function ScanScopePicker({
             <div className="grid max-h-55 grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-x-2.5 gap-y-1.5 overflow-y-auto p-0.5">
               {filteredBooks.map((name) => {
                 const checked = selectedWorldbooks.includes(name);
-                const isPrimary = worldbooks.primary === name;
-                const isAdditional = additionalSet.has(name);
-                const isChat = Boolean(worldbooks.chat && worldbooks.chat === name);
+                const roles = bindingRoles.get(name) ?? [];
+                const isPrimary = roles.includes("primary");
+                const isAdditional = roles.includes("additional");
+                const isChat = roles.includes("chat");
                 return (
                   <label
                     key={name}
@@ -192,6 +194,11 @@ function ScanScopePicker({
                     {isChat ? (
                       <span className="flex-none rounded-full border border-border px-1.5 py-px text-[11px] text-accent">
                         聊天世界书
+                      </span>
+                    ) : null}
+                    {roles.includes("global") ? (
+                      <span className="flex-none rounded-full border border-border px-1.5 py-px text-[11px] text-accent">
+                        全局世界书
                       </span>
                     ) : null}
                   </label>
@@ -514,7 +521,7 @@ export function Installed({
   const [legacyDialogBooks, setLegacyDialogBooks] = useState<string[] | null>(null);
   const [repairDialogItems, setRepairDialogItems] = useState<InstallAmbiguousRepair[] | null>(null);
   const [legacyBannerDismissed, setLegacyBannerDismissed] = useState(false);
-  const { availableBooks, characterBooks, selectedWorldbooks, prunedSelection } = useMemo(
+  const { availableBooks, effectiveBooks, selectedWorldbooks, prunedSelection } = useMemo(
     () => resolveScanScope(worldbooks, customSelection),
     [worldbooks, customSelection],
   );
@@ -660,7 +667,7 @@ export function Installed({
         <ScanScopePicker
           worldbooks={worldbooks}
           availableBooks={availableBooks}
-          characterBooks={characterBooks}
+          effectiveBooks={effectiveBooks}
           selectedWorldbooks={selectedWorldbooks}
           customSelection={customSelection}
           activeCharacter={activeCharacter}

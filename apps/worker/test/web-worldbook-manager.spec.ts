@@ -5,6 +5,7 @@ import type {
   WorldbookManagerEntrySummary,
   WorldbookManagerSnapshot,
 } from "@workshop/contracts";
+import { resolveEffectiveWorldbookRoles } from "@workshop/domain";
 import { buildWorldbookTree, evaluateWorldbookToggleImpact } from "@workshop/domain/worldbook-tree";
 import { describe, expect, it } from "vitest";
 import { hasOverrideRelationInPreview } from "../web/src/features/installed/installConflictHelper";
@@ -24,7 +25,6 @@ import {
   filterWorldbookEntries,
   findMultiCoreEntriesFromParsed,
   findNewlyBrokenIndentWarnings,
-  getWorldbookBindingRoles,
   mergeWorldbookLinkedSuggestions,
   reconcilePendingAfterSnapshotRefresh,
   reconcilePendingToggle,
@@ -59,8 +59,10 @@ describe("worldbookManagerModel pure logic", () => {
       available: ["主书", "附加书", "聊天书", "全局书", "未绑定书"],
     };
     expect(resolveEffectiveWorldbooks(bindings)).toEqual(["主书", "附加书", "聊天书", "全局书"]);
-    expect(getWorldbookBindingRoles("主书", bindings)).toEqual(["primary", "global"]);
-    expect(getWorldbookBindingRoles("未绑定书", bindings)).toEqual(["available"]);
+    const roles = resolveEffectiveWorldbookRoles(bindings, bindings.available);
+    expect(roles.get("主书")).toEqual(["primary", "global"]);
+    expect(roles.has("未绑定书")).toBe(false);
+    expect(resolveEffectiveWorldbookRoles(bindings, []).size).toBe(0);
   });
 
   it("filters entries by search, origin, status, projectId, and hides internal/control by default", () => {

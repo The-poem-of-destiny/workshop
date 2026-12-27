@@ -1,9 +1,9 @@
-import type { DestinedMeta, WorldbookEntryStrategyType } from "@workshop/domain";
+import type { DestinedMeta, EffectiveWorldbookRole, WorldbookEntryStrategyType } from "@workshop/domain";
 
 // Negotiated independently of INSTALL_WRITE_PROTOCOL (`workshop-release-v1`).
 export const WORLDBOOK_MANAGER_PROTOCOL = "workshop-wb-manager-v1";
 
-export type WorldbookManagerBindingRole = "primary" | "additional" | "chat" | "global" | "available";
+export type WorldbookManagerBindingRole = EffectiveWorldbookRole | "available";
 
 export interface WorldbookManagerBindings {
   primary: string | null;
