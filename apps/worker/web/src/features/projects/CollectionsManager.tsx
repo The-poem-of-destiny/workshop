@@ -17,6 +17,7 @@ import { DiagnosticDetails } from "../../components/ui/diagnostic-details";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import { InlineErrorBanner, LoadErrorPanel, RequestIdBadge } from "../../components/ui/error-state";
 import { Input } from "../../components/ui/input";
+import { LongcatScrollArea } from "../../components/ui/longcat-scrollbar";
 import { Textarea } from "../../components/ui/textarea";
 import { collectionMembership } from "./collectionMembership";
 import { type CollectionManagerOptions, useCollectionManager } from "./useCollectionManager";
@@ -242,7 +243,11 @@ export function CollectionsManager({ projects, ...options }: CollectionManagerOp
             <DialogTitle>{editing === "create" ? "新建作品合集" : "编辑作品合集"}</DialogTitle>
             <DialogDescription>勾选要收入本合集的作品（未公开草稿不会对外显示）。</DialogDescription>
           </DialogHeader>
-          <div className="grid max-h-[65dvh] min-h-0 flex-[0_1_auto] content-start gap-3 overflow-y-auto px-5 py-4 max-md:max-h-none max-md:flex-1">
+          <LongcatScrollArea
+            className="max-h-[65dvh] min-h-0 flex-[0_1_auto] max-md:max-h-none max-md:flex-1"
+            viewportClassName="grid content-start gap-3 overscroll-contain px-5 py-4"
+            scrollbarLabel="合集编辑滚动条"
+          >
             {conflict ? (
               <div key={conflict} role="alert" tabIndex={-1} ref={focusConflict}>
                 <Alert tone="warning" className="wrap-anywhere">
@@ -299,7 +304,7 @@ export function CollectionsManager({ projects, ...options }: CollectionManagerOp
               onToggleProject={toggleProject}
               onReload={() => void onReload()}
             />
-          </div>
+          </LongcatScrollArea>
           <div className="flex justify-end gap-2 border-t border-border px-5 py-3.5">
             <Button
               type="button"

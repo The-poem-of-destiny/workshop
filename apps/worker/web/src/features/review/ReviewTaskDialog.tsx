@@ -1,6 +1,7 @@
 import { type ReactNode, type RefObject, useEffect, useId, useRef, useState } from "react";
 import type { AdminSubmissionDetail } from "../../api";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
+import { LongcatScrollArea } from "../../components/ui/longcat-scrollbar";
 
 const DESKTOP_MEDIA_QUERY = "(min-width: 1100px)";
 
@@ -140,12 +141,14 @@ export function ReviewTaskDialog({
             {detail ? <div className="flex flex-none flex-wrap items-center gap-2">{headerActions}</div> : null}
           </div>
         </DialogHeader>
-        <div
-          className="min-h-0 overflow-y-auto overscroll-contain px-5 pb-5 max-sheet:px-3 max-sheet:pb-4"
+        <LongcatScrollArea
           ref={taskScroll}
+          className="min-h-0"
+          viewportClassName="overscroll-contain px-5 pb-5 max-sheet:px-3 max-sheet:pb-4"
+          scrollbarLabel="审核任务滚动条"
         >
           {children}
-        </div>
+        </LongcatScrollArea>
         {detail ? footer : null}
       </DialogContent>
     </Dialog>

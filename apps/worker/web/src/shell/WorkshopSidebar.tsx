@@ -240,7 +240,7 @@ export function WorkshopSidebar({
         : { role: "complementary", "aria-label": "工坊导航与筛选" })}
       inert={isMobile && !sidebarOpen}
     >
-      <div className="flex min-h-0 flex-1 flex-col gap-4.5 overflow-x-hidden overflow-y-auto overscroll-contain px-4 pt-4 pb-5 [scrollbar-color:rgba(255,255,255,0.16)_transparent] [scrollbar-width:thin] lg:pt-4.5 lg:pb-7">
+      <div className="flex min-h-0 flex-1 flex-col gap-4.5 overflow-x-hidden overflow-y-auto overscroll-contain px-4 pt-4 pb-5 lg:pt-4.5 lg:pb-7">
         <div className="flex items-center justify-between gap-2 lg:hidden">
           <span className="m-0 block text-compact font-medium text-[#b4bccb]">导航与筛选</span>
           <button

@@ -2,6 +2,7 @@ import { clsx } from "clsx";
 import { useEffect, useState } from "react";
 import { Button } from "../../components/ui/button";
 import { DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
+import { LongcatScrollArea } from "../../components/ui/longcat-scrollbar";
 import { WorkshopLink } from "../../lib/WorkshopLink";
 import { SITE_CHANGELOG, SITE_CHANGELOG_KIND_LABELS, type SiteChangelogItemKind } from "./siteChangelog";
 
@@ -94,12 +95,14 @@ export function WorkshopFaqDialogContent({
           </button>
         </div>
 
-        <div
+        <LongcatScrollArea
           id="help-panel-faq"
           role="tabpanel"
           aria-labelledby="help-tab-faq"
           hidden={activeTab !== "faq"}
-          className={clsx(FAQ_DIALOG_BODY_CLASS, activeTab !== "faq" && "hidden")}
+          className="min-h-0 flex-1 max-h-[min(78dvh,720px)] max-sheet:max-h-none"
+          viewportClassName="grid content-start gap-3.5 overscroll-contain px-5 pt-4 pb-4.5"
+          scrollbarLabel="常见问题滚动条"
         >
           <details className={FAQ_ITEM_CLASS}>
             <summary className={FAQ_SUMMARY_CLASS}>为什么 Discord 登录提示不在允许的服务器或缺少身份组？</summary>
@@ -187,14 +190,16 @@ export function WorkshopFaqDialogContent({
               </p>
             </div>
           </details>
-        </div>
+        </LongcatScrollArea>
 
-        <div
+        <LongcatScrollArea
           id="help-panel-changelog"
           role="tabpanel"
           aria-labelledby="help-tab-changelog"
           hidden={activeTab !== "changelog"}
-          className={clsx(FAQ_DIALOG_BODY_CLASS, activeTab !== "changelog" && "hidden")}
+          className="min-h-0 flex-1 max-h-[min(78dvh,720px)] max-sheet:max-h-none"
+          viewportClassName="grid content-start gap-3.5 overscroll-contain px-5 pt-4 pb-4.5"
+          scrollbarLabel="更新日志滚动条"
         >
           <ol className="m-0 flex list-none flex-col gap-3 p-0">
             {SITE_CHANGELOG.map((entry, index) => (
@@ -236,7 +241,7 @@ export function WorkshopFaqDialogContent({
               </li>
             ))}
           </ol>
-        </div>
+        </LongcatScrollArea>
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-border px-5 py-3">

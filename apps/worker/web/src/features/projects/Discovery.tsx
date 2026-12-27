@@ -387,7 +387,7 @@ function DiscoveryDirectory({
       </button>
       <div
         ref={directoryRef}
-        className="flex flex-row gap-2 overflow-x-auto overflow-y-hidden overscroll-x-contain pb-0.5 pt-2 [scrollbar-color:var(--border-strong)_transparent] [scrollbar-width:thin]"
+        className="flex flex-row gap-2 overflow-x-auto overflow-y-hidden overscroll-x-contain pb-0.5 pt-2"
         role="tablist"
         aria-label="发现项目"
         aria-orientation="horizontal"

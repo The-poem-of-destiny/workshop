@@ -13,6 +13,7 @@ import {
   DialogTitle,
   useSheetScrollBodyRef,
 } from "../../components/ui/dialog";
+import { LongcatScrollArea } from "../../components/ui/longcat-scrollbar";
 import { useMediaQuery } from "../../components/ui/use-sheet-pull-dismiss";
 import {
   DETAIL_SECTION_BADGE_CLASS,
@@ -254,7 +255,15 @@ function MemberPreview({ project, projectType, projectTitle, versionLabel, autho
           </DialogHeader>
 
           <PreviewSheetBody>
-            {variables && <ProjectVariableUsage value={variables.variableUsage} />}
+            {variables ? (
+              <LongcatScrollArea
+                className="min-h-0 min-w-0 flex-1"
+                viewportClassName="overscroll-contain [&>*]:overflow-visible"
+                scrollbarLabel="变量影响滚动条"
+              >
+                <ProjectVariableUsage value={variables.variableUsage} />
+              </LongcatScrollArea>
+            ) : null}
             {previewLoading ? (
               <div className="grid flex-1 place-items-center p-6">
                 <p className="m-0 text-compact text-muted">
@@ -267,7 +276,13 @@ function MemberPreview({ project, projectType, projectTitle, versionLabel, autho
               </div>
             ) : null}
             {summary ? (
-              <ProjectExternalLinks summary={summary} error={previewError} retry={retry} />
+              <LongcatScrollArea
+                className="min-h-0 min-w-0 flex-1"
+                viewportClassName="overscroll-contain [&>*]:overflow-visible"
+                scrollbarLabel="外部链接滚动条"
+              >
+                <ProjectExternalLinks summary={summary} error={previewError} retry={retry} />
+              </LongcatScrollArea>
             ) : previewError ? (
               <div className="grid flex-1 place-items-center p-6">
                 <div className={DETAIL_STATE_ERROR_CLASS} role="alert">
