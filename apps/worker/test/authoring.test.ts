@@ -1769,9 +1769,10 @@ describe("authoring write paths", () => {
     const renamed = { scriptName: "old name", findRegex: "d", replaceString: "w" };
     const grouped = { scriptName: "[meaningful]A", findRegex: "e", replaceString: "v" };
     const staleWrapper = { scriptName: "[工坊][Regex identity]Stable", findRegex: "f", replaceString: "u" };
-    const first = await publish([a, b, duplicate, duplicate, renamed, grouped, staleWrapper]);
-    expect(first).toHaveLength(7);
-    expect(new Set(first).size).toBe(7);
+    const authorGroup = { scriptName: "[Regex identity]Author group", findRegex: "g", replaceString: "t" };
+    const first = await publish([a, b, duplicate, duplicate, renamed, grouped, staleWrapper, authorGroup]);
+    expect(first).toHaveLength(8);
+    expect(new Set(first).size).toBe(8);
     expect(await publish()).toEqual(first);
 
     const next = await publish(
@@ -1782,17 +1783,19 @@ describe("authoring write paths", () => {
         { ...renamed, scriptName: "new name" },
         { ...grouped, scriptName: "[different]A", replaceString: "changed" },
         { ...staleWrapper, replaceString: "new body" },
+        { ...authorGroup, replaceString: "new body" },
       ],
       "Renamed project",
     );
-    expect(next).toHaveLength(6);
-    expect(new Set(next).size).toBe(6);
+    expect(next).toHaveLength(7);
+    expect(new Set(next).size).toBe(7);
     expect(next![0]).toBe(first![0]); // Name wins despite behavior matching B.
     expect(first).not.toContain(next![1]); // A's key was consumed by its name.
     expect(first).not.toContain(next![2]); // Duplicate candidates do not guess ownership.
     expect(next![3]).toBe(first![4]); // Rename with unchanged behavior.
     expect(first).not.toContain(next![4]); // The author's group is part of the name.
     expect(next![5]).toBe(first![6]); // Old explicit project wrapper survives a project rename.
+    expect(next![6]).toBe(first![7]); // Unprefixed author bracket remains part of its name.
   });
 
   it("round-trips recommended pairings beside hard dependencies", async () => {
