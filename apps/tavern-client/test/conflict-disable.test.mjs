@@ -193,6 +193,8 @@ test("cross-book install disables selected worldbook and original regex conflict
         makeOriginalEntry(12, "原本关闭条目", { enabled: false }),
       ],
       扩展书: [],
+      全局书: [makeOriginalEntry(13, "战斗协议")],
+      聊天书: [makeOriginalEntry(14, "战斗协议")],
     },
     regex: [
       makeOriginalRegex("orig-rx-1", "[本体]状态栏", { enabled: true, replaceString: "<orig-status/>" }),
@@ -200,6 +202,10 @@ test("cross-book install disables selected worldbook and original regex conflict
       makeOriginalRegex("orig-rx-keep", "保留原卡正则", { enabled: true }),
     ],
   });
+
+  // Richer host binding facts must not widen automatic conflict mutations.
+  state.bindings.global = ["全局书", "扩展书"];
+  state.bindings.chat = "聊天书";
 
   const preview = await manager.preview({
     action: "install",
@@ -254,6 +260,8 @@ test("cross-book install disables selected worldbook and original regex conflict
   assert.equal(entry10?.content, "原卡正文:[本体][额外设定]核心数值表");
   assert.equal(entry10?.probability, 80);
   assert.equal(entry11?.enabled, false);
+  assert.equal(state.books.全局书[0].enabled, true);
+  assert.equal(state.books.聊天书[0].enabled, true);
 
   const origRx1 = state.regex.find((row) => row.id === "orig-rx-1");
   const origRxKeep = state.regex.find((row) => row.id === "orig-rx-keep");

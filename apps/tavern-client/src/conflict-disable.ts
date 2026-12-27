@@ -150,7 +150,8 @@ function collectConflictWorldbookNames(
 ): string[] {
   const available = new Set(host.names());
   // Conflict writes retain the existing character-bound + explicit target policy.
-  const ordered = [...resolveEffectiveWorldbookRoles(host.bindings(), available).keys()];
+  const { primary, additional } = host.bindings();
+  const ordered = [...resolveEffectiveWorldbookRoles({ primary, additional }, available).keys()];
   if (!createWorldbook && targetWorldbook && available.has(targetWorldbook) && !ordered.includes(targetWorldbook)) {
     ordered.push(targetWorldbook);
   }
