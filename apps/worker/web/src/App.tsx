@@ -798,7 +798,7 @@ function WorkshopApp() {
 
       <div
         className={clsx(
-          "min-w-0 pr-[max(0px,calc(var(--longcat-viewport-gutter,0px)_-_max(0px,(100vw_-_2320px)_/_2)))] lg:mx-auto lg:grid lg:w-full lg:max-w-[2320px] lg:items-start",
+          "min-w-0 pr-[max(0px,calc(var(--longcat-viewport-main-gutter,0px)_-_max(0px,(100vw_-_2320px)_/_2)))] lg:mx-auto lg:grid lg:w-full lg:max-w-[2320px] lg:items-start",
           sidebarCollapsed || view !== "browse"
             ? "lg:grid-cols-[minmax(0,1fr)]"
             : "lg:grid-cols-[var(--sidebar-width)_minmax(0,1fr)]",

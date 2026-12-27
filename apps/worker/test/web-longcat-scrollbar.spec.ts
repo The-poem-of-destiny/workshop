@@ -67,9 +67,9 @@ describe("longcat scrollbar geometry", () => {
     expect(resized.bodyHeight).toBeLessThan(tall.bodyHeight);
 
     const shortDialog = computeLongcatLayout({
-      trackHeight: 150,
+      trackHeight: 165,
       scrollHeight: 800,
-      clientHeight: 150,
+      clientHeight: 165,
       scrollTop: 0,
       sizing: LONGCAT_AREA_SIZING,
     });
@@ -77,7 +77,7 @@ describe("longcat scrollbar geometry", () => {
     expect(shortDialog.catWidth).toBeLessThan(LONGCAT_AREA_SIZING.maxWidth);
     expect(shortDialog.catWidth).toBeGreaterThanOrEqual(LONGCAT_AREA_SIZING.minWidth);
     expect(shortDialog.headHeight + shortDialog.feetHeight).toBeLessThanOrEqual(
-      (150 - LONGCAT_AREA_SIZING.trackPaddingY * 2) * LONGCAT_AREA_SIZING.maxStaticShare + 0.1,
+      (165 - LONGCAT_AREA_SIZING.trackPaddingY * 2) * LONGCAT_AREA_SIZING.maxStaticShare + 1,
     );
 
     const tooShort = computeLongcatLayout({
@@ -100,6 +100,35 @@ describe("longcat scrollbar geometry", () => {
     expect(nonOverflowing.canFit).toBe(true);
     expect(nonOverflowing.isScrollable).toBe(false);
     expect(nonOverflowing.visible).toBe(false);
+  });
+
+  it("snaps sprite sizes and positions to physical device pixels while preserving seamless overlaps", () => {
+    for (const dpr of [1, 1.5, 2]) {
+      const mid = computeLongcatLayout({
+        trackHeight: 897,
+        scrollHeight: 3333,
+        clientHeight: 897,
+        scrollTop: 1111,
+        devicePixelRatio: dpr,
+        sizing: LONGCAT_VIEWPORT_SIZING,
+      });
+      expect(mid.visible).toBe(true);
+      for (const value of [
+        mid.catWidth,
+        mid.headHeight,
+        mid.feetHeight,
+        mid.tailHeight,
+        mid.headTop,
+        mid.feetTop,
+        mid.bodyTop,
+        mid.bodyHeight,
+      ]) {
+        expect(Math.abs(value * dpr - Math.round(value * dpr))).toBeLessThan(1e-6);
+      }
+      expect(mid.bodyVisible).toBe(true);
+      expect(mid.bodyTop).toBeLessThan(mid.headTop + mid.headHeight);
+      expect(mid.bodyTop + mid.bodyHeight).toBeGreaterThan(mid.feetTop);
+    }
   });
 });
 

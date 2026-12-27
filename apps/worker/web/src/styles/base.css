@@ -75,6 +75,7 @@
   --toolbar-control-height: 2.25rem;
   --sidebar-width: 272px;
   --longcat-viewport-gutter: 0px;
+  --longcat-viewport-main-gutter: 0px;
 }
 
 @media (max-width: 640px) {
@@ -173,7 +174,8 @@
 
 @media (hover: hover) and (pointer: fine) and (min-width: 769px) {
   html[data-longcat-viewport="enabled"] {
-    --longcat-viewport-gutter: 36px;
+    --longcat-viewport-gutter: 52px;
+    --longcat-viewport-main-gutter: 34px;
     scrollbar-gutter: auto;
     scrollbar-width: none;
   }
@@ -213,7 +215,7 @@ html[data-longcat-dragging="true"] {
     transform: rotate(-9deg);
   }
   50% {
-    transform: rotate(11deg);
+    transform: rotate(10deg);
   }
 }
 

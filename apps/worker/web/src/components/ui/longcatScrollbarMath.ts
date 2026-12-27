@@ -10,14 +10,14 @@ export const LONGCAT_SPRITE_PATHS = {
  * Keep in sync with final refined assets under `public/ui/longcat/`.
  */
 export const LONGCAT_SPRITE_METRICS = {
-  canvasWidth: 170,
-  headHeight: 264,
+  canvasWidth: 144,
+  headHeight: 252,
   bodyHeight: 48,
-  feetHeight: 138,
-  tailHeight: 138,
-  /** Tail rotation pivot in percentages of the tail sprite box (x=104/170, y=111/138). */
-  tailOriginXPercent: 61.2,
-  tailOriginYPercent: 80.4,
+  feetHeight: 136,
+  tailHeight: 136,
+  /** Tail rotation pivot in percentages of the tail sprite box (x=92/144, y=111/136). */
+  tailOriginXPercent: 63.9,
+  tailOriginYPercent: 81.6,
   /** Overlap (px) when head rests directly on feet at scroll bottom to prevent sub-pixel seams. */
   seamOverlapPx: 1,
   /** Overlap (px) that the body strip tucks behind head and feet layers. */
@@ -40,8 +40,8 @@ export interface LongcatSizingOptions {
 }
 
 export const LONGCAT_VIEWPORT_SIZING: LongcatSizingOptions = {
-  maxWidth: 34,
-  minWidth: 26,
+  maxWidth: 50,
+  minWidth: 32,
   maxStaticShare: 0.55,
   minTravel: 36,
   trackPaddingY: 4,
@@ -49,12 +49,12 @@ export const LONGCAT_VIEWPORT_SIZING: LongcatSizingOptions = {
 };
 
 export const LONGCAT_AREA_SIZING: LongcatSizingOptions = {
-  maxWidth: 36,
-  minWidth: 26,
+  maxWidth: 44,
+  minWidth: 28,
   maxStaticShare: 0.55,
   minTravel: 32,
   trackPaddingY: 4,
-  railExtraWidth: 4,
+  railExtraWidth: 2,
 };
 
 interface LongcatLayoutInput {
@@ -62,6 +62,7 @@ interface LongcatLayoutInput {
   scrollHeight: number;
   clientHeight: number;
   scrollTop: number;
+  devicePixelRatio?: number;
   sizing?: Partial<LongcatSizingOptions>;
 }
 
@@ -106,6 +107,21 @@ function clampNumber(value: number, min: number, max: number): number {
   return value;
 }
 
+function resolveDpr(devicePixelRatio?: number): number {
+  if (!Number.isFinite(devicePixelRatio) || !devicePixelRatio || devicePixelRatio < 1) {
+    return 1;
+  }
+  return devicePixelRatio;
+}
+
+function snapToDevicePixel(value: number, dpr: number): number {
+  return Math.round(value * dpr) / dpr;
+}
+
+function floorToDevicePixel(value: number, dpr: number): number {
+  return Math.floor(value * dpr) / dpr;
+}
+
 function emptyLayout(isScrollable: boolean, maxScroll: number, trackPaddingY: number): LongcatLayout {
   return {
     canFit: false,
@@ -141,44 +157,47 @@ export function computeLongcatLayout(input: LongcatLayoutInput): LongcatLayout {
     ...input.sizing,
   };
 
+  const dpr = resolveDpr(input.devicePixelRatio);
+  const trackPaddingY = snapToDevicePixel(sizing.trackPaddingY, dpr);
   const trackHeight = Number.isFinite(input.trackHeight) ? Math.max(0, input.trackHeight) : 0;
   const scrollHeight = Number.isFinite(input.scrollHeight) ? Math.max(0, input.scrollHeight) : 0;
   const clientHeight = Number.isFinite(input.clientHeight) ? Math.max(0, input.clientHeight) : 0;
   const maxScroll = Math.max(0, scrollHeight - clientHeight);
   const isScrollable = maxScroll > SCROLLABLE_EPSILON_PX;
-  const usableHeight = Math.max(0, trackHeight - sizing.trackPaddingY * 2);
+  const usableHeight = Math.max(0, trackHeight - trackPaddingY * 2);
 
   if (usableHeight <= 0) {
-    return emptyLayout(isScrollable, maxScroll, sizing.trackPaddingY);
+    return emptyLayout(isScrollable, maxScroll, trackPaddingY);
   }
 
   const headAspect = LONGCAT_SPRITE_METRICS.headHeight / LONGCAT_SPRITE_METRICS.canvasWidth;
   const feetAspect = LONGCAT_SPRITE_METRICS.feetHeight / LONGCAT_SPRITE_METRICS.canvasWidth;
   const tailAspect = LONGCAT_SPRITE_METRICS.tailHeight / LONGCAT_SPRITE_METRICS.canvasWidth;
   const staticAspect = headAspect + feetAspect;
-  const seamOverlap = LONGCAT_SPRITE_METRICS.seamOverlapPx;
+  const seamOverlap = snapToDevicePixel(LONGCAT_SPRITE_METRICS.seamOverlapPx, dpr);
 
   const widthByShare = (usableHeight * sizing.maxStaticShare) / staticAspect;
   const widthByTravel = (usableHeight - sizing.minTravel + seamOverlap) / staticAspect;
-  const catWidth = Math.min(sizing.maxWidth, widthByShare, widthByTravel);
+  const rawCatWidth = Math.min(sizing.maxWidth, widthByShare, widthByTravel);
+  const catWidth = Math.min(sizing.maxWidth, floorToDevicePixel(rawCatWidth, dpr));
 
   if (!Number.isFinite(catWidth) || catWidth < sizing.minWidth) {
-    return emptyLayout(isScrollable, maxScroll, sizing.trackPaddingY);
+    return emptyLayout(isScrollable, maxScroll, trackPaddingY);
   }
 
-  const headHeight = catWidth * headAspect;
-  const feetHeight = catWidth * feetAspect;
-  const tailHeight = catWidth * tailAspect;
-  const feetTop = sizing.trackPaddingY + usableHeight - feetHeight;
-  const maxHeadTop = Math.max(0, usableHeight - headHeight - feetHeight + seamOverlap);
+  const headHeight = snapToDevicePixel(catWidth * headAspect, dpr);
+  const feetHeight = snapToDevicePixel(catWidth * feetAspect, dpr);
+  const tailHeight = snapToDevicePixel(catWidth * tailAspect, dpr);
+  const feetTop = snapToDevicePixel(trackPaddingY + usableHeight - feetHeight, dpr);
+  const maxHeadTop = Math.max(0, snapToDevicePixel(feetTop - headHeight + seamOverlap - trackPaddingY, dpr));
 
   if (maxHeadTop < sizing.minTravel - 0.5) {
-    return emptyLayout(isScrollable, maxScroll, sizing.trackPaddingY);
+    return emptyLayout(isScrollable, maxScroll, trackPaddingY);
   }
 
   const progress = isScrollable ? clampNumber(input.scrollTop / maxScroll, 0, 1) : 0;
-  const headTop = sizing.trackPaddingY + progress * maxHeadTop;
-  const headBottom = headTop + headHeight;
+  const headTop = snapToDevicePixel(trackPaddingY + progress * maxHeadTop, dpr);
+  const headBottom = snapToDevicePixel(headTop + headHeight, dpr);
   const rawBodyGap = feetTop - headBottom;
 
   let bodyVisible = false;
@@ -186,11 +205,18 @@ export function computeLongcatLayout(input: LongcatLayoutInput): LongcatLayout {
   let bodyHeight = 0;
 
   if (rawBodyGap > BODY_GAP_EPSILON_PX) {
-    const overlapTop = Math.min(LONGCAT_SPRITE_METRICS.bodyOverlapPx, headHeight * 0.4);
-    const overlapBottom = Math.min(LONGCAT_SPRITE_METRICS.bodyOverlapPx, feetHeight * 0.4);
+    const overlapTop = Math.max(
+      1 / dpr,
+      snapToDevicePixel(Math.min(LONGCAT_SPRITE_METRICS.bodyOverlapPx, headHeight * 0.4), dpr),
+    );
+    const overlapBottom = Math.max(
+      1 / dpr,
+      snapToDevicePixel(Math.min(LONGCAT_SPRITE_METRICS.bodyOverlapPx, feetHeight * 0.4), dpr),
+    );
+    const bodyBottom = snapToDevicePixel(feetTop + overlapBottom, dpr);
     bodyVisible = true;
-    bodyTop = headBottom - overlapTop;
-    bodyHeight = rawBodyGap + overlapTop + overlapBottom;
+    bodyTop = snapToDevicePixel(headBottom - overlapTop, dpr);
+    bodyHeight = Math.max(0, snapToDevicePixel(bodyBottom - bodyTop, dpr));
   }
 
   return {
@@ -202,7 +228,7 @@ export function computeLongcatLayout(input: LongcatLayoutInput): LongcatLayout {
     ariaValueNow: Math.round(progress * 100),
     catWidth,
     railWidth: Math.ceil(catWidth + sizing.railExtraWidth),
-    trackPaddingY: sizing.trackPaddingY,
+    trackPaddingY,
     headHeight,
     feetHeight,
     tailHeight,

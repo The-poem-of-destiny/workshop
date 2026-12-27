@@ -165,7 +165,7 @@ function LongcatTrack({
 
       if (layout.bodyVisible) {
         bodyEl.style.display = "block";
-        bodyEl.style.height = `${Math.ceil(layout.bodyHeight)}px`;
+        bodyEl.style.height = `${layout.bodyHeight}px`;
         bodyEl.style.transform = `translate3d(0, ${layout.bodyTop}px, 0)`;
       } else {
         bodyEl.style.display = "none";
@@ -200,11 +200,13 @@ function LongcatTrack({
     if (!currentAdapter || !trackEl) return;
     const trackHeight = trackEl.clientHeight;
     const metrics = currentAdapter.readMetrics();
+    const dpr = typeof window !== "undefined" ? Math.max(1, window.devicePixelRatio || 1) : 1;
     const layout = computeLongcatLayout({
       trackHeight,
       scrollHeight: metrics.scrollHeight,
       clientHeight: metrics.clientHeight,
       scrollTop: metrics.scrollTop,
+      devicePixelRatio: dpr,
       sizing: sizingRef.current,
     });
     const locked = Boolean(currentAdapter.isLocked?.());
@@ -315,11 +317,13 @@ function LongcatTrack({
       if (!currentAdapter || !trackEl) return;
 
       const metrics = currentAdapter.readMetrics();
+      const dpr = typeof window !== "undefined" ? Math.max(1, window.devicePixelRatio || 1) : 1;
       const freshLayout = computeLongcatLayout({
         trackHeight: trackEl.clientHeight,
         scrollHeight: metrics.scrollHeight,
         clientHeight: metrics.clientHeight,
         scrollTop: metrics.scrollTop,
+        devicePixelRatio: dpr,
         sizing: sizingRef.current,
       });
 
@@ -481,7 +485,7 @@ function LongcatTrack({
         </div>
         <div
           ref={bodyRef}
-          className="pointer-events-none absolute inset-x-0 top-0 z-[2] select-none will-change-transform"
+          className="pointer-events-none absolute inset-x-0 top-0 z-[2] select-none"
           style={{ display: "none" }}
         >
           <img
@@ -507,7 +511,7 @@ function LongcatTrack({
           ref={headRef}
           data-longcat-head=""
           onPointerDown={handleHeadPointerDown}
-          className="longcat-head-btn pointer-events-auto absolute inset-x-0 top-0 z-[4] cursor-grab select-none touch-none will-change-transform active:cursor-grabbing"
+          className="longcat-head-btn pointer-events-auto absolute inset-x-0 top-0 z-[4] cursor-grab select-none touch-none active:cursor-grabbing"
         >
           <img
             src={LONGCAT_SPRITE_PATHS.head}
@@ -688,7 +692,7 @@ export function LongcatViewportScrollbar({
       enabled={desktopEnabled}
       ariaLabel={ariaLabel}
       onDiscreteChange={handleDiscreteChange}
-      className={clsx("fixed inset-y-0 right-0 z-[45] w-[36px]", className)}
+      className={clsx("fixed inset-y-0 right-0 z-[45] w-[52px]", className)}
     />
   );
 }
