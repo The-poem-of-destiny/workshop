@@ -25,6 +25,19 @@ export const SITE_CHANGELOG_KIND_LABELS: Record<SiteChangelogItemKind, string> =
  */
 export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
   {
+    id: "v1.0.0-rc.30",
+    version: "v1.0.0-rc.30",
+    date: "2026-12-28",
+    items: [
+      {
+        kind: "feature",
+        title: "桌面端主页面上线长条猫猫滚动条",
+        detail:
+          "在电脑浏览器浏览工坊主页面时，右侧滚动条换成了会随页面上下伸缩、滚到底部坐下休息的猫猫；拖动猫猫头部或点击右侧轨道可以快速滚动页面，手机端与弹窗内仍保持原样。",
+      },
+    ],
+  },
+  {
     id: "v1.0.0-rc.29",
     version: "v1.0.0-rc.29",
     date: "2026-12-27",
