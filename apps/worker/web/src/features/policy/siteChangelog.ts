@@ -25,6 +25,19 @@ export const SITE_CHANGELOG_KIND_LABELS: Record<SiteChangelogItemKind, string> =
  */
 export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
   {
+    id: "v1.0.0-rc.30",
+    version: "v1.0.0-rc.30",
+    date: "2026-12-28",
+    items: [
+      {
+        kind: "feature",
+        title: "桌面端主滚动条焕新为长条猫猫特效",
+        detail:
+          "在桌面端（宽度 ≥ 769px、鼠标精细指针）浏览工坊时，页面最右侧的主滚动条升级为深星紫长条猫猫样式：随页面上下滚动自然伸缩，支持拖拽猫头与点击轨道定位，悬停与按压时带整猫微光及下压回弹反馈，并自动避让顶栏、通知与回到顶部按钮。手机端、触控设备、超矮窗口以及弹窗和侧边栏等局部滚动区均保持原样；系统开启「减少动态效果」时自动关闭动效。",
+      },
+    ],
+  },
+  {
     id: "v1.0.0-rc.29",
     version: "v1.0.0-rc.29",
     date: "2026-12-27",
