@@ -4,7 +4,6 @@
 @import "./styles/noto-serif-sc.css";
 @import "./styles/base.css";
 @import "./styles/intro.css";
-@import "./styles/longcat-scrollbar.css";
 @import "./features/projects/ProjectCardCompact.css";
 
 /* Inclusive viewport breakpoints: wider max-preview first so narrower max-sheet wins the cascade. */

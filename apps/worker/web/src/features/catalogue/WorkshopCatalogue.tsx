@@ -124,7 +124,7 @@ function CatalogueBackToTop({ toolbarRef }: { toolbarRef: RefObject<HTMLDivEleme
   return (
     <button
       type="button"
-      className="back-to-top-btn fixed right-[calc(20px_+_var(--longcat-viewport-gutter,0px))] bottom-[max(20px,calc(env(safe-area-inset-bottom,0px)_+_12px))] z-30 inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border border-accent/38 bg-[#14171f]/88 px-3.5 text-compact font-medium text-ink shadow-[0_8px_24px_rgba(0,0,0,0.36)] backdrop-blur-sm transition-all duration-150 hover:-translate-y-px hover:border-accent/65 hover:bg-[#1c202b]/96 hover:text-accent-strong motion-reduce:hover:translate-y-0 max-sm:right-3 max-sm:bottom-[max(14px,calc(env(safe-area-inset-bottom,0px)_+_10px))] max-sm:px-3"
+      className="back-to-top-btn fixed right-5 bottom-[max(20px,calc(env(safe-area-inset-bottom,0px)_+_12px))] z-30 inline-flex min-h-10 cursor-pointer items-center gap-1.5 rounded-full border border-accent/38 bg-[#14171f]/88 px-3.5 text-compact font-medium text-ink shadow-[0_8px_24px_rgba(0,0,0,0.36)] backdrop-blur-sm transition-all duration-150 hover:-translate-y-px hover:border-accent/65 hover:bg-[#1c202b]/96 hover:text-accent-strong motion-reduce:hover:translate-y-0 max-sm:right-3 max-sm:bottom-[max(14px,calc(env(safe-area-inset-bottom,0px)_+_10px))] max-sm:px-3"
       aria-label="回到顶部"
       title="回到顶部"
       onClick={scrollToToolbar}

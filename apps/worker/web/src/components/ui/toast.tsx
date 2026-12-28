@@ -159,7 +159,7 @@ export function ToastViewport({
     <section
       aria-label="通知"
       data-workshop-floating-layer=""
-      className="pointer-events-none fixed inset-x-[max(12px,env(safe-area-inset-left))] bottom-[max(16px,calc(env(safe-area-inset-bottom)+12px))] z-[130] flex flex-col-reverse gap-2 min-[769px]:bottom-auto min-[769px]:left-auto min-[769px]:right-[max(calc(16px_+_var(--longcat-viewport-gutter,0px)),env(safe-area-inset-right))] min-[769px]:top-[calc(var(--header-height,72px)+12px)] min-[769px]:w-[min(380px,calc(100vw_-_32px_-_var(--longcat-viewport-gutter,0px)))] min-[769px]:flex-col"
+      className="pointer-events-none fixed inset-x-[max(12px,env(safe-area-inset-left))] bottom-[max(16px,calc(env(safe-area-inset-bottom)+12px))] z-[130] flex flex-col-reverse gap-2 min-[769px]:bottom-auto min-[769px]:left-auto min-[769px]:right-[max(16px,env(safe-area-inset-right))] min-[769px]:top-[calc(var(--header-height,72px)+12px)] min-[769px]:w-[min(380px,calc(100vw-32px))] min-[769px]:flex-col"
     >
       {toasts.map((toast) => (
         <ToastCard key={toast.id} toast={toast} onDismiss={onDismiss} />

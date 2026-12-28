@@ -17,7 +17,6 @@ import { TurnstileDialog } from "./components/TurnstileDialog";
 import { ConfirmProvider } from "./components/ui/confirm-dialog";
 import { DiagnosticDetails } from "./components/ui/diagnostic-details";
 import { RequestIdBadge } from "./components/ui/error-state";
-import { LongcatViewportScrollbar } from "./components/ui/longcat-scrollbar";
 import { ToastViewport, useToastQueue } from "./components/ui/toast";
 import { useCatalogue } from "./features/catalogue/useCatalogue";
 import { WorkshopCatalogue } from "./features/catalogue/WorkshopCatalogue";
@@ -51,9 +50,6 @@ import { WorkshopHeader } from "./shell/WorkshopHeader";
 import { WorkshopMessages } from "./shell/WorkshopMessages";
 import { WorkshopSidebar } from "./shell/WorkshopSidebar";
 import { DeferredView, WorkshopWorkspaces } from "./shell/WorkshopWorkspaces";
-
-/** Single toggle to enable or disable the desktop viewport longcat scrollbar site-wide. */
-const ENABLE_LONGCAT_SCROLLBAR = true;
 
 const ProjectDetail = lazy(() =>
   import("./features/projects/ProjectDetail").then((module) => ({ default: module.ProjectDetail })),
@@ -801,7 +797,7 @@ function WorkshopApp() {
 
       <div
         className={clsx(
-          "min-w-0 pr-[max(0px,calc(var(--longcat-viewport-main-gutter,0px)_-_max(0px,(100vw_-_2320px)_/_2)))] lg:mx-auto lg:grid lg:w-full lg:max-w-[2320px] lg:items-start",
+          "min-w-0 lg:mx-auto lg:grid lg:w-full lg:max-w-[2320px] lg:items-start",
           sidebarCollapsed || view !== "browse"
             ? "lg:grid-cols-[minmax(0,1fr)]"
             : "lg:grid-cols-[var(--sidebar-width)_minmax(0,1fr)]",
@@ -1008,7 +1004,6 @@ function WorkshopApp() {
         installedItems={installedItems}
       />
 
-      <LongcatViewportScrollbar disabled={!ENABLE_LONGCAT_SCROLLBAR} />
       <ToastViewport toasts={toasts} onDismiss={dismissToast} />
       <IntroSplash blocked={policyDialogOpen} />
       <TurnstileDialog />
