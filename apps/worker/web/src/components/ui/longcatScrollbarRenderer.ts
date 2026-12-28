@@ -185,8 +185,6 @@ export function createLongcatRenderer(
 
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-    if (images.sit) uploadTexture("sit", images.sit);
-    if (images.noodle) uploadTexture("noodle", images.noodle);
     return true;
   };
 

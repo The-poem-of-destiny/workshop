@@ -421,6 +421,7 @@ export function LongcatViewportScrollbar({ className, disabled = false }: Longca
           scheduleFrame();
         } else {
           endDragRef.current(true);
+          syncFrame();
         }
       },
     });
