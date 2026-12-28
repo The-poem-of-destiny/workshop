@@ -1,5 +1,5 @@
+import { WS_PRIMARY_BTN } from "../../../components/ui/workspace-styles";
 import { WorkshopLink } from "../../../lib/WorkshopLink";
-import { WS_PRIMARY_BTN } from "../workspaceStyles";
 
 export function AuthorGuildNotice({ communityInviteUrl }: { communityInviteUrl?: string | null }) {
   return (

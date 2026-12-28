@@ -1,5 +1,34 @@
 import { assert } from "./harness.mjs";
 
+export async function openEditorTab(editor, label) {
+  await editor
+    .getByRole("tab", { name: new RegExp(`^${label}`) })
+    .first()
+    .click();
+}
+
+export function selectJsonFile(editor, kind, name, json) {
+  return editor.locator(`#${kind}-file`).setInputFiles({
+    name,
+    mimeType: "application/json",
+    buffer: Buffer.from(typeof json === "string" ? json : JSON.stringify(json)),
+  });
+}
+
+// Hold dispatch, not the response. The Worker must still see the original request.
+export async function holdNextRequest(page, url) {
+  const release = Promise.withResolvers();
+  await page.route(
+    url,
+    async (route) => {
+      await release.promise;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  return release.resolve;
+}
+
 async function selectRange(locator, start, end) {
   await locator.evaluate(
     (el, [s, e]) => {
@@ -36,8 +65,8 @@ export async function checkMarkdownToolbarAndUndo(page, editor) {
   await description.fill("");
 }
 
-export async function checkSubmissionTokenJump(page, editor, openTab, review) {
-  await openTab(editor, "版本更新与文件");
+export async function checkSubmissionTokenJump(page, editor, review) {
+  await openEditorTab(editor, "版本更新与文件");
   await editor.locator("summary").filter({ hasText: "补充整包 Token 实测" }).click();
   const constantMin = editor.getByRole("textbox", { name: "常态占用下限或单值", exact: true });
   const constantMax = editor.getByRole("textbox", { name: "常态占用上限", exact: true });
@@ -45,7 +74,7 @@ export async function checkSubmissionTokenJump(page, editor, openTab, review) {
 
   await constantMin.fill("90");
   await peakMin.fill("80");
-  await openTab(editor, "作品资料");
+  await openEditorTab(editor, "作品资料");
   await review.click();
   const dialog = page.getByRole("dialog", { name: "核对发版清单并送审", exact: true });
   await dialog.waitFor({ state: "visible" });
@@ -60,7 +89,7 @@ export async function checkSubmissionTokenJump(page, editor, openTab, review) {
   await peakMin.fill("");
   await constantMin.fill("120");
   await constantMax.fill("80");
-  await openTab(editor, "作品资料");
+  await openEditorTab(editor, "作品资料");
   await review.click();
   await dialog.waitFor({ state: "visible" });
   await dialog.getByRole("button", { name: "前往修改", exact: true }).click();
@@ -73,11 +102,11 @@ export async function checkSubmissionTokenJump(page, editor, openTab, review) {
 
   await constantMin.fill("");
   await constantMax.fill("");
-  await openTab(editor, "作品资料");
+  await openEditorTab(editor, "作品资料");
 }
 
-export async function checkUnfinishedDependencyLocate(editor, openTab) {
-  await openTab(editor, "进阶声明");
+export async function checkUnfinishedDependencyLocate(editor) {
+  await openEditorTab(editor, "进阶声明");
   await editor.getByText("前置依赖、冲突与推荐搭配", { exact: true }).click();
   await editor.getByRole("button", { name: "+ 添加前置依赖" }).click();
   await editor
@@ -92,4 +121,64 @@ export async function checkUnfinishedDependencyLocate(editor, openTab) {
     .page()
     .waitForFunction((el) => el === document.activeElement && el.getAttribute("aria-invalid") === "true", targetHandle);
   await editor.getByRole("button", { name: "移除依赖" }).click();
+}
+
+export async function checkUnloadOnInput(field, edit, dirty) {
+  // A second Playwright action would miss a gap between the edit and its parent's next render.
+  const sample = await field.evaluateHandle((input) => {
+    const blocked = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+    const result = { before: blocked() };
+    window.addEventListener(
+      "input",
+      (event) => {
+        if (event.target === input) result.after = blocked();
+      },
+      { once: true },
+    );
+    return result;
+  });
+  await edit();
+  const { before, after } = await sample.jsonValue();
+  await sample.dispose();
+  assert(before === !dirty && after === dirty, `unload protection on input: ${before} → ${after}, expected ${dirty}`);
+}
+
+export async function checkFailedLogout(page, title) {
+  await checkUnloadOnInput(title, () => title.fill("登出前的修改"), true);
+  const endpoint = "**/api/v1/sessions/current";
+  const release = Promise.withResolvers();
+  await page.route(
+    endpoint,
+    async (route) => {
+      await release.promise;
+      await route.fulfill({ status: 503, body: "unavailable" });
+    },
+    { times: 1 },
+  );
+  const prompt = page.getByRole("dialog", { name: "放弃未保存的修改？" });
+  const field = await title.elementHandle();
+  await page.getByRole("button", { name: /账号菜单/ }).click();
+  await page.getByRole("button", { name: "退出登录", exact: true }).click();
+  try {
+    await Promise.all([page.waitForRequest(endpoint), prompt.getByRole("button", { name: "放弃并离开" }).click()]);
+    // Browsers may force a second close request even if the first was canceled.
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await field.evaluate((input) => input.focus());
+    await page.keyboard.type("x");
+    assert((await field.inputValue()) === "登出前的修改", "a pending logout must prevent new edits");
+  } finally {
+    release.resolve();
+    await field.dispose();
+  }
+  await page
+    .getByText(/退出登录失败/)
+    .first()
+    .waitFor();
+  await page.getByRole("button", { name: "关闭提示", exact: true }).first().click();
+  await title.fill("E2E Taxonomy Draft");
+  await page.getByRole("banner").getByRole("button", { name: "浏览工坊", exact: true }).click();
+  await prompt.getByRole("button", { name: "取消", exact: true }).click();
+  assert((await title.inputValue()) === "E2E Taxonomy Draft", "a failed logout cannot disable draft protection");
 }

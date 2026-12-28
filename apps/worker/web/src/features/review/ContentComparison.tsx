@@ -1,8 +1,9 @@
 import { clsx } from "clsx";
 import { memo, useState } from "react";
 import type { SubmissionDiff } from "../../api";
+import { type Changes, compareFields, KIND_LABELS, kinds } from "./changes";
 import { LazyDetails } from "./LazyDetails";
-import { computeLineDiff, type DiffLine } from "./line-diff";
+import { computeLineDiff } from "./line-diff";
 import { REVIEW_MUTED_CLASS, REVIEW_SUMMARY_FOCUS } from "./reviewStyles";
 
 const DIFF_FIELD_LABELS: Record<string, string> = {
@@ -65,12 +66,6 @@ const DIFF_FIELD_LABELS: Record<string, string> = {
   libraryItem: "设定条目详情",
 };
 
-const KIND_LABELS: Record<"worldbook" | "regex" | "start", string> = {
-  worldbook: "世界书",
-  regex: "正则",
-  start: "开局设定",
-};
-
 const CHANGE_SYMBOL_CLASS: Record<"added" | "modified" | "deleted", string> = {
   added: "text-[#a8d7ad]",
   modified: "text-warning",
@@ -109,31 +104,6 @@ function shouldUseLineDiff(oldValue: unknown, newValue: unknown): boolean {
   return oldText.includes("\n") || newText.includes("\n") || oldText.length > 100 || newText.length > 100;
 }
 
-export function countChangedFields(
-  before: Record<string, unknown> | null,
-  after: Record<string, unknown> | null,
-): number {
-  const fields = new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})]);
-  let count = 0;
-  for (const field of fields) {
-    if (JSON.stringify(before?.[field]) !== JSON.stringify(after?.[field])) count += 1;
-  }
-  return count;
-}
-
-function diffLineKey(line: DiffLine, index: number): string {
-  if (line.kind === "added") return `a-${line.newLine}-${index}`;
-  if (line.kind === "removed") return `r-${line.oldLine}-${index}`;
-  return `c-${line.oldLine}-${line.newLine}-${index}`;
-}
-
-function hunkKey(hunk: ReturnType<typeof computeLineDiff>["hunks"][number]): string {
-  const first = hunk.lines[0];
-  if (!first) return `hunk-empty-${hunk.omittedBefore}`;
-  const lineNo = first.kind === "added" ? first.newLine : first.oldLine;
-  return `hunk-${first.kind}-${lineNo}-${hunk.omittedBefore}`;
-}
-
 function LineDiffBlock({ result }: { result: ReturnType<typeof computeLineDiff> }) {
   const { hunks, omittedAfter } = result;
   if (hunks.length === 0) {
@@ -145,13 +115,13 @@ function LineDiffBlock({ result }: { result: ReturnType<typeof computeLineDiff> 
       aria-label="逐行变更对比"
     >
       {hunks.map((hunk) => (
-        <div key={hunkKey(hunk)}>
+        <div key={hunk.lines[0]!.position}>
           {hunk.omittedBefore > 0 ? (
             <div className="border-y border-dashed border-border bg-white/5 px-2.5 py-1 text-center text-xs text-dim">
               … 省略 {hunk.omittedBefore} 行未变更内容 …
             </div>
           ) : null}
-          {hunk.lines.map((line, lineIndex) => (
+          {hunk.lines.map((line) => (
             <div
               className={clsx(
                 "grid grid-cols-[24px_minmax(0,1fr)] py-px pr-2.5",
@@ -159,7 +129,7 @@ function LineDiffBlock({ result }: { result: ReturnType<typeof computeLineDiff> 
                 line.kind === "removed" && "bg-danger/15 text-[#f6c9c5]",
                 line.kind === "context" && "text-muted",
               )}
-              key={diffLineKey(line, lineIndex)}
+              key={line.position}
             >
               <span
                 className={clsx(
@@ -222,22 +192,17 @@ function ChangedFieldRow({ field, oldValue, newValue }: { field: string; oldValu
   );
 }
 
-export function ValueComparison({
+function ValueComparison({
   before,
   after,
+  fields = compareFields(before, after),
 }: {
+  fields?: ReturnType<typeof compareFields>;
   before: Record<string, unknown> | null;
   after: Record<string, unknown> | null;
 }) {
   const [showUnchanged, setShowUnchanged] = useState(false);
-  const fields = Array.from(new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})]));
-  const changedFields: string[] = [];
-  const unchangedFields: string[] = [];
-  for (const field of fields) {
-    if (JSON.stringify(before?.[field]) !== JSON.stringify(after?.[field])) changedFields.push(field);
-    else unchangedFields.push(field);
-  }
-
+  const { changedFields, unchangedFields } = fields;
   return (
     <div className="grid gap-3">
       {changedFields.length > 0 ? (
@@ -280,15 +245,6 @@ export function ValueComparison({
         </div>
       ) : null}
     </div>
-  );
-}
-
-function hasKindChanges(group: SubmissionDiff["worldbook"]): boolean {
-  return (
-    group.added.length > 0 ||
-    group.modified.length > 0 ||
-    group.deleted.length > 0 ||
-    (group.reordered?.length ?? 0) > 0
   );
 }
 
@@ -439,44 +395,41 @@ function CoverDiffRow({ cover }: { cover: SubmissionDiff["cover"] }) {
   );
 }
 
-export const ContentComparison = memo(function ContentComparison({ diff }: { diff: SubmissionDiff }) {
-  const metadataChanged = countChangedFields(diff.metadata.before, diff.metadata.after);
-  const isIncremental = diff.previousVersionId !== null;
-  const kinds = ["worldbook", "regex", "start"] as const;
-
-  if (!isIncremental) {
+export const ContentComparison = memo(function ContentComparison({ changes }: { changes: Changes }) {
+  const { diff, metadata, groups, totalFullEntries } = changes;
+  const metadataChanged = metadata.changedFields.length;
+  const metadataDiff = (
+    <LazyDetails
+      className={ENTRY_CARD_CLASS}
+      defaultOpen={metadataChanged > 0}
+      summaryClassName={ENTRY_SUMMARY_CLASS}
+      summary={
+        <>
+          <span
+            className={clsx("w-3.5 flex-none text-center font-mono font-bold", metadataChanged > 0 && "text-warning")}
+          >
+            {metadataChanged > 0 ? "~" : "·"}
+          </span>
+          <span className="min-w-0 [overflow-wrap:anywhere]">
+            <strong>基本资料</strong>
+            <small className="text-xs font-normal text-muted">
+              {metadataChanged > 0 ? ` · ${metadataChanged} 项变更` : " · 未变更"}
+            </small>
+          </span>
+        </>
+      }
+    >
+      {() => (
+        <div className="border-t border-border px-3 pb-3 pt-2.5">
+          <ValueComparison fields={metadata} before={diff.metadata.before} after={diff.metadata.after} />
+        </div>
+      )}
+    </LazyDetails>
+  );
+  if (!changes.incremental) {
     return (
       <div className="mt-4 grid gap-3.5">
-        <LazyDetails
-          className={ENTRY_CARD_CLASS}
-          defaultOpen={metadataChanged > 0}
-          summaryClassName={ENTRY_SUMMARY_CLASS}
-          summary={
-            <>
-              <span
-                className={clsx(
-                  "w-3.5 flex-none text-center font-mono font-bold",
-                  metadataChanged > 0 && "text-warning",
-                )}
-              >
-                {metadataChanged > 0 ? "~" : "·"}
-              </span>
-              <span className="min-w-0 [overflow-wrap:anywhere]">
-                <strong>基本资料</strong>
-                <small className="text-xs font-normal text-muted">
-                  {metadataChanged > 0 ? ` · ${metadataChanged} 项变更` : " · 未变更"}
-                </small>
-              </span>
-            </>
-          }
-        >
-          {() => (
-            <div className="border-t border-border px-3 pb-3 pt-2.5">
-              <ValueComparison before={diff.metadata.before} after={diff.metadata.after} />
-            </div>
-          )}
-        </LazyDetails>
-
+        {metadataDiff}
         {kinds.map((kind) => (
           <KindDiffBlock key={kind} kind={kind} group={diff[kind]} />
         ))}
@@ -486,40 +439,17 @@ export const ContentComparison = memo(function ContentComparison({ diff }: { dif
     );
   }
 
-  const changedKinds = kinds.filter((kind) => hasKindChanges(diff[kind]));
-  const unchangedKinds = kinds.filter((kind) => !hasKindChanges(diff[kind]));
-  const totalFullEntries = kinds.reduce((sum, kind) => sum + diff[kind].entries.length, 0);
+  const changedKinds = groups.filter((group) => group.changed);
+  const unchangedKinds = groups.filter((group) => !group.changed);
   const hasAnyVisibleChange = metadataChanged > 0 || diff.cover.changed || changedKinds.length > 0;
 
   return (
     <div className="mt-4 grid gap-3.5">
-      {metadataChanged > 0 ? (
-        <LazyDetails
-          className={ENTRY_CARD_CLASS}
-          defaultOpen
-          summaryClassName={ENTRY_SUMMARY_CLASS}
-          summary={
-            <>
-              <span className="w-3.5 flex-none text-center font-mono font-bold text-warning">~</span>
-              <span className="min-w-0 [overflow-wrap:anywhere]">
-                <strong>基本资料</strong>
-                <small className="text-xs font-normal text-muted"> · {metadataChanged} 项变更</small>
-              </span>
-            </>
-          }
-        >
-          {() => (
-            <div className="border-t border-border px-3 pb-3 pt-2.5">
-              <ValueComparison before={diff.metadata.before} after={diff.metadata.after} />
-            </div>
-          )}
-        </LazyDetails>
-      ) : null}
-
+      {metadataChanged > 0 ? metadataDiff : null}
       {diff.cover.changed ? <CoverDiffRow cover={diff.cover} /> : null}
 
-      {changedKinds.map((kind) => (
-        <KindDiffBlock key={kind} kind={kind} group={diff[kind]} showFullEntries={false} />
+      {changedKinds.map(({ kind, group }) => (
+        <KindDiffBlock key={kind} kind={kind} group={group} showFullEntries={false} />
       ))}
 
       {!hasAnyVisibleChange ? (
@@ -535,7 +465,9 @@ export const ContentComparison = memo(function ContentComparison({ diff }: { dif
           <>
             <span>
               未变更内容与完整条目源码
-              {unchangedKinds.length > 0 ? `（${unchangedKinds.map((k) => KIND_LABELS[k]).join("、")}无变更` : "（"}
+              {unchangedKinds.length > 0
+                ? `（${unchangedKinds.map(({ kind }) => KIND_LABELS[kind]).join("、")}无变更`
+                : "（"}
               {unchangedKinds.length > 0 ? " · " : ""}
               完整条目 {totalFullEntries} 条）
             </span>
@@ -545,35 +477,14 @@ export const ContentComparison = memo(function ContentComparison({ diff }: { dif
       >
         {() => (
           <div className="mt-3 grid gap-3 border-t border-border pt-3">
-            {metadataChanged === 0 ? (
-              <LazyDetails
-                className={ENTRY_CARD_CLASS}
-                summaryClassName={ENTRY_SUMMARY_CLASS}
-                summary={
-                  <>
-                    <span className="w-3.5 flex-none text-center font-mono font-bold">·</span>
-                    <span className="min-w-0 [overflow-wrap:anywhere]">
-                      <strong>基本资料</strong>
-                      <small className="text-xs font-normal text-muted"> · 未变更</small>
-                    </span>
-                  </>
-                }
-              >
-                {() => (
-                  <div className="border-t border-border px-3 pb-3 pt-2.5">
-                    <ValueComparison before={diff.metadata.before} after={diff.metadata.after} />
-                  </div>
-                )}
-              </LazyDetails>
-            ) : null}
-
+            {metadataChanged === 0 ? metadataDiff : null}
             {!diff.cover.changed ? <CoverDiffRow cover={diff.cover} /> : null}
 
             {unchangedKinds.length > 0 ? (
               <div className="flex flex-wrap gap-2 text-xs text-muted">
-                {unchangedKinds.map((kind) => (
+                {unchangedKinds.map(({ kind, group }) => (
                   <span key={kind} className="rounded border border-border bg-surface px-2 py-1">
-                    {KIND_LABELS[kind]}：{diff[kind].unchanged} 条均未变更
+                    {KIND_LABELS[kind]}：{group.unchanged} 条均未变更
                   </span>
                 ))}
               </div>

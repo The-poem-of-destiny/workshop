@@ -1,5 +1,5 @@
 import { ArrowLeft, ChevronRight, ShieldCheck, Wrench } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { AgentSkillToolPanel } from "./AgentSkillToolPanel";
@@ -33,25 +33,15 @@ function renderToolPanel(toolId: string, options: { canManageToken: boolean; onO
 }
 
 export function OfficialToolbox({
-  initialToolId = null,
-  initialToolNonce = 0,
-  onInitialToolConsumed,
+  openSkill,
   canManageToken = false,
   onOpenSubmissionToken,
 }: {
-  initialToolId?: string | null;
-  initialToolNonce?: number;
-  onInitialToolConsumed?: () => void;
+  openSkill: boolean;
   canManageToken?: boolean;
   onOpenSubmissionToken?: () => void;
 }) {
-  const [activeToolId, setActiveToolId] = useState<string | null>(initialToolId);
-
-  useEffect(() => {
-    if (!initialToolId || !initialToolNonce) return;
-    setActiveToolId(initialToolId);
-    onInitialToolConsumed?.();
-  }, [initialToolId, initialToolNonce, onInitialToolConsumed]);
+  const [activeToolId, setActiveToolId] = useState<string | null>(openSkill ? "agent-skill" : null);
 
   const activeTool: OfficialToolDefinition | null = OFFICIAL_TOOLS.find((tool) => tool.id === activeToolId) ?? null;
 

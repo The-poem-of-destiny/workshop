@@ -19,12 +19,13 @@ import {
   buildFixPrompt,
   buildReportMarkdown,
   type FindingGroup,
+  groupFindings,
   isCodeFinding,
-  isUploaderBlockingFinding,
   type LocalCheck,
   SEVERITY_LABELS,
 } from "./checker";
 import { EDITOR_SCROLL_MARGIN_CLASS } from "./EditorWorkspaceChrome";
+import { describeLocalCheck } from "./submissionReadiness";
 
 const INLINE_FILE_NAME_LIMIT = 3;
 const CHECK_FILE_PAGE_SIZE = 60;
@@ -171,7 +172,6 @@ function MarkdownExportDialog({
 function FindingGroupList({
   groups,
   files,
-  defaultOpen,
   blockingSection,
   copiedKey,
   onOpenVariables,
@@ -180,7 +180,6 @@ function FindingGroupList({
 }: {
   groups: readonly FindingGroup[];
   files: LocalCheck["files"];
-  defaultOpen: boolean;
   blockingSection: boolean;
   copiedKey: string | null;
   onOpenVariables: () => void;
@@ -192,7 +191,7 @@ function FindingGroupList({
       {groups.map((group) => (
         <details
           key={group.key}
-          open={defaultOpen}
+          open={blockingSection}
           className={clsx(
             "rounded-md border bg-surface",
             blockingSection ? "border-[rgba(224,120,120,0.45)]" : "border-border",
@@ -216,7 +215,7 @@ function FindingGroupList({
           </summary>
           <div className="grid gap-2 px-3 pb-3">
             {keyedItems(group.findings).map(({ item: finding, key }) => {
-              const blocking = isUploaderBlockingFinding(finding);
+              const blocking = blockingSection;
               return (
                 <div
                   key={key}
@@ -243,7 +242,7 @@ function FindingGroupList({
                             : "bg-surface-hover text-muted",
                       )}
                     >
-                      {blocking ? "阻断自动发布" : `${SEVERITY_LABELS[finding.severity]} · 不阻断`}
+                      {blocking ? "自检阻断" : `${SEVERITY_LABELS[finding.severity]} · 不阻断`}
                     </span>
                   </div>
                   <p className="m-0 text-xs text-dim">
@@ -275,7 +274,7 @@ function FindingGroupList({
                   className="inline-flex h-8 items-center justify-center rounded-md border border-border-strong bg-surface-raised px-3 text-xs font-medium text-ink transition-colors hover:border-accent hover:bg-accent-soft"
                   onClick={(event) =>
                     onCopy(
-                      buildFixPrompt(group.findings, files),
+                      buildFixPrompt(group.findings, files, blockingSection),
                       `「${group.label}」的修复提示`,
                       `group:${group.key}`,
                       event.currentTarget,
@@ -289,7 +288,7 @@ function FindingGroupList({
                   className="inline-flex h-8 items-center justify-center rounded-md border border-border bg-surface px-2.5 text-xs text-muted transition-colors hover:border-border-strong hover:text-ink"
                   onClick={(event) =>
                     onViewPrompt(
-                      buildFixPrompt(group.findings, files),
+                      buildFixPrompt(group.findings, files, blockingSection),
                       `「${group.label}」的修复提示`,
                       event.currentTarget,
                     )
@@ -348,17 +347,8 @@ export function CheckPanel({
   const infoCount = check.infoFindings.length;
   const hasBlocking = check.gate === "block" || blockingCount > 0;
   const hasNonBlocking = advisoryCount + infoCount > 0;
-  const hasConfirmableVariableBlocker = check.blockingFindings.some(
-    (f) => f.ruleId === "VAR1" && f.riskEvidence?.wideScopeTier !== "red",
-  );
-  const hasAnyVariableBlocker = check.blockingFindings.some((f) => f.ruleId === "VAR1" || f.ruleId === "VAR3");
-
-  const statusText = hasBlocking
-    ? `发现 ${blockingCount} 个阻断项：会阻断自动发布，请先修复；如确有特殊需求也可提交人工审核。`
-    : advisoryCount > 0
-      ? `无阻断项，有 ${advisoryCount} 条提示（不影响自动发布，送审前核对即可）。`
-      : "已通过客户端自检（无阻断项，送审后可自动发布）。";
-
+  const hasConfirmableVariableBlocker = check.blockers.confirm > 0;
+  const hasAnyVariableBlocker = hasConfirmableVariableBlocker || check.blockers.red > 0;
   const hasManyFiles = check.files.length > INLINE_FILE_NAME_LIMIT;
   const fileSummary = hasManyFiles
     ? summarizeCheckedFiles(check.files)
@@ -428,8 +418,22 @@ export function CheckPanel({
     return { kind: "report", label: "检查报告", text: buildReportMarkdown(check), copyFailed: false };
   }
 
-  const copyTargets = (blockingCount > 0 ? check.blockingFindings : check.warnings).filter(isCodeFinding);
+  const copyTargets = (blockingCount > 0 ? check.blockingFindings : check.advisoryFindings).filter(isCodeFinding);
   const topPromptLabel = blockingCount > 0 ? "阻断项修复提示" : "全部修复提示";
+
+  function renderFindings(groups: readonly FindingGroup[], blocking = false) {
+    return (
+      <FindingGroupList
+        groups={groups}
+        blockingSection={blocking}
+        copiedKey={copiedKey}
+        files={check.files}
+        onOpenVariables={onOpenVariables}
+        onCopy={(text, label, key, opener) => void copy(text, label, key, opener)}
+        onViewPrompt={(text, label, opener) => showExport({ kind: "prompt", label, text, copyFailed: false }, opener)}
+      />
+    );
+  }
 
   return (
     <section
@@ -455,11 +459,7 @@ export function CheckPanel({
                     : "border-[rgba(121,201,133,0.45)] bg-[rgba(121,201,133,0.12)] text-[#9ad9a2]",
               )}
             >
-              {hasBlocking
-                ? `阻断 ${blockingCount}`
-                : advisoryCount > 0
-                  ? `提示 ${advisoryCount} · 可自动发布`
-                  : "自检通过"}
+              {hasBlocking ? `阻断 ${blockingCount}` : advisoryCount > 0 ? `提示 ${advisoryCount}` : "自检通过"}
             </span>
           </div>
           <p
@@ -468,11 +468,11 @@ export function CheckPanel({
               hasBlocking ? "text-danger" : advisoryCount > 0 ? "text-warning" : "text-[#b9c998]",
             )}
           >
-            {statusText}
+            {describeLocalCheck(check)}
           </p>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-dim">
             <span className="break-words">
-              {fileSummary} · 引擎 {check.report.engine}
+              {fileSummary} · 引擎 {check.engine}
             </span>
             {hasManyFiles ? (
               <button
@@ -506,7 +506,12 @@ export function CheckPanel({
               <button
                 type="button"
                 onClick={(event) =>
-                  void copy(buildFixPrompt(copyTargets, check.files), topPromptLabel, "top", event.currentTarget)
+                  void copy(
+                    buildFixPrompt(copyTargets, check.files, blockingCount > 0),
+                    topPromptLabel,
+                    "top",
+                    event.currentTarget,
+                  )
                 }
                 className="inline-flex h-8 items-center justify-center rounded-md border border-border-strong bg-surface px-3 text-xs font-medium text-ink transition-colors hover:border-accent hover:bg-accent-soft"
               >
@@ -519,7 +524,7 @@ export function CheckPanel({
                     {
                       kind: "prompt",
                       label: topPromptLabel,
-                      text: buildFixPrompt(copyTargets, check.files),
+                      text: buildFixPrompt(copyTargets, check.files, blockingCount > 0),
                       copyFailed: false,
                     },
                     event.currentTarget,
@@ -608,7 +613,7 @@ export function CheckPanel({
             blockingCount > 0 ? "border-[rgba(224,120,120,0.5)] text-danger font-medium" : "border-border text-muted",
           )}
         >
-          阻断自动发布 {blockingCount}
+          自检阻断 {blockingCount}
         </span>
         <span
           className={clsx(
@@ -629,30 +634,17 @@ export function CheckPanel({
         <p className="m-0 text-xs text-[#b9c998]">没有发现任何问题。</p>
       ) : (
         <div className="grid gap-3">
-          {check.blockingGroups.length > 0 ? (
+          {blockingCount > 0 ? (
             <div className="grid gap-2 rounded-lg border border-[rgba(224,120,120,0.38)] bg-[rgba(224,120,120,0.06)] p-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <strong className="text-xs font-semibold text-danger">
-                  阻断自动发布（{blockingCount} 项）— 建议先修复
-                </strong>
-                <span className="text-[11px] text-muted">未修复直接送审将进入人工审核队列</span>
+                <strong className="text-xs font-semibold text-danger">本地自检阻断项（{blockingCount} 项）</strong>
+                <span className="text-[11px] text-muted">建议先核对并修复</span>
               </div>
-              <FindingGroupList
-                groups={check.blockingGroups}
-                defaultOpen
-                blockingSection
-                copiedKey={copiedKey}
-                files={check.files}
-                onOpenVariables={onOpenVariables}
-                onCopy={(text, label, key, opener) => void copy(text, label, key, opener)}
-                onViewPrompt={(text, label, opener) =>
-                  showExport({ kind: "prompt", label, text, copyFailed: false }, opener)
-                }
-              />
+              {renderFindings(groupFindings(check.blockingFindings), true)}
             </div>
           ) : null}
 
-          {check.advisoryGroups.length > 0 ? (
+          {advisoryCount > 0 ? (
             <details className="group/adv rounded-lg border border-border bg-surface-muted/60 p-3">
               <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 text-xs font-semibold text-warning [&::-webkit-details-marker]:hidden">
                 <span className="flex items-center gap-1.5">
@@ -660,28 +652,15 @@ export function CheckPanel({
                     className="h-3.5 w-3.5 shrink-0 text-warning/80 transition-transform group-open/adv:rotate-90"
                     aria-hidden="true"
                   />
-                  <span>警告与提示（{advisoryCount} 条 · 不阻断自动发布）</span>
+                  <span>警告与提示（{advisoryCount} 条 · 不阻断）</span>
                 </span>
-                <span className="text-[11px] font-normal text-muted">点击展开核对，不影响自动过审</span>
+                <span className="text-[11px] font-normal text-muted">点击展开核对</span>
               </summary>
-              <div className="mt-2.5">
-                <FindingGroupList
-                  groups={check.advisoryGroups}
-                  defaultOpen={false}
-                  blockingSection={false}
-                  copiedKey={copiedKey}
-                  files={check.files}
-                  onOpenVariables={onOpenVariables}
-                  onCopy={(text, label, key, opener) => void copy(text, label, key, opener)}
-                  onViewPrompt={(text, label, opener) =>
-                    showExport({ kind: "prompt", label, text, copyFailed: false }, opener)
-                  }
-                />
-              </div>
+              <div className="mt-2.5">{renderFindings(groupFindings(check.advisoryFindings))}</div>
             </details>
           ) : null}
 
-          {check.infoGroups.length > 0 ? (
+          {infoCount > 0 ? (
             <details className="group/info rounded-lg border border-border bg-surface-muted/40 p-3">
               <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-2 text-xs font-medium text-muted [&::-webkit-details-marker]:hidden">
                 <span className="flex items-center gap-1.5">
@@ -689,31 +668,18 @@ export function CheckPanel({
                     className="h-3.5 w-3.5 shrink-0 text-dim transition-transform group-open/info:rotate-90"
                     aria-hidden="true"
                   />
-                  <span>维护信息（{infoCount} 条 · 不阻断自动发布）</span>
+                  <span>维护信息（{infoCount} 条 · 不阻断）</span>
                 </span>
                 <span className="text-[11px] font-normal text-dim">点击展开参考</span>
               </summary>
-              <div className="mt-2.5">
-                <FindingGroupList
-                  groups={check.infoGroups}
-                  defaultOpen={false}
-                  blockingSection={false}
-                  copiedKey={copiedKey}
-                  files={check.files}
-                  onOpenVariables={onOpenVariables}
-                  onCopy={(text, label, key, opener) => void copy(text, label, key, opener)}
-                  onViewPrompt={(text, label, opener) =>
-                    showExport({ kind: "prompt", label, text, copyFailed: false }, opener)
-                  }
-                />
-              </div>
+              <div className="mt-2.5">{renderFindings(groupFindings(check.infoFindings))}</div>
             </details>
           ) : null}
         </div>
       )}
 
       <p className="m-0 text-xs text-dim">
-        检查策略 {check.report.policyVersion} · 语法检查依据 {check.report.parserCompatibility}
+        检查策略 {check.policyVersion} · 语法检查依据 {check.parserCompatibility}
       </p>
 
       <MarkdownExportDialog

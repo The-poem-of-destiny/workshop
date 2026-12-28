@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  finishSubscriptionRead,
   reconcileSeenSubscriptionVersions,
   subscriptionFingerprint,
-} from "../web/src/features/projects/subscriptionUpdates";
+} from "../web/src/features/subscriptions/subscriptionUpdates";
 
 describe("subscription update tracking", () => {
   it("baselines existing subscriptions silently on first visit without false positives", () => {
@@ -55,4 +56,24 @@ describe("subscription update tracking", () => {
       "2026-12-16T00:00:00Z",
     );
   });
+});
+
+it("keeps both additions unranked if the list can contain a previous subscription under the same ID", () => {
+  const first = { id: "a" };
+  const second = { id: "b" };
+  const both = new Set([first.id, second.id]);
+  const newer = { id: "a", title: "current" };
+  const edits = {
+    removed: new Set(["a"]),
+    added: new Map([
+      ["b", second],
+      ["a", newer],
+    ]),
+  };
+  const snapshot = [second, first];
+  expect(finishSubscriptionRead(snapshot, edits, both)).toEqual({ items: [newer, second], unranked: both });
+  edits.removed.clear();
+  expect(finishSubscriptionRead(snapshot, edits, both)).toEqual({ items: snapshot, unranked: new Set() });
+  expect(finishSubscriptionRead([first], edits, both).unranked).toEqual(new Set(["b"]));
+  expect(finishSubscriptionRead([], edits, both)).toEqual({ items: [newer, second], unranked: both });
 });

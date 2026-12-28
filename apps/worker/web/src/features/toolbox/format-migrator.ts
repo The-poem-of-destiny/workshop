@@ -4,6 +4,7 @@ import {
   isInternalWorldbookEntry,
   type WorldbookDlcCategory,
 } from "@workshop/domain";
+import { isRecord } from "../../lib/isRecord";
 
 export type MigrationKind = "worldbook" | "regex";
 export type MigrationDirection = "to-new" | "to-legacy";
@@ -26,9 +27,8 @@ export interface MigrationEntryDiff {
   notes: string[];
 }
 
+export const MAX_PREVIEW_ROWS = 80;
 export interface MigrationPreviewResult {
-  kind: MigrationKind;
-  direction: MigrationDirection;
   totalEntries: number;
   changedEntries: number;
   removedInternalEntries: string[];
@@ -36,10 +36,6 @@ export interface MigrationPreviewResult {
   diffs: MigrationEntryDiff[];
   output: unknown;
   suggestedFileName: string;
-}
-
-export interface MigrationResult extends MigrationPreviewResult {
-  outputJson: string;
 }
 
 type JsonRecord = Record<string, unknown>;
@@ -64,10 +60,6 @@ const COMPAT_DLC_ENTRY = /^\[工坊\]\[DLC\]\[([^!><[\]]+)\]\[([^!><[\]][^\]]*)\
 const RAW_EVENT_HINT =
   /^(?:(?:\[工坊\]|\[WS\])\s*)*\[DLC\]\s*(?:(?:\[工坊\]|\[WS\])\s*)*\[(?:事件|世界与事件\/剧情事件)\]/;
 const LEADING_WS_PREFIX = /^(?:(?:\[工坊\]|\[WS\])\s*)+/;
-
-function isRecord(value: unknown): value is JsonRecord {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 
 function stripWorkshopMetadataFields(entry: JsonRecord): boolean {
   let cleaned = false;
@@ -171,18 +163,6 @@ function stripWorkshopContentMeta(content: string): {
   return { content: next, strippedLegacy, strippedNew };
 }
 
-function readWorldbookName(entry: JsonRecord): string {
-  if (typeof entry.comment === "string" && entry.comment.trim()) return entry.comment.trim();
-  if (typeof entry.name === "string" && entry.name.trim()) return entry.name.trim();
-  return "";
-}
-
-function writeWorldbookName(entry: JsonRecord, nextName: string): void {
-  if ("comment" in entry) entry.comment = nextName;
-  if ("name" in entry) entry.name = nextName;
-  if (!("comment" in entry) && !("name" in entry)) entry.comment = nextName;
-}
-
 function formatWorldbookNameForDirection(rawName: string, options: MigrationOptions): string {
   const formattedNew = formatWorldbookEntryName(rawName, {
     projectType: options.defaultCategory ?? "世界与事件",
@@ -228,115 +208,19 @@ function buildSuggestedFileName(
   return `${base}${suffix}.json`;
 }
 
-function migrateWorldbook(parsed: unknown, options: MigrationOptions): MigrationPreviewResult {
-  let containerKind: "map" | "arrayProp" | "array";
-  let entriesWithKeys: Array<{ key: string | null; row: JsonRecord }> = [];
-  let rootRest: JsonRecord = {};
-
-  if (Array.isArray(parsed)) {
-    containerKind = "array";
-    entriesWithKeys = parsed.filter(isRecord).map((row) => ({ key: null, row: cloneValue(row) }));
-  } else if (isRecord(parsed) && Array.isArray(parsed.entries)) {
-    containerKind = "arrayProp";
-    const { entries: _ignored, ...rest } = parsed;
-    rootRest = cloneValue(rest);
-    entriesWithKeys = parsed.entries.filter(isRecord).map((row) => ({ key: null, row: cloneValue(row) }));
-  } else if (isRecord(parsed) && isRecord(parsed.entries)) {
-    containerKind = "map";
-    const { entries: _ignored, ...rest } = parsed;
-    rootRest = cloneValue(rest);
-    entriesWithKeys = Object.entries(parsed.entries)
-      .filter((entry): entry is [string, JsonRecord] => isRecord(entry[1]))
-      .map(([key, row]) => ({ key, row: cloneValue(row) }));
-  } else {
-    throw new Error("无法识别世界书 JSON 结构：需要包含 entries 对象/数组，或为条目数组。");
-  }
-
-  const removedInternalEntries: string[] = [];
-  const diffs: MigrationEntryDiff[] = [];
-  const warnings: string[] = [];
-  const kept: Array<{ key: string | null; row: JsonRecord }> = [];
-  let changedEntries = 0;
-
-  entriesWithKeys.forEach((item, index) => {
-    const beforeName = readWorldbookName(item.row) || `条目 #${index + 1}`;
-    if (isInternalWorldbookEntry(item.row)) {
-      const content = String(item.row.content ?? "").trim();
-      if (content.includes("workshop_index") && !/^<%#\s*workshop_index:\s*(?:(?!%>)[\s\S])*%>$/.test(content))
-        throw new Error("安装记录中还有其他内容，请先分离并保留笔记。");
-      removedInternalEntries.push(beforeName);
-      return;
-    }
-
-    const notes: string[] = [];
-    const nextName = formatWorldbookNameForDirection(beforeName, options);
-    if (nextName !== beforeName) {
-      writeWorldbookName(item.row, nextName);
-      notes.push("条目名已转换");
-    }
-
-    if (typeof item.row.content === "string") {
-      const cleaned = stripWorkshopContentMeta(item.row.content);
-      if (cleaned.strippedLegacy) notes.push("已清理旧版工坊身份标记");
-      if (cleaned.strippedNew) notes.push("已清理新版工坊身份标记");
-      item.row.content = cleaned.content;
-      if (cleaned.content.includes("poem-workshop-meta:")) {
-        warnings.push(`「${nextName}」正文中仍残留不完整的旧版工坊身份标记，请手动检查条目开头或结尾是否被截断。`);
-      }
-    }
-
-    if (stripWorkshopMetadataFields(item.row)) {
-      notes.push("已清理工坊扩展元字段");
-    }
-
-    if (notes.length > 0) changedEntries++;
-    diffs.push({ index, beforeName, afterName: nextName, notes });
-    kept.push(item);
-  });
-
-  let output: unknown;
-  if (containerKind === "array") {
-    output = kept.map((item) => item.row);
-  } else if (containerKind === "arrayProp") {
-    output = { ...rootRest, entries: kept.map((item) => item.row) };
-  } else {
-    const entriesMap: Record<string, JsonRecord> = {};
-    for (const item of kept) {
-      entriesMap[item.key ?? String(Object.keys(entriesMap).length)] = item.row;
-    }
-    output = { ...rootRest, entries: entriesMap };
-  }
-
-  return {
-    kind: "worldbook",
-    direction: options.direction,
-    totalEntries: entriesWithKeys.length,
-    changedEntries,
-    removedInternalEntries,
-    warnings,
-    diffs,
-    output,
-    suggestedFileName: buildSuggestedFileName(options.fileName, "worldbook", options.direction),
-  };
-}
-
-function readRegexName(entry: JsonRecord): string {
-  if (typeof entry.scriptName === "string" && entry.scriptName.trim()) return entry.scriptName.trim();
-  if (typeof entry.script_name === "string" && entry.script_name.trim()) return entry.script_name.trim();
-  return "";
-}
-
-function writeRegexName(entry: JsonRecord, nextName: string): void {
-  if ("scriptName" in entry) entry.scriptName = nextName;
-  if ("script_name" in entry) entry.script_name = nextName;
-  if (!("scriptName" in entry) && !("script_name" in entry)) entry.scriptName = nextName;
-}
-
 function formatRegexNameForDirection(rawName: string, options: MigrationOptions): string {
   const stripped = rawName.replace(LEADING_WS_PREFIX, "").trim();
   if (!stripped) return rawName;
   if (options.prefixMode === "strip") return stripped;
   return options.direction === "to-new" ? `[工坊]${stripped}` : `[WS]${stripped}`;
+}
+
+function isInternalBookRecord(entry: JsonRecord) {
+  if (!isInternalWorldbookEntry(entry)) return false;
+  const content = String(entry.content ?? "").trim();
+  if (content.includes("workshop_index") && !/^<%#\s*workshop_index:\s*(?:(?!%>)[\s\S])*%>$/.test(content))
+    throw new Error("安装记录中还有其他内容，请先分离并保留笔记。");
+  return true;
 }
 
 function isInternalRegexEntry(entry: JsonRecord): boolean {
@@ -347,66 +231,6 @@ function isInternalRegexEntry(entry: JsonRecord): boolean {
         ? entry.replaceString
         : "";
   return replace.startsWith(REGEX_RECORD_PREFIX);
-}
-
-function migrateRegex(parsed: unknown, options: MigrationOptions): MigrationPreviewResult {
-  const isSingle = isRecord(parsed);
-  const rawList = isSingle ? [parsed] : Array.isArray(parsed) ? parsed.filter(isRecord) : null;
-  if (!rawList || rawList.length === 0) {
-    throw new Error("无法识别正则 JSON 结构：需要单个正则对象或正则数组。");
-  }
-
-  const removedInternalEntries: string[] = [];
-  const diffs: MigrationEntryDiff[] = [];
-  const warnings: string[] = [];
-  const kept: JsonRecord[] = [];
-  let changedEntries = 0;
-
-  rawList.forEach((source, index) => {
-    const entry = cloneValue(source);
-    const beforeName = readRegexName(entry) || `正则 #${index + 1}`;
-    if (isInternalRegexEntry(entry)) {
-      removedInternalEntries.push(beforeName);
-      return;
-    }
-
-    const notes: string[] = [];
-    const nextName = formatRegexNameForDirection(beforeName, options);
-    if (nextName !== beforeName) {
-      writeRegexName(entry, nextName);
-      notes.push("正则名称前缀已转换");
-    }
-
-    if (typeof entry.id === "string" && /^(?:creative_workshop:|cw-)/.test(entry.id)) {
-      delete entry.id;
-      notes.push("已移除旧工坊绑定 ID");
-    }
-
-    if (stripWorkshopMetadataFields(entry)) {
-      notes.push("已清理工坊扩展元字段");
-    }
-
-    if (notes.length > 0) changedEntries++;
-    diffs.push({ index, beforeName, afterName: nextName, notes });
-    kept.push(entry);
-  });
-
-  if (isSingle && kept.length === 0) {
-    warnings.push("该文件仅包含工坊内部正则记录条目，没有可导出的用户正则。");
-  }
-
-  const output = isSingle ? (kept[0] ?? {}) : kept;
-  return {
-    kind: "regex",
-    direction: options.direction,
-    totalEntries: rawList.length,
-    changedEntries,
-    removedInternalEntries,
-    warnings,
-    diffs,
-    output,
-    suggestedFileName: buildSuggestedFileName(options.fileName, "regex", options.direction),
-  };
 }
 
 export function parseMigrationSource(rawText: string): unknown {
@@ -422,10 +246,98 @@ export function serializeMigrationOutput(output: unknown): string {
 }
 
 export function migrateParsedJson(parsed: unknown, options: MigrationOptions): MigrationPreviewResult {
-  return options.kind === "worldbook" ? migrateWorldbook(parsed, options) : migrateRegex(parsed, options);
-}
+  const worldbook = options.kind === "worldbook";
+  const [primary, secondary] = worldbook ? (["comment", "name"] as const) : (["scriptName", "script_name"] as const);
+  const formatName = worldbook ? formatWorldbookNameForDirection : formatRegexNameForDirection;
+  const isInternal = worldbook ? isInternalBookRecord : isInternalRegexEntry;
+  const removedInternalEntries: string[] = [];
+  const warnings: string[] = [];
+  const diffs: MigrationEntryDiff[] = [];
+  let totalEntries = 0;
+  let changedEntries = 0;
 
-export function migrateLocalJson(rawText: string, options: MigrationOptions): MigrationResult {
-  const preview = migrateParsedJson(parseMigrationSource(rawText), options);
-  return { ...preview, outputJson: serializeMigrationOutput(preview.output) };
+  function convert(source: JsonRecord) {
+    const entry = cloneValue(source);
+    const index = totalEntries++;
+    const first = entry[primary],
+      second = entry[secondary];
+    const beforeName =
+      (typeof first === "string" && first.trim()) ||
+      (typeof second === "string" && second.trim()) ||
+      (worldbook ? "条目 #" : "正则 #") + (index + 1);
+    if (isInternal(entry)) {
+      removedInternalEntries.push(beforeName);
+      return;
+    }
+    const notes: string[] = [];
+    const nextName = formatName(beforeName, options);
+    if (nextName !== beforeName) {
+      if (primary in entry || !(secondary in entry)) entry[primary] = nextName;
+      if (secondary in entry) entry[secondary] = nextName;
+      notes.push(worldbook ? "条目名已转换" : "正则名称前缀已转换");
+    }
+    if (worldbook && typeof entry.content === "string") {
+      const cleaned = stripWorkshopContentMeta(entry.content);
+      if (cleaned.strippedLegacy) notes.push("已清理旧版工坊身份标记");
+      if (cleaned.strippedNew) notes.push("已清理新版工坊身份标记");
+      entry.content = cleaned.content;
+      if (cleaned.content.includes("poem-workshop-meta:")) {
+        warnings.push(`「${nextName}」正文中仍残留不完整的旧版工坊身份标记，请手动检查条目开头或结尾是否被截断。`);
+      }
+    }
+
+    if (!worldbook && typeof entry.id === "string" && /^(?:creative_workshop:|cw-)/.test(entry.id)) {
+      delete entry.id;
+      notes.push("已移除旧工坊绑定 ID");
+    }
+    if (stripWorkshopMetadataFields(entry)) notes.push("已清理工坊扩展元字段");
+    if (notes.length) changedEntries++;
+    if (diffs.length < MAX_PREVIEW_ROWS) diffs.push({ index, beforeName, afterName: nextName, notes });
+    return entry;
+  }
+
+  function rows(input: unknown[]) {
+    const kept: JsonRecord[] = [];
+    for (const source of input) {
+      if (!isRecord(source)) continue;
+      const row = convert(source);
+      if (row) kept.push(row);
+    }
+    return kept;
+  }
+
+  let output: unknown;
+  if (Array.isArray(parsed)) output = rows(parsed);
+  else if (isRecord(parsed)) {
+    if (!worldbook) {
+      output = convert(parsed);
+      if (!output) {
+        output = {};
+        warnings.push("该文件仅包含工坊内部正则记录条目，没有可导出的用户正则。");
+      }
+    } else {
+      const { entries, ...rest } = parsed;
+      if (Array.isArray(entries)) output = { ...cloneValue(rest), entries: rows(entries) };
+      else if (isRecord(entries)) {
+        const map: JsonRecord = {};
+        for (const [key, source] of Object.entries(entries)) {
+          if (!isRecord(source)) continue;
+          const row = convert(source);
+          if (row) map[key] = row;
+        }
+        output = { ...cloneValue(rest), entries: map };
+      }
+    }
+  }
+  if (!worldbook && !totalEntries) throw new Error("无法识别正则 JSON 结构：需要单个正则对象或正则数组。");
+  if (output === undefined) throw new Error("无法识别世界书 JSON 结构：需要包含 entries 对象/数组，或为条目数组。");
+  return {
+    totalEntries,
+    changedEntries,
+    removedInternalEntries,
+    warnings,
+    diffs,
+    output,
+    suggestedFileName: buildSuggestedFileName(options.fileName, options.kind, options.direction),
+  };
 }

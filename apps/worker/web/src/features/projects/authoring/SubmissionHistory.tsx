@@ -44,7 +44,6 @@ export function SubmissionHistory({
           title="无法加载提交历史"
           description="暂时无法读取该项目的提交与审核记录，您已提交的记录不会丢失。"
           error={error}
-          retrying={loading}
           onRetry={onRetry}
         />
       ) : null}

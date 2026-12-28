@@ -14,7 +14,7 @@ export function EditorTabContent({ state, inputs }: { state: ProjectEditorState;
     entry,
     collections = [],
     collectionsError = null,
-    collectionsLoading = false,
+    refreshing: collectionsLoading = false,
     checkCover,
     visibilityRecovery,
     onRefresh,
@@ -27,7 +27,7 @@ export function EditorTabContent({ state, inputs }: { state: ProjectEditorState;
     form,
     feedback,
     setForm,
-    anyBusy,
+    writeState,
     readOnly,
     readOnlyReason,
     archived,
@@ -39,7 +39,6 @@ export function EditorTabContent({ state, inputs }: { state: ProjectEditorState;
     actions,
     check,
     variablePreview,
-    previousEstimate,
     liveTokenEstimate,
     liveWorldbookEntries,
     issueFocus,
@@ -59,10 +58,10 @@ export function EditorTabContent({ state, inputs }: { state: ProjectEditorState;
     setRowVersion,
     setGalleryPending,
     setMembershipDirty,
-    setPendingWithdraw,
   } = state;
   const [inlineWholeEstimate, setInlineWholeEstimate] = useState<HTMLDivElement | null>(null);
-  const pendingWorldbook = Boolean(assets.worldbook && !assets.worldbookUploaded);
+  const disabled = writeState.disabled || readOnly;
+  const pendingWorldbook = Boolean(assets.pending.worldbook);
   const hasEntryAnnotations = Object.keys(form.authorTokenEstimate.entries).length > 0;
   const hasWholeEstimate =
     !hasEntryAnnotations &&
@@ -76,7 +75,7 @@ export function EditorTabContent({ state, inputs }: { state: ProjectEditorState;
         aria-labelledby="editor-tab-profile"
         hidden={activeTab !== "profile"}
       >
-        <ProjectProfileTab form={form} feedback={feedback} setForm={setForm} disabled={anyBusy || readOnly} />
+        <ProjectProfileTab form={form} feedback={feedback} setForm={setForm} disabled={disabled} />
       </div>
 
       <div
@@ -90,14 +89,14 @@ export function EditorTabContent({ state, inputs }: { state: ProjectEditorState;
           form={form}
           feedback={feedback}
           setForm={setForm}
-          disabled={anyBusy || readOnly}
+          disabled={disabled}
           files={
             <ProjectFilesSection
               inventory={workingVersionId ? inventory : null}
               projectTitle={form.title}
               projectType={form.projectType}
               metadataUnsaved={form.title !== entry.project.title || form.projectType !== entry.project.projectType}
-              busy={anyBusy || assets.parsingAssets > 0}
+              writeState={{ ...writeState, disabled: writeState.disabled || assets.parsingAssets > 0 }}
               frozen={readOnly}
               readOnlyReason={readOnlyReason}
               dirty={dirty}
@@ -159,12 +158,13 @@ export function EditorTabContent({ state, inputs }: { state: ProjectEditorState;
           canAuthor={canAuthor}
           projectId={entry.project.id}
           rowVersion={rowVersion}
-          busy={anyBusy}
+          writeState={writeState}
           frozen={readOnly}
           archived={archived}
           readOnlyReason={readOnlyReason}
           coverUrl={coverUrl}
           cover={cover}
+          coverBlocked={state.coverBlocked}
           coverError={feedback.coverError}
           posX={crop.coverPositionX}
           posY={crop.coverPositionY}
@@ -183,7 +183,7 @@ export function EditorTabContent({ state, inputs }: { state: ProjectEditorState;
           }}
           onUploadCover={() => void actions.uploadCover()}
           setBusy={setBusy}
-          onRowVersionChange={setRowVersion}
+          onRowVersionChange={(version) => setRowVersion((current) => Math.max(current, version))}
           onRefresh={onRefresh}
           onNotice={onNotice}
           onError={onError}
@@ -202,10 +202,9 @@ export function EditorTabContent({ state, inputs }: { state: ProjectEditorState;
           form={form}
           feedback={feedback}
           setForm={setForm}
-          disabled={anyBusy || readOnly}
+          disabled={disabled}
           variablePreview={variablePreview}
           onRetryVariables={inventory.refresh}
-          previousEstimate={previousEstimate}
           systemTokenEstimate={liveTokenEstimate}
           worldbookEntries={liveWorldbookEntries}
           worldbookPending={pendingWorldbook}
@@ -226,6 +225,7 @@ export function EditorTabContent({ state, inputs }: { state: ProjectEditorState;
         hidden={activeTab !== "manage"}
       >
         <ProjectManageTab
+          accountIsCurrent={inputs.accountIsCurrent}
           onMembershipDirtyChange={setMembershipDirty}
           canAuthor={canAuthor}
           entry={entry}
@@ -233,7 +233,7 @@ export function EditorTabContent({ state, inputs }: { state: ProjectEditorState;
           collectionsError={collectionsError}
           collectionsLoading={collectionsLoading}
           rowVersion={rowVersion}
-          busy={anyBusy}
+          writeState={writeState}
           visibilityRecovery={visibilityRecovery}
           visibilityOpen={visibilityOpen}
           setVisibilityOpen={setVisibilityOpen}
@@ -249,7 +249,7 @@ export function EditorTabContent({ state, inputs }: { state: ProjectEditorState;
           onReloadMemberships={onReloadMemberships}
           onNotice={onNotice}
           onError={onError}
-          onWithdraw={(submission) => setPendingWithdraw(submission)}
+          onWithdraw={(submission) => actions.requestWithdrawal("history", submission)}
         />
       </div>
     </>

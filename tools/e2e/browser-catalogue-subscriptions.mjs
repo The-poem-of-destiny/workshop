@@ -65,4 +65,39 @@ export async function checkCatalogueSubscriptions({ base, browser, observePage, 
       await closePage(page);
     }
   });
+  await check("a subscription confirmed after opening the list appears first in recent subscriptions", async () => {
+    const page = await browser.newPage();
+    const release = Promise.withResolvers();
+    try {
+      await observePage(page);
+      await page.addInitScript((token) => localStorage.setItem("cw_session_token", token), tokens.author);
+      const url = `${base}/api/v1/me/subscriptions/${state.mixedProject.id}`;
+      await page.route(
+        url,
+        async (route) => {
+          await release.promise;
+          await route.continue();
+        },
+        { times: 1 },
+      );
+      await page.goto(base);
+      const card = page.locator(".card", { hasText: "E2E Sort" }).first();
+      await card.locator(".card-title").click();
+      const detail = page.getByRole("dialog", { name: "E2E Sort", exact: true });
+      await Promise.all([page.waitForRequest(url), detail.getByRole("button", { name: "订阅", exact: true }).click()]);
+      await detail.getByRole("button", { name: "关闭", exact: true }).click();
+      await page.getByRole("button", { name: "我的订阅", exact: true }).click();
+      const rows = page.getByRole("article");
+      await rows.filter({ hasText: "E2E Project" }).waitFor();
+      await page.getByRole("combobox", { name: "排序方式" }).selectOption({ label: "最近订阅" });
+      release.resolve();
+      const added = rows.filter({ hasText: "E2E Sort" });
+      await added.waitFor();
+      assert((await rows.first().textContent()).includes("E2E Sort"), "new subscription precedes the existing one");
+      await Promise.all([page.waitForResponse(url), added.getByRole("button", { name: "取消订阅" }).click()]);
+    } finally {
+      release.resolve();
+      await closePage(page);
+    }
+  });
 }

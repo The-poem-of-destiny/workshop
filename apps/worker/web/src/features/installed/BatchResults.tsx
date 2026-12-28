@@ -1,6 +1,6 @@
 import { clsx } from "clsx";
-import { type ReactNode, useEffect, useReducer, useRef } from "react";
-import { formatUserErrorDetail, type UserFacingError } from "../../api";
+import { type ReactNode, useEffect, useLayoutEffect, useReducer, useRef } from "react";
+import { formatUserErrorDetail, subscribeSessionChange, type UserFacingError } from "../../api";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { DiagnosticDetails } from "../../components/ui/diagnostic-details";
@@ -22,7 +22,7 @@ import {
   INSTALL_BODY_CLASS,
   INSTALL_HEADER_CLASS,
   INSTALL_WARNING_CLASS,
-} from "./InstallDialogSteps";
+} from "./installDialogStyles";
 
 const labels = { succeeded: "成功", skipped: "跳过", failed: "失败", notRun: "未执行", uncertain: "待核对" };
 
@@ -60,7 +60,7 @@ function BatchResults({
           ]
             .filter(Boolean)
             .join(" · ")}
-          {summary.cancelled ? "（已手动停止）" : null}
+          {summary.cancelled ? "（已停止）" : null}
         </div>
       ) : null}
       {error ? (
@@ -95,11 +95,11 @@ function BatchResults({
                 {labels[outcome.status]}
               </Badge>
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="font-medium text-ink [overflow-wrap:anywhere]">{outcome.title}</span>
+                <span className="font-medium text-ink">{outcome.title}</span>
                 {outcome.detail ? (
                   <span
                     className={clsx(
-                      "text-xs [overflow-wrap:anywhere]",
+                      "text-xs",
                       outcome.status === "succeeded"
                         ? "mt-0.5 rounded-md border border-warning/35 bg-warning/8 px-2 py-1 leading-relaxed text-amber-200/95"
                         : "text-muted",
@@ -124,9 +124,19 @@ function BatchResults({
 
 type BatchRunOptions = { signal: AbortSignal; onProgress: (value: BatchOperationProgress) => void };
 
-export function useBatchTask() {
+// Only unstarted plans depend on the list and host target shown at opening.
+// A write in flight keeps its progress and final receipt across later refreshes.
+export function useBatchTask(source: object | null) {
   const [state, dispatch] = useReducer(batchTask, { phase: "closed" });
   const abortRef = useRef<AbortController | null>(null);
+  const openedFor = useRef<object | null>(null);
+  useLayoutEffect(() => {
+    if (state.phase === "closed") openedFor.current = null;
+    if ((state.phase === "ready" || state.phase === "failed") && source !== openedFor.current) {
+      dispatch({ type: "close" });
+    }
+  }, [source, state.phase]);
+  useEffect(() => subscribeSessionChange(() => dispatch({ type: "session" })), []);
   useEffect(
     () => () => {
       const controller = abortRef.current;
@@ -142,6 +152,7 @@ export function useBatchTask() {
     run: (options: BatchRunOptions) => Promise<BatchOperationSummary>,
   ) {
     // Lock synchronously before React commits the disabled button.
+    if (!source || source !== openedFor.current) return;
     if (abortRef.current || total === 0 || (state.phase !== "ready" && state.phase !== "failed")) return;
     const controller = new AbortController();
     abortRef.current = controller;
@@ -167,9 +178,11 @@ export function useBatchTask() {
     progress: "progress" in state ? state.progress : null,
     summary: state.phase === "finished" ? state.summary : null,
     error: state.phase === "failed" ? state.error : null,
-    setError: (error: string | UserFacingError) =>
-      dispatch({ type: "error", error: typeof error === "string" ? { message: error, detail: null } : error }),
-    show: () => dispatch({ type: "show" }),
+    show: () => {
+      if (!source || abortRef.current) return;
+      openedFor.current = source;
+      dispatch({ type: "show" });
+    },
     close: () => dispatch({ type: "close" }),
     start,
     stop: () => abortRef.current?.abort(),

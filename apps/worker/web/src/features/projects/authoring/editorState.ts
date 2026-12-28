@@ -1,7 +1,6 @@
 import type { AuthorProject } from "../../../api";
-import { type ProjectForm, parseAuthorTokenEstimateForm } from "../projectMetadata";
+import type { ProjectForm } from "../projectMetadata";
 import type { LocalCheck } from "./checker";
-import type { useDraftAssetSelection } from "./useDraftAssetSelection";
 import type { usePendingCover } from "./usePendingImage";
 export type EditorTabId = "profile" | "release" | "visuals" | "advanced" | "manage";
 
@@ -74,24 +73,24 @@ function collectDirtyTabs(input: {
   return { all, draft, livePending: input.galleryPending || input.membershipDirty };
 }
 
-export function collectPendingFileLabels(assets: ReturnType<typeof useDraftAssetSelection>): string[] {
-  const labels: string[] = [];
-  if (assets.worldbook && !assets.worldbookUploaded) labels.push("世界书");
-  if (assets.regexAssets.length > 0 && !assets.regexUploaded) labels.push("正则");
-  if (assets.startAsset && !assets.startUploaded) labels.push("开局设定");
-  return labels;
-}
+// A newer draft or a pending recovery blocks writes but must not trap an open confirmation.
+export type EditorWriteState = {
+  inFlight: boolean;
+  disabled: boolean;
+  begin: (action: () => Promise<void>) => Promise<void>;
+};
 
 export type EditorActions =
   | { kind: "none" }
   | { kind: "new"; disabled: boolean }
   | { kind: "first"; disabled: boolean; missingProjectType: boolean }
-  | { kind: "draft"; saveDisabled: boolean; reviewDisabled: boolean };
+  | { kind: "draft" | "fork"; saveDisabled: boolean; reviewDisabled: boolean };
 
 export function editorActions(input: {
   lock: Pick<EditorLockContext, "canAuthor" | "archived" | "hiddenPublished">;
   readOnly: boolean;
   allowNewVersion: boolean;
+  offerFork?: boolean;
   workingVersionId: string | null;
   hasProjectType: boolean;
   busy: boolean;
@@ -114,7 +113,7 @@ export function editorActions(input: {
   // Review can explain invalid metadata even when saving is disabled, but waits for pending local checks.
   const baseDisabled = input.busy || input.checkingFiles;
   return {
-    kind: "draft",
+    kind: input.offerFork ? "fork" : "draft",
     saveDisabled: baseDisabled || input.metadataInvalid,
     reviewDisabled: baseDisabled || Boolean(input.checkPending),
   };
@@ -167,6 +166,12 @@ export function resolveEditorLockContext(
     lazyForkEligible: access.lazyForkEligible,
     hasPublished: Boolean(entry.project.publishedVersionId),
   };
+}
+
+export function resolveRefreshReason(projectMissing: boolean, reviewOutdated: boolean) {
+  if (projectMissing) return { title: "暂未找到项目", detail: "当前编辑内容仍保留在本页。请刷新项目后再继续。" };
+  if (reviewOutdated) return { title: "审核结果已更新", detail: "请刷新项目，核对最新版本和发布状态后再继续。" };
+  return null;
 }
 
 export function resolveReadOnlyReason(lock: EditorLockContext): string | null {
@@ -232,6 +237,8 @@ export function resolveEditorSubtitle(input: {
 export function resolveEditorStatus(input: {
   anyBusy: boolean;
   recovering?: boolean;
+  verifyingCover: boolean;
+  outdated?: boolean;
   readOnly: boolean;
   lock: EditorLockContext;
   metadataError?: string | null;
@@ -240,7 +247,9 @@ export function resolveEditorStatus(input: {
   livePending: boolean;
 }): { tone: string; text: string } {
   if (input.recovering) return { tone: "bg-warning", text: "等待核对结果" };
+  if (input.outdated) return { tone: "bg-warning", text: "草稿已更新，请保留修改并重开项目" };
   if (input.anyBusy) return { tone: "bg-warning", text: "正在处理…" };
+  if (input.verifyingCover) return { tone: "bg-warning", text: "请先在「封面与展示图」核对封面" };
   if (input.readOnly) {
     if (input.lock.archived) return { tone: "bg-dim", text: "项目已归档" };
     if (!input.lock.canAuthor) return { tone: "bg-dim", text: "无创作权限（只读）" };
@@ -270,14 +279,14 @@ export function resolvePublicStatusLabel(project: AuthorProject["project"]): str
   return project.visibility === "public" ? "公开展示中" : "未公开";
 }
 
-export function hasAdvancedContent(form: ProjectForm): boolean {
+export function hasAdvancedContent(form: ProjectForm, hasEstimate: boolean): boolean {
   return (
     form.variableUsage.entries.length > 0 ||
     form.requirements.dependencies.length > 0 ||
     form.requirements.conflicts.length > 0 ||
     (form.requirements.recommended?.length ?? 0) > 0 ||
     form.requirements.notes.trim().length > 0 ||
-    Boolean(parseAuthorTokenEstimateForm(form.authorTokenEstimate).value)
+    hasEstimate
   );
 }
 

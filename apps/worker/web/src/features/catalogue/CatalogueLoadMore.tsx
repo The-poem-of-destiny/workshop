@@ -2,9 +2,9 @@ import { clsx } from "clsx";
 import { ArrowUp, LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import type { UserFacingError } from "../../api";
+import { CATALOGUE_LOAD_MORE_BTN_CLASS } from "../../components/ui/catalogue-styles";
 import { DiagnosticDetails } from "../../components/ui/diagnostic-details";
 import { RequestIdBadge } from "../../components/ui/error-state";
-import { CATALOGUE_LOAD_MORE_BTN_CLASS } from "../projects/CardMetaParts";
 import {
   computeTouchPullPx,
   INITIAL_WHEEL_LOAD_STATE,
@@ -190,7 +190,7 @@ export function CatalogueLoadMoreFooter({
           <RequestIdBadge requestId={loadMoreError.requestId} tone="danger" className="mt-0" />
           <DiagnosticDetails detail={loadMoreError.detail} tone="danger" className="w-full text-left" />
           <button type="button" className={CATALOGUE_LOAD_MORE_BTN_CLASS} onClick={onLoadMore}>
-            重试加载更多
+            {nextCursor ? "重试加载更多" : "从第一页重新加载"}
           </button>
         </div>
       ) : nextCursor ? (

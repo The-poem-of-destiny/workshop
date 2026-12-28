@@ -1,5 +1,6 @@
 import type { NotificationItem, NotificationKind, UnreadNotificationsByKind } from "../../api";
 import type { EditorTabId } from "../projects/authoring/editorState";
+import { DISCOVERY_POOL_LABELS } from "../projects/discoveryPool";
 
 export type NotificationFilter = "all" | "unread";
 export type NotificationTone = "success" | "warning" | "accent" | "neutral";
@@ -40,7 +41,6 @@ export const NOTIFICATION_CATEGORIES: readonly NotificationCategoryDefinition[] 
   },
 ] as const;
 
-const CATEGORY_IDS = new Set<string>(NOTIFICATION_CATEGORIES.map((category) => category.id));
 const CATEGORY_BY_ID = new Map<NotificationCategoryId, NotificationCategoryDefinition>(
   NOTIFICATION_CATEGORIES.map((category) => [category.id, category]),
 );
@@ -90,14 +90,6 @@ export type InboxDisplayEntry =
       title: string;
       summary: string;
     };
-
-export const DISCOVERY_POOL_LABELS = {
-  recommended: "编辑推荐",
-  verified: "口碑佳作",
-  hot: "近期热门",
-  new: "新鲜上架",
-  underexposed: "小众发掘",
-} as const;
 
 const RECOMMENDATION_TIER_LABELS = {
   editorial: "编辑推荐",
@@ -184,13 +176,7 @@ function resolveBrowserStorage(storage?: StorageLike | null): StorageLike | null
 
 function normalizeMutedDotCategories(input: unknown): NotificationCategoryId[] {
   if (!Array.isArray(input)) return [];
-  const seen = new Set<NotificationCategoryId>();
-  for (const value of input) {
-    if (typeof value === "string" && CATEGORY_IDS.has(value)) {
-      seen.add(value as NotificationCategoryId);
-    }
-  }
-  return NOTIFICATION_CATEGORIES.map((category) => category.id).filter((id) => seen.has(id));
+  return NOTIFICATION_CATEGORIES.map((category) => category.id).filter((id) => input.includes(id));
 }
 
 export function readMutedDotCategories(userId: string, storage?: StorageLike | null): NotificationCategoryId[] {
@@ -506,6 +492,46 @@ export function partitionNotificationsByReadState(items: readonly NotificationIt
   return { unread, read };
 }
 
+export type NotificationRead = { readAt: string } & (
+  | { ids: ReadonlySet<string>; kinds: readonly NotificationKind[] }
+  | { before: string; kinds?: readonly NotificationKind[] }
+);
+
+// A failed read can affect the current list even after changing filters. An unrelated
+// category owns its own page, cursor, and errors. Only the badge spans categories.
+export function readAffectsCategory(read: NotificationRead, category: NotificationCategoryFilter): boolean {
+  const visible = getCategoryKinds(category);
+  return !visible || !read.kinds || read.kinds.some((kind) => visible.includes(kind));
+}
+
+// A GET can start on either side of a read receipt. Replay only writes it overlaps,
+// using the same category and creation cutoff as the request, including on later pages.
+export function reconcileNotificationPage(
+  items: readonly NotificationItem[],
+  filter: NotificationFilter,
+  reads: Iterable<NotificationRead>,
+): NotificationItem[] {
+  const next: NotificationItem[] = [];
+  for (const item of items) {
+    let readAt = item.readAt;
+    if (!readAt) {
+      for (const read of reads) {
+        const affected =
+          "ids" in read
+            ? read.ids.has(item.id)
+            : item.createdAt <= read.before && (!read.kinds || read.kinds.includes(item.kind));
+        if (affected) {
+          readAt = read.readAt;
+          break;
+        }
+      }
+    }
+    if (filter === "unread" && readAt) continue;
+    next.push(readAt === item.readAt ? item : { ...item, readAt });
+  }
+  return next;
+}
+
 export function mergeNotificationPages(
   current: readonly NotificationItem[],
   incoming: readonly NotificationItem[],
@@ -526,30 +552,16 @@ export function applyOptimisticReadIds(
   items: readonly NotificationItem[],
   unreadCount: number,
   unreadByKind: UnreadNotificationsByKind | undefined,
-  targetIds: readonly string[],
+  targetIds: ReadonlySet<string>,
   filter: NotificationFilter,
-  readAtIso: string,
-): {
-  items: NotificationItem[];
-  unreadCount: number;
-  unreadByKind: UnreadNotificationsByKind | undefined;
-  changedIds: string[];
-} {
-  const targetSet = new Set(targetIds);
-  const changedItems = items.filter((item) => targetSet.has(item.id) && item.readAt === null);
-  if (changedItems.length === 0) {
-    return {
-      items: [...items],
-      unreadCount,
-      unreadByKind: unreadByKind ? { ...unreadByKind } : undefined,
-      changedIds: [],
-    };
-  }
-  const changedIdSet = new Set(changedItems.map((item) => item.id));
-  const nextItems =
-    filter === "unread"
-      ? items.filter((item) => !changedIdSet.has(item.id))
-      : items.map((item) => (changedIdSet.has(item.id) ? { ...item, readAt: readAtIso } : item));
+  readAt: string,
+) {
+  const changedItems = items.filter((item) => targetIds.has(item.id) && !item.readAt);
+  const read = {
+    ids: new Set(changedItems.map((item) => item.id)),
+    kinds: [...new Set(changedItems.map((item) => item.kind))],
+    readAt,
+  };
 
   let nextByKind: UnreadNotificationsByKind | undefined;
   if (unreadByKind) {
@@ -562,25 +574,10 @@ export function applyOptimisticReadIds(
   }
 
   return {
-    items: nextItems,
+    items: reconcileNotificationPage(items, filter, [read]),
     unreadCount: Math.max(0, unreadCount - changedItems.length),
     unreadByKind: nextByKind,
-    changedIds: changedItems.map((item) => item.id),
-  };
-}
-
-export function applyOptimisticRead(
-  items: readonly NotificationItem[],
-  unreadCount: number,
-  targetId: string,
-  filter: NotificationFilter,
-  readAtIso: string,
-): { items: NotificationItem[]; unreadCount: number; changed: boolean } {
-  const result = applyOptimisticReadIds(items, unreadCount, undefined, [targetId], filter, readAtIso);
-  return {
-    items: result.items,
-    unreadCount: result.unreadCount,
-    changed: result.changedIds.length > 0,
+    read,
   };
 }
 
@@ -593,32 +590,17 @@ export function applyOptimisticReadAll(
     unreadByKind?: UnreadNotificationsByKind;
     kinds?: readonly NotificationKind[];
   },
-): {
-  items: NotificationItem[];
-  unreadCount: number;
-  unreadByKind: UnreadNotificationsByKind | undefined;
-} {
-  const kinds = options?.kinds;
-  if (!kinds || kinds.length === 0) {
-    return {
-      items:
-        filter === "unread" ? [] : items.map((item) => (item.readAt === null ? { ...item, readAt: readAtIso } : item)),
-      unreadCount: 0,
-      unreadByKind: options?.unreadByKind ? {} : undefined,
-    };
-  }
-
-  const kindSet = new Set<NotificationKind>(kinds);
-  const nextItems =
-    filter === "unread"
-      ? items.filter((item) => !kindSet.has(item.kind))
-      : items.map((item) => (item.readAt === null && kindSet.has(item.kind) ? { ...item, readAt: readAtIso } : item));
+) {
+  const kinds = options?.kinds?.length ? options.kinds : undefined;
+  const read = { before: items[0]?.createdAt ?? readAtIso, kinds, readAt: readAtIso };
+  const nextItems = reconcileNotificationPage(items, filter, [read]);
+  if (!kinds) return { read, items: nextItems, unreadCount: 0, unreadByKind: options?.unreadByKind ? {} : undefined };
 
   let nextByKind: UnreadNotificationsByKind | undefined;
   let removedFromByKind = 0;
   if (options?.unreadByKind) {
     nextByKind = { ...options.unreadByKind };
-    for (const kind of kindSet) {
+    for (const kind of kinds) {
       removedFromByKind += nextByKind[kind] ?? 0;
       delete nextByKind[kind];
     }
@@ -629,6 +611,7 @@ export function applyOptimisticReadAll(
     : 0;
 
   return {
+    read,
     items: nextItems,
     unreadCount: nextUnreadCount,
     unreadByKind: nextByKind,

@@ -85,6 +85,8 @@ describe("checkerWorkerClient lifecycle and hard cancellation", () => {
       firstAbort.signal,
     );
     const queuedAborted = client.buildExternalLinksSummary({ description: "skip" }, secondAbort.signal);
+    const shared = client.buildExternalLinksSummary({ description: "same signal" }, firstAbort.signal);
+    const late = workers[0]!.onmessage!;
     const queuedValid = client.buildExternalLinksSummary({ description: "keep" });
 
     // Aborting a queued item must not terminate the active worker.
@@ -96,12 +98,14 @@ describe("checkerWorkerClient lifecycle and hard cancellation", () => {
     // Aborting the active item immediately terminates the worker and dispatches queuedValid on a fresh worker.
     firstAbort.abort();
     await expect(first).rejects.toMatchObject({ name: "AbortError" });
+    await expect(shared).rejects.toMatchObject({ name: "AbortError" });
     expect(workers[0]!.terminated).toBe(true);
     expect(workers).toHaveLength(2);
 
     const secondWorker = workers[1]!;
     expect(secondWorker.posted).toHaveLength(1);
     expect(secondWorker.posted[0]?.op).toBe("buildExternalLinksSummary");
+    late({ data: { id: secondWorker.posted[0]!.id, ok: false, error: "old worker" } });
     secondWorker.emitResult({
       id: secondWorker.posted[0]!.id,
       ok: true,

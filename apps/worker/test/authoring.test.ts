@@ -12,7 +12,7 @@ import type { DataEnv } from "../src/data/storage-guard";
 
 import { listAuthorProjects } from "../src/storage/authoring";
 import { upsertStreamedAsset } from "../src/storage/authoring-assets";
-import { loadStartAsset, loadWorldbookAsset } from "../web/src/features/projects/authoring/preview";
+import { bookPreview, loadStartAsset, loadWorldbookAsset } from "../web/src/features/projects/authoring/preview";
 import { seedClientChannel } from "./support/client-channel";
 import { applySchema } from "./support/schema";
 
@@ -136,16 +136,13 @@ describe("authoring write paths", () => {
         two: { name: "[工坊] Caller", content: "<%- await getwi(/^\\[工坊\\] Library$/) %>" },
       },
     });
-    const preview = await loadWorldbookAsset(new File([source], "book.json"), {
-      projectType: "角色",
-      projectTitle: "Names",
-    });
+    const preview = await loadWorldbookAsset(new File([source], "book.json"));
     expect(preview.ok).toBe(true);
     if (!preview.ok) throw new Error(preview.error);
-    expect(preview.value.entries.map((entry) => entry.name)).toEqual([
-      "[工坊][DLC][角色][Names]Library",
-      "[工坊][DLC][角色][Names]Caller",
-    ]);
+    const names = bookPreview(preview.value.entries, { projectType: "角色", projectTitle: "Names" }).map(
+      (item) => item.formattedName,
+    );
+    expect(names).toEqual(["[工坊][DLC][角色][Names]Library", "[工坊][DLC][角色][Names]Caller"]);
     const path = `/${draft.project.id}/versions/${draft.workingVersionId}/files/worldbook`;
     const uploaded = await request(path, {
       method: "PUT",
@@ -160,7 +157,8 @@ describe("authoring write paths", () => {
     const saved = (await (await request(path)).json()) as {
       entries: Record<string, { name: string; comment?: string; content: string }>;
     };
-    expect(JSON.parse(preview.value.text)).toEqual(saved);
+    expect(preview.value.text).toBe(source);
+    expect(Object.values(saved.entries).map((entry) => entry.name)).toEqual(names);
     expect(saved.entries.one).toEqual({
       name: "[工坊][DLC][角色][Names]Library",
       comment: "[工坊][DLC][角色][Names]Library",

@@ -1,8 +1,8 @@
 import { KeyRound } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
-import { copyToClipboard } from "../../lib/clipboard";
+import { useCopyFeedback } from "../../hooks/useCopyFeedback";
 import { AgentSubmissionLinks, buildAgentStarterPrompt, CopyableCodeBlock } from "../account/AgentSubmissionLinks";
 
 const CARD_CLASS = "rounded-2xl border border-border-strong bg-surface-raised p-5 shadow-md sm:p-6";
@@ -38,35 +38,15 @@ export function AgentSkillToolPanel({
   canManageToken?: boolean;
   onOpenSubmissionToken?: () => void;
 }) {
-  const [promptCopied, setPromptCopied] = useState(false);
   const [copyError, setCopyError] = useState<string | null>(null);
-  const timerRef = useRef<number | null>(null);
 
   const origin = typeof window !== "undefined" ? window.location.origin : "";
   const starterPrompt = buildAgentStarterPrompt(origin);
 
-  const clearTimer = useCallback(() => {
-    if (timerRef.current !== null) {
-      window.clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-  }, []);
-
-  useEffect(() => () => clearTimer(), [clearTimer]);
-
+  const { copy, copyState } = useCopyFeedback(starterPrompt);
   const handleCopyPrompt = async () => {
     setCopyError(null);
-    const ok = await copyToClipboard(starterPrompt);
-    if (!ok) {
-      setCopyError("复制失败，请直接拖动选中下方文本复制。");
-      return;
-    }
-    clearTimer();
-    setPromptCopied(true);
-    timerRef.current = window.setTimeout(() => {
-      setPromptCopied(false);
-      timerRef.current = null;
-    }, 2000);
+    if ((await copy(starterPrompt)) === false) setCopyError("复制失败，请直接拖动选中下方文本复制。");
   };
 
   return (
@@ -100,7 +80,7 @@ export function AgentSkillToolPanel({
         <CopyableCodeBlock
           label="提示词模板"
           value={starterPrompt}
-          copied={promptCopied}
+          copied={copyState === "copied"}
           onCopy={() => void handleCopyPrompt()}
           multiline
         />

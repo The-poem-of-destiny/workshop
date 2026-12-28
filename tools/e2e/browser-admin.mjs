@@ -1,6 +1,6 @@
 import { assert, closeContext, sleep, tokens } from "./harness.mjs";
 
-async function checkOwnerAdminTools(ctx) {
+async function checkOwnerAdminTools(ctx, otherProjectId) {
   const { base, browser, observePage, screenshot, check } = ctx;
 
   await check("browser owner admin tools", async () => {
@@ -49,6 +49,7 @@ async function checkOwnerAdminTools(ctx) {
       "admin index separates primary and included types",
     );
     await screenshot(page, "admin-project-taxonomy");
+    await checkSupersededDetail(page, indexedProject, otherProjectId);
 
     const search = page.getByRole("textbox", { name: "搜索" });
     await search.fill("  E2E Project  ");
@@ -78,6 +79,44 @@ async function checkOwnerAdminTools(ctx) {
   });
 }
 
+async function checkSupersededDetail(page, current, otherProjectId) {
+  const path = `**/api/v1/projects/${otherProjectId}`;
+  const release = Promise.withResolvers();
+  await page.route(
+    path,
+    async (route) => {
+      await release.promise;
+      await route.continue();
+    },
+    { times: 1 },
+  );
+  try {
+    const open = (row) => row.getByRole("button", { name: "查看详情", exact: true }).click();
+    await Promise.all([
+      page.waitForRequest(path),
+      open(page.locator(".project-list .member-row").filter({ hasText: "E2E Sort" })),
+    ]);
+    await open(current);
+    const dialog = page.getByRole("dialog", { name: "E2E Project", exact: true });
+    const note = dialog.getByRole("textbox", { name: "本版体验文字" });
+    await note.fill("正在编辑第二件作品");
+    const response = page.waitForResponse(path);
+    release.resolve();
+    const stale = await response;
+    await stale.finished();
+    await page.evaluate(() => new Promise((paint) => requestAnimationFrame(() => requestAnimationFrame(paint))));
+    assert(
+      stale.ok() && (await dialog.isVisible()) && (await note.inputValue()) === "正在编辑第二件作品",
+      "a late successful lookup cannot discard the next project's note",
+    );
+    await note.fill("");
+    await dialog.getByRole("button", { name: "关闭", exact: true }).click();
+    await dialog.waitFor({ state: "hidden" });
+  } finally {
+    release.resolve();
+  }
+}
+
 async function checkProjectWriteRecovery(page, row, search) {
   const list = "**/admin/projects?*";
   const searchButton = page.getByRole("button", { name: "搜索项目", exact: true });
@@ -93,34 +132,55 @@ async function checkProjectWriteRecovery(page, row, search) {
   const project = data.items.find((item) => item.title === "E2E Project");
   const path = `**/api/v1/projects/${project.id}`;
   // Simulate writes locally so later journeys can keep using this published fixture.
-  const version = project.rowVersion + 1;
-  await page.route(
-    `${path}/archive`,
-    (route) => route.fulfill({ json: { rowVersion: version, archivedAt: new Date().toISOString() } }),
-    { times: 1 },
-  );
-  const release = Promise.withResolvers();
-  let listHandled = false;
-  await page.route(list, async (route) => {
-    if (listHandled) return route.continue();
-    listHandled = true;
-    await release.promise;
-    if (page.isClosed()) return;
-    await route.fulfill({ json: data });
+  const version = project.rowVersion + 3;
+  const newer = { ...project, rowVersion: version - 1, author: { ...project.author, name: "Newer author" } };
+  const writes = [];
+  const releaseArchive = Promise.withResolvers();
+  await page.route(`${path}/archive`, async (route) => {
+    const req = route.request();
+    writes.push([req.headers()["if-match"], req.postDataJSON().archived]);
+    if (writes.length > 2) return route.abort();
+    const first = writes.length === 1;
+    if (first) await releaseArchive.promise;
+    await route.fulfill({ json: { rowVersion: first ? version - 2 : version, archivedAt: new Date().toISOString() } });
   });
-  const [request] = await Promise.all([
-    page.waitForRequest((req) => new URL(req.url()).pathname === "/api/v1/admin/projects"),
-    searchButton.click(),
-  ]);
+  // Let the newer search render before the older archive receipt.
+  const searchOnce = async () => {
+    const held = Promise.withResolvers();
+    await page.route(list, (route) => held.resolve(route), { times: 1 });
+    await Promise.all([page.waitForRequest(list), searchButton.click()]);
+    return held.promise;
+  };
+  const newerAuthor = row.locator("small").filter({ hasText: newer.author.name });
+  const early = await searchOnce();
+  try {
+    await action("归档").click();
+    await Promise.all([page.waitForRequest(`${path}/archive`), confirm("确认执行")]);
+    await early.fulfill({ json: { items: [newer] } });
+    await newerAuthor.waitFor();
+  } finally {
+    releaseArchive.resolve();
+  }
+  await page.getByRole("dialog").waitFor({ state: "hidden" });
+  assert(
+    (await action("归档").isVisible()) && (await newerAuthor.isVisible()),
+    "older archive receipt cannot overwrite the newer search",
+  );
+  // The reverse order must still discard a search that predates the write.
+  const late = await searchOnce();
   try {
     await action("归档").click();
     await confirm("确认执行");
     await action("取消归档").waitFor();
   } finally {
-    release.resolve();
+    await late.fulfill({ json: data });
   }
-  await (await request.response()).finished();
-  await searchButton.waitFor();
+  await (await late.request().response()).finished();
+  assert(
+    writes.length === 2 &&
+      writes.every(([match, archived], i) => match === String(project.rowVersion + 2 * i) && archived === true),
+    "each archive uses the latest displayed row version exactly once",
+  );
   const draft = "x".repeat(81);
   await search.fill(draft);
   let deletes = 0;
@@ -166,7 +226,7 @@ async function checkReviewRecheckSelection({ base, browser, observePage, check }
     await observePage(page);
     // Hold the recheck response without modifying submissions used by the later decision checks.
     const path = "**/api/v1/admin/submissions/*/recheck";
-    const release = Promise.withResolvers();
+    let release = Promise.withResolvers();
     await page.route(path, async (route) => {
       await release.promise;
       await route.fulfill({ json: { ok: true, status: "queued" } });
@@ -198,6 +258,28 @@ async function checkReviewRecheckSelection({ base, browser, observePage, check }
     assert((await baseline.textContent()) === original, "a different submission retains its comparison");
 
     const recheck = task.getByRole("button", { name: "重新检查" });
+    // Reopen the same submission before its recheck is accepted. Its older evidence
+    // request must not cover the new report with an error while allowing a decision.
+    await page.clock.install();
+    release = Promise.withResolvers();
+    const [posted] = await Promise.all([page.waitForRequest(path), recheck.click()]);
+    const detailUrl = posted.url().replace(/\/recheck$/, "");
+    const evidence = Promise.withResolvers();
+    const older = page.waitForResponse(detailUrl);
+    await page.route(detailUrl, async (route) => {
+      await evidence.promise;
+      await route.continue();
+    });
+    await first.click();
+    await page.getByRole("dialog", { name: /^审核 · E2E Pending ·/ }).waitFor();
+    const second = queue.filter({ hasText: "E2E Approve" });
+    await second.click();
+    await page.getByRole("dialog", { name: "审核任务", exact: true }).waitFor();
+    release.resolve();
+    await second.getByText(/排队中/).waitFor();
+    evidence.resolve();
+    await (await older).finished();
+    assert((await task.locator(".review-facts").count()) === 1, "the requeued submission retains frozen evidence");
     const comparison = Promise.withResolvers();
     const diffPath = "**/api/v1/admin/submissions/*/diff";
     let diffHandled = false;
@@ -219,8 +301,6 @@ async function checkReviewRecheckSelection({ base, browser, observePage, check }
       detail.submission.routeGate = "pass";
       await route.fulfill({ response, json: detail });
     });
-    await page.clock.install();
-    await recheck.click();
     await baseline.waitFor({ state: "hidden" });
     assert(await approveButton.isDisabled(), "the selected recheck blocks approval");
     assert(await rejectButton.isDisabled(), "the selected recheck blocks rejection");
@@ -414,7 +494,7 @@ async function checkAdminRejects(ctx, state) {
 }
 
 export async function runAdminReviewChecks(ctx, state) {
-  await checkOwnerAdminTools(ctx);
+  await checkOwnerAdminTools(ctx, state.mixedProject.id);
   await checkReviewRecheckSelection(ctx);
   await checkAdminApproves(ctx, state);
   await checkAdminRejects(ctx, state);

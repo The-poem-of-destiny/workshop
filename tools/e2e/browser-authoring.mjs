@@ -1,9 +1,14 @@
 import { checkImageReplacement } from "./browser-author-cover.mjs";
 import { checkMixedTokenEstimate, mixedTokenWorldbook } from "./browser-token-estimates.mjs";
+import { checkReopenAfterRevisionUpload } from "./browser-upload-recovery.mjs";
 import {
+  checkFailedLogout,
   checkMarkdownToolbarAndUndo,
   checkSubmissionTokenJump,
   checkUnfinishedDependencyLocate,
+  checkUnloadOnInput,
+  openEditorTab,
+  selectJsonFile,
 } from "./browser-workbench-ux.mjs";
 import { assert, closeContext, sleep, tokens } from "./harness.mjs";
 
@@ -12,7 +17,7 @@ async function createClassifiedDraft(page) {
   await page.locator(".workspace-projects").getByRole("button", { name: "新建项目", exact: true }).click();
   const create = page.getByRole("region", { name: "新建项目", exact: true });
   await create.waitFor({ state: "visible" });
-  await create.getByRole("textbox", { name: "标题", exact: true }).fill("E2E Taxonomy Draft");
+  await checkFailedLogout(page, create.getByRole("textbox", { name: "标题", exact: true }));
   assert(
     await create.getByRole("button", { name: "创建草稿", exact: true }).isDisabled(),
     "primary classification is mandatory",
@@ -55,13 +60,6 @@ async function createClassifiedDraft(page) {
   return created.project.id;
 }
 
-async function openEditorTab(editor, label) {
-  await editor
-    .getByRole("tab", { name: new RegExp(`^${label}`) })
-    .first()
-    .click();
-}
-
 async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
   let editor = page.getByRole("region", { name: "E2E Taxonomy Draft · 编辑项目", exact: true });
   await editor.waitFor({ state: "visible", timeout: 10_000 });
@@ -72,7 +70,7 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
       .getAttribute("aria-selected")) === "true",
     "newly created draft opens directly on the version and files tab",
   );
-  await checkUnfinishedDependencyLocate(editor, openEditorTab);
+  await checkUnfinishedDependencyLocate(editor);
   await openEditorTab(editor, "作品资料");
   await editor.getByRole("combobox", { name: "主要分类（必选）", exact: true }).selectOption("玩法机制");
   const editIncluded = editor.getByRole("group", { name: "包含的其他类型（可选）", exact: true });
@@ -101,11 +99,8 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
     patch.tags.length === 2 && patch.tags.includes("cbz") && !patch.tags.includes("中型"),
     "edit preserves stored custom abbreviations while removing a chosen tag",
   );
-  await page.waitForFunction(() =>
-    [...document.querySelectorAll("button")].some(
-      (button) => button.textContent?.trim() === "保存草稿" && !button.disabled,
-    ),
-  );
+  await editor.getByRole("button", { name: "核对送审", exact: true, disabled: false }).waitFor();
+  assert(await editor.getByRole("button", { name: "保存草稿", exact: true }).isDisabled(), "no edits left to save");
   await editor.getByRole("button", { name: "返回我的项目", exact: true }).click();
   await editor.waitFor({ state: "hidden" });
   await page.reload({ waitUntil: "networkidle" });
@@ -125,7 +120,7 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
 
   const review = editor.getByRole("button", { name: "核对送审", exact: true });
   await checkMarkdownToolbarAndUndo(page, editor);
-  await checkSubmissionTokenJump(page, editor, openEditorTab, review);
+  await checkSubmissionTokenJump(page, editor, review);
   await review.click();
   const emptyChecklist = page.getByRole("dialog", { name: "核对发版清单并送审", exact: true });
   await emptyChecklist.waitFor({ state: "visible" });
@@ -138,11 +133,7 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
   await emptyChecklist.waitFor({ state: "hidden" });
   const savedZoom = await checkImageReplacement(page, editor);
   await openEditorTab(editor, "版本更新与文件");
-  await editor.locator("#worldbook-file").setInputFiles({
-    name: "e2e-book.json",
-    mimeType: "application/json",
-    buffer: Buffer.from(JSON.stringify(mixedTokenWorldbook)),
-  });
+  await selectJsonFile(editor, "worldbook", "e2e-book.json", mixedTokenWorldbook);
   await editor
     .getByRole("region", { name: "世界书" })
     .getByRole("button", { name: /^查看明细/ })
@@ -241,8 +232,9 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
   const normal = editor.getByRole("textbox", { name: /测试世界书条目 常态下限或单值$/ });
   await normal.fill("23");
   await openEditorTab(editor, "版本更新与文件");
-  const buffer = Buffer.from(JSON.stringify({ entries: [{ uid: 1, comment: "替换条目", content: "另一段正文" }] }));
-  await editor.locator("#worldbook-file").setInputFiles({ name: "other.json", mimeType: "application/json", buffer });
+  await selectJsonFile(editor, "worldbook", "other.json", {
+    entries: [{ uid: 1, comment: "替换条目", content: "另一段正文" }],
+  });
   const cancel = editor.getByRole("button", { name: "撤销 other.json" });
   await cancel.waitFor();
   await openEditorTab(editor, "进阶声明");
@@ -288,9 +280,13 @@ async function checkReviewRefreshRace(page, entry) {
   const checking = { json: { items: [pending] } };
   await page.reload({ waitUntil: "networkidle" });
   await page.route(path, (route) => route.fulfill(checking));
+  // Keep both reads on the same snapshot. A real approval in history would
+  // trigger a separate editor refresh before the list polling race below.
+  const history = `**/api/v1/me/projects/${entry.project.id}/submissions`;
+  await page.route(history, (route) => route.fulfill({ json: { items: [pending.latestSubmission] } }), { times: 1 });
   await page.getByRole("button", { name: "我的项目", exact: true }).click();
   const row = page.locator(".workspace-project-row").filter({ hasText: "E2E Pending" });
-  await row.getByText("审核中", { exact: true }).click();
+  await Promise.all([page.waitForResponse(history), row.getByText("审核中", { exact: true }).click()]);
   const editor = page.getByRole("region", { name: "E2E Pending · 编辑项目", exact: true });
   await editor.waitFor();
   await page.unroute(path);
@@ -340,29 +336,8 @@ export async function runAuthorReviseRejectedCheck(ctx, state) {
         return input instanceof HTMLInputElement && !input.disabled;
       });
     await fileInputReady();
-    const [revisionResponse, uploadResponse] = await Promise.all([
-      page.waitForResponse(
-        (response) => response.url().endsWith("/versions") && response.request().method() === "POST",
-      ),
-      page.waitForResponse((response) => {
-        const url = new URL(response.url());
-        return /\/files\/worldbook$/.test(url.pathname) && response.request().method() === "PUT";
-      }),
-      page
-        .locator('input[type="file"][accept*=".json"]')
-        .first()
-        .setInputFiles({
-          name: "worldbook.json",
-          mimeType: "application/json",
-          buffer: Buffer.from(JSON.stringify({ entries: [{ uid: 2, key: ["revised"], content: "revised pending" }] })),
-        })
-        .then(() => page.getByRole("button", { name: "保存世界书", exact: true }).click()),
-    ]);
-    assert(
-      revisionResponse.status() === 201,
-      `successor response ${revisionResponse.status()}: ${await revisionResponse.text()}`,
-    );
-    assert(uploadResponse.ok(), `revision upload ${uploadResponse.status()}: ${await uploadResponse.text()}`);
+    await checkReopenAfterRevisionUpload(page, pendingEditor);
+    await openEditorTab(pendingEditor, "版本更新与文件");
     await fileInputReady();
     await page.getByRole("button", { name: "核对送审", exact: true }).click();
     const [submitResponse] = await Promise.all([
@@ -390,8 +365,80 @@ export async function runAuthorReviseRejectedCheck(ctx, state) {
     );
     assert(entry?.latestSubmission?.checkStatus === "done", "resubmit checker completed");
     await checkReviewRefreshRace(page, entry);
+    await checkInterruptedDraftSave(page, entry);
     await closeContext(context);
   });
+}
+
+// Reuse the approved project. The first edit forks a draft while an older list
+// is in flight. Lose both receipts after the Worker actually committed.
+async function checkInterruptedDraftSave(page, entry) {
+  const id = entry.project.id;
+  const list = "**/api/v1/me/projects";
+  const release = Promise.withResolvers();
+  await page.route(
+    list,
+    async (route) => {
+      await release.promise;
+      await route.fulfill({ json: { items: [entry] } });
+    },
+    { times: 1 },
+  );
+  const writes = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/projects/" + id) && request.method() !== "GET") writes.push(request.method());
+  });
+  for (const path of ["/versions", ""]) {
+    await page.route(
+      "**/projects/" + id + path,
+      async (route) => {
+        const committed = await route.fetch();
+        assert(committed.ok(), "committed before losing receipt: " + committed.status());
+        await route.fulfill({ status: 504, body: "lost receipt" });
+      },
+      { times: 1 },
+    );
+  }
+
+  const editor = page.getByRole("region", { name: "E2E Pending · 编辑项目", exact: true });
+  const save = editor.getByRole("button", { name: "保存草稿", disabled: false });
+  const summary = editor.getByRole("textbox", { name: /卡片简介/ });
+  try {
+    await Promise.all([page.waitForRequest(list), page.getByRole("button", { name: "刷新", exact: true }).click()]);
+    await page.locator(".workspace-project-row").filter({ hasText: "E2E Pending" }).click();
+    await summary.fill("新草稿简介");
+    await openEditorTab(editor, "版本更新与文件");
+    await selectJsonFile(editor, "worldbook", "pending.json", {
+      entries: [{ uid: 1, key: ["new"], content: "新稿" }],
+    });
+    await editor.getByRole("button", { name: "撤销 pending.json" }).waitFor();
+    await save.click();
+    await editor.getByRole("button", { name: "核对新版本" }).click();
+    await save.waitFor();
+    const late = page.waitForResponse(list);
+    release.resolve();
+    await (await late).finished();
+  } finally {
+    release.resolve();
+  }
+  await openEditorTab(editor, "作品资料");
+  assert(
+    (await summary.inputValue()) === "新草稿简介" && writes.join() === "POST",
+    "late list preserves the unsaved edit",
+  );
+  await save.click();
+  await editor.getByRole("button", { name: "核对保存结果" }).click();
+  await save.waitFor();
+  await openEditorTab(editor, "版本更新与文件");
+  await editor.getByRole("button", { name: "撤销 pending.json" }).waitFor();
+  assert(writes.join() === "POST,PATCH", "metadata verification cannot replay the write or start an upload");
+  const [upload] = await Promise.all([
+    page.waitForResponse(
+      (response) => response.url().endsWith("/files/worldbook") && response.request().method() === "PUT",
+    ),
+    save.click(),
+  ]);
+  assert(upload.ok() && writes.join() === "POST,PATCH,PUT", "explicit save only uploads the remaining file");
 }
 
 async function checkPendingMembership(page, collectionId, deletedId, api) {
@@ -400,6 +447,8 @@ async function checkPendingMembership(page, collectionId, deletedId, api) {
   const editor = page.getByRole("region", { name: "E2E Taxonomy Draft · 编辑项目", exact: true });
   await openEditorTab(editor, "合集、记录与管理");
   const membership = editor.getByRole("checkbox", { name: /E2E 系列合集/ });
+  await checkUnloadOnInput(membership, () => membership.check(), true);
+  await checkUnloadOnInput(membership, () => membership.uncheck(), false);
   await membership.check();
   const obsolete = editor.getByRole("checkbox", { name: /E2E 临时合集/ });
   await obsolete.check();
@@ -442,7 +491,7 @@ async function checkPendingMembership(page, collectionId, deletedId, api) {
   assert(updated.ok(), "membership can be saved separately");
   const submitted = updated.request().postDataJSON().collectionIds;
   assert(submitted.includes(collectionId) && !submitted.includes(deletedId), "only viable choices submitted");
-  await editor.getByRole("button", { name: "保存草稿", disabled: false }).waitFor();
+  await editor.getByRole("button", { name: "核对送审", exact: true, disabled: false }).waitFor();
   assert(
     await editor.getByRole("button", { name: "保存合集归属" }).isDisabled(),
     "a confirmed membership is no longer dirty",
@@ -722,7 +771,11 @@ export async function runAuthorCollectionCheck(ctx) {
       collectionBadge.click(),
     ]);
     assert(collectionCatalogueRes.ok(), "collection filter query succeeds");
-    await page.getByRole("region", { name: "作品合集展示", exact: true }).waitFor({ state: "visible" });
+    const banner = page.getByRole("region", { name: "作品合集展示", exact: true });
+    await banner.waitFor();
+    assert(new URL(page.url()).pathname === "/collections/" + createdCollection.id, "collection URL has the public id");
+    await page.reload();
+    await banner.getByRole("heading", { name: /E2E 系列合集/ }).waitFor();
     await page.getByRole("searchbox", { name: "搜索" }).fill("");
     await page.waitForFunction(() => document.querySelectorAll(".card").length === 2);
     await page.getByRole("button", { name: "返回全部作品", exact: true }).click();
@@ -739,13 +792,43 @@ async function checkWithdrawalWithExistingDraft(page, editor) {
   await editor.getByRole("button", { name: /^预计转人工 / }).waitFor();
   await button("核对送审").click();
   await button("忽略阻断，提交人工审核").click();
-  const [created] = await Promise.all([
-    page.waitForResponse((r) => r.url().endsWith("/versions") && r.request().method() === "POST"),
-    button("新建版本").click(),
-  ]);
-  const { versionId } = await created.json();
+  // A lost withdrawal must turn confirmation into a read. Keep the actual
+  // submission pending so the author can choose to start a separate version.
+  const writes = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && /\/(withdraw|versions)$/.test(request.url()))
+      writes.push(request.url().split("/").at(-1));
+  });
+  await page.route("**/withdraw", (route) => route.fulfill({ status: 504, body: "lost withdrawal" }), { times: 1 });
+  await button("撤回审核并继续修改").click();
+  await button("确认撤回并修改").click();
+  await button("刷新项目").waitFor();
+  await button("取消").click();
+  await openEditorTab(editor, "合集、记录与管理");
+  await button("撤回这次提交").click();
+  await button("刷新项目").click();
+  await button("刷新项目").waitFor({ state: "hidden" });
+  assert(writes.join() === "withdraw", "refresh must not withdraw again or create a draft");
+
+  let versionId;
+  await page.route(
+    "**/versions",
+    async (route) => {
+      const created = await route.fetch();
+      assert(created.status() === 201, "new version committed");
+      versionId = (await created.json()).versionId;
+      await route.fulfill({ status: 504, body: "lost version receipt" });
+    },
+    { times: 1 },
+  );
+  await button("新建版本").click();
+  await button("核对新版本").click();
   const reuse = button("撤回并继续编辑现有草稿");
   await reuse.waitFor();
+  assert(
+    writes.join() === "withdraw,versions",
+    "verification must preserve the pending review and create only one version",
+  );
   await openEditorTab(editor, "合集、记录与管理");
   const pending = editor.locator(".submission-item").first();
   const submittedAt = await pending.getByText(/^提交于 /).textContent();
@@ -763,18 +846,12 @@ async function checkWithdrawalWithExistingDraft(page, editor) {
   const summary = editor.getByRole("textbox", { name: /卡片简介/ });
   await summary.fill("下一版未保存的简介");
   await openEditorTab(editor, "版本更新与文件");
-  await editor.locator("#worldbook-file").setInputFiles({
-    name: "next-draft.json",
-    mimeType: "application/json",
-    buffer: Buffer.from(
-      JSON.stringify({
-        entries: [
-          { uid: 2, comment: "草稿条目", content: "正文" },
-          { uid: 3, comment: "保留条目", content: "正文" },
-          { uid: 4, comment: "备用条目", content: "正文" },
-        ],
-      }),
-    ),
+  await selectJsonFile(editor, "worldbook", "next-draft.json", {
+    entries: [
+      { uid: 2, comment: "草稿条目", content: "正文" },
+      { uid: 3, comment: "保留条目", content: "正文" },
+      { uid: 4, comment: "备用条目", content: "正文" },
+    ],
   });
   await editor
     .getByText(/next-draft\.json/)
@@ -868,6 +945,13 @@ export async function runWithdrawAndDeleteCheck(ctx) {
     const titleBox = editor.getByRole("textbox", { name: "标题", exact: true });
     await editor.waitFor({ state: "visible" });
     assert(await titleBox.isDisabled(), "editor is frozen while submission is pending review");
+    let versions = 0;
+    page.on("request", (request) => {
+      if (request.method() === "POST" && request.url().endsWith("/versions")) versions++;
+    });
+    await page.route("**/me/projects", (route) => route.fulfill({ status: 503, body: "list unavailable" }), {
+      times: 1,
+    });
     await editor.getByRole("button", { name: "撤回审核并继续修改", exact: true }).click();
     const [withdrawRes, versionRes] = await Promise.all([
       page.waitForResponse((response) => response.url().endsWith("/withdraw")),
@@ -877,8 +961,10 @@ export async function runWithdrawAndDeleteCheck(ctx) {
       page.getByRole("button", { name: "确认撤回并修改", exact: true }).click(),
     ]);
     assert(withdrawRes.ok() && versionRes.status() === 201, "withdraw-and-revise withdraws and opens successor");
+    await editor.getByRole("button", { name: "核对新版本" }).click();
     const titleHandle = await titleBox.elementHandle();
     await page.waitForFunction((el) => el instanceof HTMLInputElement && !el.disabled, titleHandle);
+    assert(versions === 1, "reloading after a confirmed fork cannot create a second draft");
     await checkWithdrawalWithExistingDraft(page, editor);
 
     await openEditorTab(editor, "合集、记录与管理");

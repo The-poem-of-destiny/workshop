@@ -5,21 +5,57 @@ import {
   isEventSignalBusPath,
   type VariableScope,
   type VariableUsageEntry,
+  type VariableWriteRisk,
   variableEntryKey,
 } from "@workshop/domain";
 import { clsx } from "clsx";
 import { Badge } from "../../components/ui/badge";
 import { variableRiskBadgeLabel, variableRiskBadgeTone } from "./variableRiskLabels";
 
-const SCOPE_LABELS: Record<VariableScope, string> = {
+export const SCOPE_LABELS: Record<VariableScope, string> = {
   stat_data: "角色状态",
   chat: "对话变量",
   message: "消息变量",
   global: "全局变量",
 };
 
-function entryRiskRank(entry: VariableUsageEntry): number {
-  const risk = classifyVariableWriteRisk(entry);
+export function VariableFacts({
+  entry,
+  risk,
+  showScope,
+}: {
+  entry: VariableUsageEntry;
+  risk: VariableWriteRisk | null;
+  showScope?: boolean;
+}) {
+  return (
+    <>
+      {" "}
+      <span
+        className={clsx("w-7 shrink-0 text-[11px] font-medium", entry.access === "write" ? "text-warning" : "text-dim")}
+      >
+        {entry.access === "write" ? "修改" : "读取"}
+      </span>
+      <code className="rounded bg-surface-muted px-1.5 py-0.5 font-mono text-xs text-ink [overflow-wrap:anywhere]">
+        {entry.path === "*"
+          ? entry.scope === "stat_data"
+            ? "全部游戏状态（*）"
+            : `${SCOPE_LABELS[entry.scope]}（*）`
+          : entry.path}
+      </code>
+      {showScope && entry.scope !== "stat_data" ? (
+        <span className="text-[11px] text-dim">{SCOPE_LABELS[entry.scope]}</span>
+      ) : null}
+      {risk ? (
+        <Badge tone={variableRiskBadgeTone(risk)} size="xs">
+          {variableRiskBadgeLabel(risk)}
+        </Badge>
+      ) : null}
+    </>
+  );
+}
+
+function entryRiskRank(entry: VariableUsageEntry, risk: VariableWriteRisk | null): number {
   if (risk?.tier === "red") return 0;
   if (risk?.tier === "high_yellow") return 1;
   if (risk?.tier === "yellow") return 2;
@@ -32,7 +68,12 @@ export function ProjectVariableUsage({ value }: { value: VariableUsageContract |
 
   const groups = groupVariableUsage(value.entries).map((group) => ({
     ...group,
-    entries: [...group.entries].sort((left, right) => entryRiskRank(left) - entryRiskRank(right)),
+    entries: group.entries
+      .map((entry) => {
+        const risk = classifyVariableWriteRisk(entry);
+        return { entry, risk, rank: entryRiskRank(entry, risk) };
+      })
+      .sort((left, right) => left.rank - right.rank),
   }));
   const writeCount = value.entries.filter((entry) => entry.access === "write").length;
   const readCount = value.entries.length - writeCount;
@@ -86,31 +127,11 @@ export function ProjectVariableUsage({ value }: { value: VariableUsageContract |
               {group.kind === "custom" ? <span className="text-[11px] text-accent-strong">扩展新增</span> : null}
             </div>
             <ul className="m-0 grid list-none gap-1.5 p-0">
-              {group.entries.map((entry) => {
-                const risk = classifyVariableWriteRisk(entry);
+              {group.entries.map(({ entry, risk }) => {
                 const isSignalBus = isEventSignalBusPath(entry);
                 return (
                   <li key={variableEntryKey(entry)} className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-                    <span
-                      className={clsx(
-                        "w-7 shrink-0 text-[11px] font-medium",
-                        entry.access === "write" ? "text-warning" : "text-dim",
-                      )}
-                    >
-                      {entry.access === "write" ? "修改" : "读取"}
-                    </span>
-                    <code className="rounded bg-surface-muted px-1.5 py-0.5 font-mono text-xs text-ink [overflow-wrap:anywhere]">
-                      {entry.path === "*"
-                        ? entry.scope === "stat_data"
-                          ? "全部游戏状态（*）"
-                          : `${SCOPE_LABELS[entry.scope]}（*）`
-                        : entry.path}
-                    </code>
-                    {risk ? (
-                      <Badge tone={variableRiskBadgeTone(risk)} size="xs">
-                        {variableRiskBadgeLabel(risk)}
-                      </Badge>
-                    ) : null}
+                    <VariableFacts entry={entry} risk={risk} />
                     {isSignalBus ? <span className="text-[11px] text-dim">共享信号总线</span> : null}
                     {entry.note ? <span className="text-xs text-muted">{entry.note}</span> : null}
                   </li>

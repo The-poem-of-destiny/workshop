@@ -1,8 +1,10 @@
 import type {
+  InstallAmbiguousRepair,
   InstallAmbiguousRepairKind,
   InstallAnomalyKind,
   InstallCompletion,
   InstallConfirmOptions,
+  InstallConflictTargetRef,
   InstallDiff,
   InstallDuplicateCollision,
   InstallInstance,
@@ -21,14 +23,21 @@ import type {
   ManualContentScope,
   WorldbookTokenEstimateContract,
 } from "@workshop/contracts";
-
 import type {
   MANUAL_ASSOCIATION_PROTOCOL as HostManualProtocol,
   INSTALL_WRITE_PROTOCOL as HostWriteProtocol,
 } from "@workshop/contracts/install";
 import { parseAuthorTokenEstimate } from "@workshop/domain";
 import { DiagnosticError } from "./api-errors";
-import { createHostTransport, isTauriHostOrigin, isTrustedHostSource, parseHostOrigin } from "./host-transport";
+import {
+  createHostTransport,
+  type HostMethod,
+  isTauriHostOrigin,
+  isTrustedHostSource,
+  parseHostOrigin,
+} from "./host-transport";
+import { bool, list, maybeText, member, nullable, nullableText, optional, shape, strings, text } from "./host-values";
+import { isNonNegativeInt, isRecord } from "./isRecord";
 
 export { isTauriHostOrigin, isTrustedHostSource, parseHostOrigin };
 
@@ -126,270 +135,174 @@ export async function openDeviceLoginUrl(
   return Boolean(fallbackOpen(url, "_blank"));
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
+const isInstallAction = member<InstallIntent["action"]>({
+  install: true,
+  update: true,
+  uninstall: true,
+  migrate: true,
+});
+const isInstallLocation = shape<InstallLocation>({ worldbook: nullableText, character: nullableText });
+const isWorldbookTokenEstimate = shape<WorldbookTokenEstimateContract>({
+  schemaVersion: (value): value is 1 => value === 1,
+  constantTokens: isNonNegativeInt,
+  conditionalTokens: isNonNegativeInt,
+  disabledTokens: isNonNegativeInt,
+  constantCount: isNonNegativeInt,
+  conditionalCount: isNonNegativeInt,
+  disabledCount: isNonNegativeInt,
+  hasEjs: bool,
+  ejsEntryCount: isNonNegativeInt,
+});
+const isInstallTokenSummary = shape<InstallTokenSummary>({
+  total: isWorldbookTokenEstimate,
+  installed: isWorldbookTokenEstimate,
+  other: isWorldbookTokenEstimate,
+});
 
-function isInstallAction(value: unknown): value is InstallIntent["action"] {
-  return value === "install" || value === "update" || value === "uninstall" || value === "migrate";
-}
-
-function isInstallLocation(value: unknown): value is InstallLocation {
-  return (
-    isRecord(value) &&
-    (typeof value.worldbook === "string" || value.worldbook === null) &&
-    (typeof value.character === "string" || value.character === null)
-  );
-}
-
-function isNonNegativeInt(value: unknown): value is number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
-}
-
-function isWorldbookTokenEstimate(value: unknown): value is WorldbookTokenEstimateContract {
-  return (
-    isRecord(value) &&
-    value.schemaVersion === 1 &&
-    isNonNegativeInt(value.constantTokens) &&
-    isNonNegativeInt(value.conditionalTokens) &&
-    isNonNegativeInt(value.disabledTokens) &&
-    isNonNegativeInt(value.constantCount) &&
-    isNonNegativeInt(value.conditionalCount) &&
-    isNonNegativeInt(value.disabledCount) &&
-    typeof value.hasEjs === "boolean" &&
-    isNonNegativeInt(value.ejsEntryCount)
-  );
-}
-
-function isInstallTokenSummary(value: unknown): value is InstallTokenSummary {
-  return (
-    isRecord(value) &&
-    isWorldbookTokenEstimate(value.total) &&
-    isWorldbookTokenEstimate(value.installed) &&
-    isWorldbookTokenEstimate(value.other)
-  );
-}
-
-function isInstallInstance(value: unknown): value is InstallInstance {
-  return (
-    isRecord(value) &&
-    typeof value.instanceId === "string" &&
-    typeof value.projectId === "string" &&
-    typeof value.version === "string" &&
-    isInstallLocation(value.location) &&
-    (value.source === "native" || value.source === "legacy") &&
-    (value.state === "clean" || value.state === "localChanged" || value.state === "baselineUnknown") &&
-    isNonNegativeInt(value.entryCount) &&
-    isNonNegativeInt(value.regexCount) &&
-    (value.startCount === undefined || isNonNegativeInt(value.startCount)) &&
-    (value.enabledRegexCount === undefined || isNonNegativeInt(value.enabledRegexCount)) &&
-    (value.tokenEstimate === undefined || isWorldbookTokenEstimate(value.tokenEstimate)) &&
-    (value.authorTokenEstimate === undefined ||
-      value.authorTokenEstimate === null ||
-      parseAuthorTokenEstimate(value.authorTokenEstimate) !== null)
-  );
-}
-
-const VALID_AMBIGUOUS_REPAIR_KIND_MAP: Record<InstallAmbiguousRepairKind, true> = {
-  "rebuild-index": true,
-  "remove-book-entry": true,
-  "remove-book-group": true,
-  "remove-regex": true,
-  "recover-record": true,
-  "clear-pending": true,
-  "prune-records": true,
-  "remove-start-pack": true,
-  "reset-start-container": true,
+// Older scripts omit startCount and both scan scope markers, including in nested snapshots.
+type WireInstance = Omit<InstallInstance, "startCount"> & { startCount?: number };
+type WireScan = Omit<InstallScan, "instances" | "scope"> & {
+  instances: WireInstance[];
+  scope: Omit<InstallScan["scope"], "regex" | "otherCharacters"> &
+    Partial<Pick<InstallScan["scope"], "regex" | "otherCharacters">>;
 };
-const VALID_AMBIGUOUS_REPAIR_KINDS = new Set<string>(Object.keys(VALID_AMBIGUOUS_REPAIR_KIND_MAP));
-
-function isAmbiguousRepair(value: unknown): boolean {
-  return (
-    isRecord(value) &&
-    typeof value.id === "string" &&
-    typeof value.kind === "string" &&
-    VALID_AMBIGUOUS_REPAIR_KINDS.has(value.kind) &&
-    typeof value.label === "string" &&
-    typeof value.summary === "string" &&
-    (value.warning === undefined || typeof value.warning === "string") &&
-    (value.worldbook === undefined || typeof value.worldbook === "string") &&
-    (value.character === undefined || typeof value.character === "string") &&
-    (value.entryName === undefined || typeof value.entryName === "string") &&
-    (value.regexId === undefined || typeof value.regexId === "string") &&
-    (value.instanceId === undefined || typeof value.instanceId === "string")
-  );
-}
-
-function isInstallUnmanagedGroup(value: unknown): value is InstallUnmanagedGroup {
-  return (
-    isRecord(value) &&
-    typeof value.id === "string" &&
-    value.id.length > 0 &&
-    (value.kind === "worldbook" || value.kind === "regex") &&
-    isInstallLocation(value.location) &&
-    (typeof value.groupName === "string" || value.groupName === null) &&
-    isNonNegativeInt(value.entryCount) &&
-    isNonNegativeInt(value.enabledCount) &&
-    Array.isArray(value.entryNames) &&
-    value.entryNames.every((name) => typeof name === "string") &&
-    (value.tokenEstimate === undefined || isWorldbookTokenEstimate(value.tokenEstimate))
-  );
-}
-
-function isInstallDuplicateCollision(value: unknown): value is InstallDuplicateCollision {
-  return (
-    isRecord(value) &&
-    typeof value.token === "string" &&
-    value.token.length > 0 &&
-    (value.kind === "worldbook" || value.kind === "regex") &&
-    typeof value.location === "string" &&
-    value.location.length > 0 &&
-    typeof value.entryName === "string" &&
-    typeof value.ownerProjectId === "string" &&
-    value.ownerProjectId.length > 0 &&
-    typeof value.count === "number" &&
-    Number.isSafeInteger(value.count) &&
-    value.count >= 1
-  );
-}
-
+const isWireInstance = shape<WireInstance>({
+  instanceId: text,
+  projectId: text,
+  version: text,
+  location: isInstallLocation,
+  source: member({ native: true, legacy: true }),
+  state: member({ clean: true, localChanged: true, baselineUnknown: true }),
+  entryCount: isNonNegativeInt,
+  regexCount: isNonNegativeInt,
+  startCount: optional(isNonNegativeInt),
+  enabledRegexCount: optional(isNonNegativeInt),
+  tokenEstimate: optional(isWorldbookTokenEstimate),
+  authorTokenEstimate: optional(
+    nullable(
+      (value): value is NonNullable<InstallInstance["authorTokenEstimate"]> => parseAuthorTokenEstimate(value) !== null,
+    ),
+  ),
+});
+const isAmbiguousRepair = shape<InstallAmbiguousRepair>({
+  id: text,
+  kind: member<InstallAmbiguousRepairKind>({
+    "rebuild-index": true,
+    "remove-book-entry": true,
+    "remove-book-group": true,
+    "remove-regex": true,
+    "recover-record": true,
+    "clear-pending": true,
+    "prune-records": true,
+    "remove-start-pack": true,
+    "reset-start-container": true,
+  }),
+  label: text,
+  summary: text,
+  warning: maybeText,
+  worldbook: maybeText,
+  character: maybeText,
+  entryName: maybeText,
+  regexId: maybeText,
+  instanceId: maybeText,
+});
+const nonempty = (value: unknown): value is string => text(value) && value.length > 0;
+const contentKind = member<ManualContentScope["kind"]>({ worldbook: true, regex: true });
+const isInstallUnmanagedGroup = shape<InstallUnmanagedGroup>({
+  id: nonempty,
+  kind: contentKind,
+  location: isInstallLocation,
+  groupName: nullableText,
+  entryCount: isNonNegativeInt,
+  enabledCount: isNonNegativeInt,
+  entryNames: strings,
+  tokenEstimate: optional(isWorldbookTokenEstimate),
+});
+const isInstallDuplicateCollision = shape<InstallDuplicateCollision>({
+  token: nonempty,
+  kind: contentKind,
+  location: nonempty,
+  entryName: text,
+  ownerProjectId: nonempty,
+  count: (value): value is number => isNonNegativeInt(value) && value >= 1,
+});
+const isWireScan = shape<WireScan>({
+  instances: list(isWireInstance),
+  scope: shape({
+    worldbooks: strings,
+    character: nullableText,
+    regex: optional(member({ "current-character-only": true })),
+    otherCharacters: optional(member({ "not-scanned": true })),
+  }),
+  tokenSummary: optional(isInstallTokenSummary),
+  unmanaged: optional(list(isInstallUnmanagedGroup)),
+  failures: list(shape({ location: text, reason: text })),
+  ambiguous: list(
+    shape({
+      location: text,
+      reason: text,
+      guidance: text,
+      projectId: maybeText,
+      targetName: maybeText,
+      repair: optional(isAmbiguousRepair),
+    }),
+  ),
+});
 export function isInstallScan(value: unknown): value is InstallScan {
-  if (!isRecord(value) || !Array.isArray(value.instances) || !value.instances.every(isInstallInstance)) return false;
-  if (!isRecord(value.scope) || !Array.isArray(value.scope.worldbooks)) return false;
-  if (!value.scope.worldbooks.every((item) => typeof item === "string")) return false;
-  if (typeof value.scope.character !== "string" && value.scope.character !== null) return false;
-  if (value.scope.regex !== undefined && value.scope.regex !== "current-character-only") return false;
-  if (value.scope.otherCharacters !== undefined && value.scope.otherCharacters !== "not-scanned") return false;
-  if (value.tokenSummary !== undefined && !isInstallTokenSummary(value.tokenSummary)) return false;
-  if (
-    value.unmanaged !== undefined &&
-    (!Array.isArray(value.unmanaged) || !value.unmanaged.every(isInstallUnmanagedGroup))
-  ) {
-    return false;
-  }
-  if (
-    !Array.isArray(value.failures) ||
-    !value.failures.every((f) => isRecord(f) && typeof f.location === "string" && typeof f.reason === "string")
-  ) {
-    return false;
-  }
-  return (
-    Array.isArray(value.ambiguous) &&
-    value.ambiguous.every(
-      (a) =>
-        isRecord(a) &&
-        typeof a.location === "string" &&
-        typeof a.reason === "string" &&
-        typeof a.guidance === "string" &&
-        (a.projectId === undefined || typeof a.projectId === "string") &&
-        (a.targetName === undefined || typeof a.targetName === "string") &&
-        (a.repair === undefined || isAmbiguousRepair(a.repair)),
-    )
-  );
+  return isWireScan(value);
 }
 
-const VALID_ANOMALY_KIND_MAP: Record<InstallAnomalyKind, true> = {
-  existing_copy: true,
-  duplicate_entries: true,
-  duplicate_name_overwrite: true,
-  legacy_format: true,
-  interrupted_record: true,
-  corrupted_artifact: true,
-  local_modified: true,
-  baseline_unknown: true,
-  shared_card_component: true,
-};
-const VALID_ANOMALY_KINDS = new Set<string>(Object.keys(VALID_ANOMALY_KIND_MAP));
+const isInstallPreviewAnomaly = shape<InstallPreviewAnomaly>({
+  kind: member<InstallAnomalyKind>({
+    existing_copy: true,
+    duplicate_entries: true,
+    duplicate_name_overwrite: true,
+    legacy_format: true,
+    interrupted_record: true,
+    corrupted_artifact: true,
+    local_modified: true,
+    baseline_unknown: true,
+    shared_card_component: true,
+  }),
+  scope: member({ worldbook: true, regex: true, start: true, record: true }),
+  summary: text,
+  count: optional(isNonNegativeInt),
+  location: maybeText,
+});
+const isInstallPreviewNotice = shape<InstallPreviewNotice>({
+  kind: member<InstallPreviewNoticeKind>({ unknown_ownership: true, host_write_risk: true, shared_scope: true }),
+  message: text,
+});
+const diffs = list(
+  shape<InstallDiff>({
+    kind: member({ worldbook: true, regex: true, start: true }),
+    key: text,
+    before: nullableText,
+    after: nullableText,
+  }),
+);
 
-const VALID_ANOMALY_SCOPE_MAP: Record<InstallPreviewAnomaly["scope"], true> = {
-  worldbook: true,
-  regex: true,
-  start: true,
-  record: true,
-};
-const VALID_ANOMALY_SCOPES = new Set<string>(Object.keys(VALID_ANOMALY_SCOPE_MAP));
+const isManualAssociation = shape<ManualAssociation>({
+  id: text,
+  projectId: text,
+  title: text,
+  scope: shape({ name: text, kind: contentKind }),
+  count: (value): value is number => isNonNegativeInt(value) && value > 0 && value <= 200,
+});
+const isManualPage = shape<ManualCandidatePage>({
+  scanId: text,
+  candidates: list(
+    shape({ token: text, label: text, locator: text, group: maybeText, suggested: bool, selected: bool }),
+    40,
+  ),
+  total: isNonNegativeInt,
+  offset: isNonNegativeInt,
+  needsReview: isNonNegativeInt,
+  selectedTokens: list(text, 200),
+  association: nullable(isManualAssociation),
+});
 
-function isInstallPreviewAnomaly(value: unknown): value is InstallPreviewAnomaly {
-  return (
-    isRecord(value) &&
-    typeof value.kind === "string" &&
-    VALID_ANOMALY_KINDS.has(value.kind) &&
-    typeof value.scope === "string" &&
-    VALID_ANOMALY_SCOPES.has(value.scope) &&
-    typeof value.summary === "string" &&
-    (value.count === undefined || isNonNegativeInt(value.count)) &&
-    (value.location === undefined || typeof value.location === "string")
-  );
-}
-
-const VALID_NOTICE_KIND_MAP: Record<InstallPreviewNoticeKind, true> = {
-  unknown_ownership: true,
-  host_write_risk: true,
-  shared_scope: true,
-};
-const VALID_NOTICE_KINDS = new Set<string>(Object.keys(VALID_NOTICE_KIND_MAP));
-
-function isInstallPreviewNotice(value: unknown): value is InstallPreviewNotice {
-  return (
-    isRecord(value) &&
-    typeof value.kind === "string" &&
-    VALID_NOTICE_KINDS.has(value.kind) &&
-    typeof value.message === "string"
-  );
-}
-
-function isInstallDiff(value: unknown): value is InstallDiff {
-  return (
-    isRecord(value) &&
-    (value.kind === "worldbook" || value.kind === "regex" || value.kind === "start") &&
-    typeof value.key === "string" &&
-    (typeof value.before === "string" || value.before === null) &&
-    (typeof value.after === "string" || value.after === null)
-  );
-}
-
-function isManualAssociation(value: unknown): value is ManualAssociation {
-  return (
-    isRecord(value) &&
-    typeof value.id === "string" &&
-    typeof value.projectId === "string" &&
-    typeof value.title === "string" &&
-    isRecord(value.scope) &&
-    typeof value.scope.name === "string" &&
-    (value.scope.kind === "regex" || value.scope.kind === "worldbook") &&
-    typeof value.count === "number" &&
-    Number.isSafeInteger(value.count) &&
-    value.count > 0 &&
-    value.count <= 200
-  );
-}
-function isManualPage(value: unknown): value is ManualCandidatePage {
-  return (
-    isRecord(value) &&
-    typeof value.scanId === "string" &&
-    Array.isArray(value.candidates) &&
-    value.candidates.length <= 40 &&
-    value.candidates.every(
-      (item) =>
-        isRecord(item) &&
-        typeof item.token === "string" &&
-        typeof item.label === "string" &&
-        typeof item.locator === "string" &&
-        (item.group === undefined || typeof item.group === "string") &&
-        typeof item.suggested === "boolean" &&
-        typeof item.selected === "boolean",
-    ) &&
-    [value.total, value.offset, value.needsReview].every(
-      (number) => typeof number === "number" && Number.isSafeInteger(number) && number >= 0,
-    ) &&
-    Array.isArray(value.selectedTokens) &&
-    value.selectedTokens.length <= 200 &&
-    value.selectedTokens.every((token) => typeof token === "string") &&
-    (value.association === null || isManualAssociation(value.association))
-  );
-}
-
-function isConflictTargetRef(value: unknown): boolean {
+function isConflictTargetRef(value: unknown): value is InstallConflictTargetRef {
   if (
     !isRecord(value) ||
     typeof value.location !== "string" ||
@@ -408,112 +321,59 @@ function isConflictTargetRef(value: unknown): boolean {
   );
 }
 
-function isConflictPlanList(value: unknown): boolean {
-  return (
-    Array.isArray(value) &&
-    value.every(
-      (item) =>
-        isRecord(item) &&
-        typeof item.ruleIndex === "number" &&
-        Number.isSafeInteger(item.ruleIndex) &&
-        item.ruleIndex >= 0 &&
-        (item.mode === "conflict" || item.mode === "override") &&
-        (item.targetKind === "original-entry" || item.targetKind === "project" || item.targetKind === "external") &&
-        (item.entryKind === undefined || item.entryKind === "worldbook" || item.entryKind === "regex") &&
-        typeof item.label === "string" &&
-        (item.status === "will_disable" ||
-          item.status === "already_disabled" ||
-          item.status === "unmatched" ||
-          item.status === "unsupported") &&
-        (item.matches === undefined || (Array.isArray(item.matches) && item.matches.every(isConflictTargetRef))) &&
-        (item.reason === undefined || typeof item.reason === "string"),
-    )
-  );
+const conflictMode = member({ conflict: true, override: true });
+const conflictTargets = list(isConflictTargetRef);
+const isWirePreview = shape<Omit<InstallPreview, "instance"> & { instance: WireInstance | null }>({
+  previewId: text,
+  instanceId: text,
+  action: isInstallAction,
+  instance: nullable(isWireInstance),
+  target: isInstallLocation,
+  bindingCharacter: maybeText,
+  playerChanges: diffs,
+  changes: diffs,
+  anomalies: optional(list(isInstallPreviewAnomaly)),
+  duplicateCollisions: optional(list(isInstallDuplicateCollision)),
+  notices: optional(list(isInstallPreviewNotice)),
+  warnings: optional(strings),
+  conflictPlan: optional(
+    list(
+      shape({
+        ruleIndex: isNonNegativeInt,
+        mode: conflictMode,
+        targetKind: member({ "original-entry": true, project: true, external: true }),
+        entryKind: optional(contentKind),
+        label: text,
+        status: member({ will_disable: true, already_disabled: true, unmatched: true, unsupported: true }),
+        matches: optional(conflictTargets),
+        reason: maybeText,
+      }),
+    ),
+  ),
+  conflictCandidates: optional(conflictTargets),
+});
+function isInstallPreview(result: unknown): result is InstallPreview {
+  return isWirePreview(result);
 }
 
-function isConflictCandidateList(value: unknown): boolean {
-  return Array.isArray(value) && value.every(isConflictTargetRef);
-}
-
-function isConflictReportList(value: unknown): boolean {
-  return (
-    Array.isArray(value) &&
-    value.every(
-      (item) =>
-        isRecord(item) &&
-        typeof item.label === "string" &&
-        (item.mode === "conflict" || item.mode === "override") &&
-        (item.entryKind === undefined || item.entryKind === "worldbook" || item.entryKind === "regex") &&
-        (item.status === "disabled" || item.status === "already_disabled" || item.status === "not_disabled") &&
-        (item.location === undefined || typeof item.location === "string") &&
-        (item.entryName === undefined || typeof item.entryName === "string") &&
-        (item.reason === undefined || typeof item.reason === "string"),
-    )
-  );
-}
-
-function isValidBridgeResult(type: string, result: unknown): boolean {
-  switch (type) {
-    case "cw:scan":
-      return isInstallScan(result);
-    case "cw:convert-legacy":
-      return isRecord(result) && isNonNegativeInt(result.converted) && isNonNegativeInt(result.skipped);
-    case "cw:repair-ambiguous":
-      return isRecord(result) && isNonNegativeInt(result.repaired) && isNonNegativeInt(result.skipped);
-    case "cw:preview-install":
-      return (
-        isRecord(result) &&
-        typeof result.previewId === "string" &&
-        typeof result.instanceId === "string" &&
-        isInstallAction(result.action) &&
-        (result.instance === null || isInstallInstance(result.instance)) &&
-        isInstallLocation(result.target) &&
-        (result.bindingCharacter === undefined || typeof result.bindingCharacter === "string") &&
-        Array.isArray(result.playerChanges) &&
-        result.playerChanges.every(isInstallDiff) &&
-        Array.isArray(result.changes) &&
-        result.changes.every(isInstallDiff) &&
-        (result.anomalies === undefined ||
-          (Array.isArray(result.anomalies) && result.anomalies.every(isInstallPreviewAnomaly))) &&
-        (result.duplicateCollisions === undefined ||
-          (Array.isArray(result.duplicateCollisions) &&
-            result.duplicateCollisions.every(isInstallDuplicateCollision))) &&
-        (result.notices === undefined ||
-          (Array.isArray(result.notices) && result.notices.every(isInstallPreviewNotice))) &&
-        (result.warnings === undefined ||
-          (Array.isArray(result.warnings) && result.warnings.every((item) => typeof item === "string"))) &&
-        (result.conflictPlan === undefined || isConflictPlanList(result.conflictPlan)) &&
-        (result.conflictCandidates === undefined || isConflictCandidateList(result.conflictCandidates))
-      );
-    case "cw:confirm-install":
-      return (
-        isRecord(result) &&
-        typeof result.instanceId === "string" &&
-        isInstallAction(result.action) &&
-        isInstallScan(result.scan) &&
-        (result.conflictReport === undefined || isConflictReportList(result.conflictReport))
-      );
-    case "cw:manual-find":
-      return isManualPage(result);
-    case "cw:manual-list":
-      return (
-        isRecord(result) &&
-        Array.isArray(result.associations) &&
-        result.associations.length <= 60 &&
-        result.associations.every(isManualAssociation)
-      );
-    case "cw:manual-associate":
-      return isRecord(result) && isManualAssociation(result.association);
-    case "cw:manual-unlink":
-      return isRecord(result) && result.removed === true;
-    case "cw:cancel-install":
-      return isRecord(result) && typeof result.cancelled === "boolean";
-    case "cw:open-external-url":
-      return isRecord(result) && typeof result.opened === "boolean";
-    default:
-      return false;
-  }
-}
+const isInstallCompletion = shape<InstallCompletion>({
+  instanceId: text,
+  action: isInstallAction,
+  scan: isInstallScan,
+  conflictReport: optional(
+    list(
+      shape({
+        label: text,
+        mode: conflictMode,
+        entryKind: optional(contentKind),
+        status: member({ disabled: true, already_disabled: true, not_disabled: true }),
+        location: maybeText,
+        entryName: maybeText,
+        reason: maybeText,
+      }),
+    ),
+  ),
+});
 
 function buildBridgeFailure(requestType: string, data: Record<string, unknown>): Error {
   const rawMessage = typeof data.message === "string" ? data.message : undefined;
@@ -534,15 +394,6 @@ function buildBridgeFailure(requestType: string, data: Record<string, unknown>):
   return diagnostic ? new DiagnosticError(message, diagnostic) : new Error(message);
 }
 
-const DEFAULT_READ_TIMEOUT_MS = 30_000;
-const DEFAULT_WRITE_TIMEOUT_MS = 90_000;
-const WRITE_BRIDGE_TYPES = new Set(["cw:confirm-install", "cw:convert-legacy", "cw:repair-ambiguous"]);
-
-function resolveBridgeTimeoutMs(type: string, explicitTimeoutMs: number | undefined): number {
-  if (explicitTimeoutMs !== undefined) return explicitTimeoutMs;
-  return WRITE_BRIDGE_TYPES.has(type) ? DEFAULT_WRITE_TIMEOUT_MS : DEFAULT_READ_TIMEOUT_MS;
-}
-
 /** One bridge per host connection. The caller supplies the trusted, exact host origin. */
 export function createInstallBridge({
   origin,
@@ -559,8 +410,6 @@ export function createInstallBridge({
     origin,
     source,
     timeoutMs,
-    resolveTimeoutMs: resolveBridgeTimeoutMs,
-    validateResult: isValidBridgeResult,
     buildFailure: buildBridgeFailure,
     buildInvalidResultError: (type) =>
       type === "cw:confirm-install"
@@ -582,34 +431,93 @@ export function createInstallBridge({
     invalidOriginErrorMessage: "安装连接需要明确的酒馆 origin",
   });
 
-  function protectedRequest<T>(type: string, payload: Record<string, unknown>): Promise<T> {
+  function protectedRequest<T>(method: HostMethod<T>, payload: object) {
     const blocked = getInstallBlock();
     if (blocked)
-      return Promise.reject(type === "cw:confirm-install" ? new InstallNotStartedError(blocked) : new Error(blocked));
-    return transport.request<T>(type, { ...payload, installWriteProtocol: INSTALL_WRITE_PROTOCOL });
+      return Promise.reject(
+        method.type === "cw:confirm-install" ? new InstallNotStartedError(blocked) : new Error(blocked),
+      );
+    return transport.request(method, { ...payload, installWriteProtocol: INSTALL_WRITE_PROTOCOL });
   }
-  function manualRequest<T>(type: string, manual?: unknown) {
-    return transport.request<T>(type, { manualAssociationProtocol: MANUAL_ASSOCIATION_PROTOCOL, manual });
+  function manualRequest<T>(method: HostMethod<T>, manual?: unknown) {
+    return transport.request(method, { manualAssociationProtocol: MANUAL_ASSOCIATION_PROTOCOL, manual });
   }
   return {
-    findManual: (input) => manualRequest<ManualCandidatePage>("cw:manual-find", input),
-    listManual: () => manualRequest<{ associations: ManualAssociation[] }>("cw:manual-list"),
-    associateManual: (scanId, tokens) =>
-      manualRequest<{ association: ManualAssociation }>("cw:manual-associate", { scanId, tokens }),
-    unlinkManual: (id) => manualRequest<{ removed: boolean }>("cw:manual-unlink", id),
-    scan: (worldbooks) => transport.request<InstallScan>("cw:scan", worldbooks !== undefined ? { worldbooks } : {}),
-    convertLegacy: (worldbooks) =>
-      protectedRequest<{ converted: number; skipped: number }>("cw:convert-legacy", { worldbooks }),
-    repairAmbiguous: (worldbooks, repairIds) =>
-      protectedRequest<{ repaired: number; skipped: number }>("cw:repair-ambiguous", { worldbooks, repairIds }),
-    preview: (intent) => protectedRequest<InstallPreview>("cw:preview-install", { intent }),
-    confirm: (previewId, options) =>
-      protectedRequest<InstallCompletion>("cw:confirm-install", {
-        previewId,
-        ...(options !== undefined ? { conflictOptions: options } : {}),
+    findManual: (input) => manualRequest({ type: "cw:manual-find", validate: isManualPage }, input),
+    listManual: () =>
+      manualRequest({
+        type: "cw:manual-list",
+        validate: (result): result is { associations: ManualAssociation[] } =>
+          isRecord(result) &&
+          Array.isArray(result.associations) &&
+          result.associations.length <= 60 &&
+          result.associations.every(isManualAssociation),
       }),
-    cancel: (previewId) => transport.request<{ cancelled: boolean }>("cw:cancel-install", { previewId }),
-    openExternalUrl: (url) => transport.request<{ opened: boolean }>("cw:open-external-url", { url }),
+    associateManual: (scanId, tokens) =>
+      manualRequest(
+        {
+          type: "cw:manual-associate",
+          validate: (result): result is { association: ManualAssociation } =>
+            isRecord(result) && isManualAssociation(result.association),
+        },
+        { scanId, tokens },
+      ),
+    unlinkManual: (id) =>
+      manualRequest(
+        {
+          type: "cw:manual-unlink",
+          validate: (result): result is { removed: boolean } => isRecord(result) && result.removed === true,
+        },
+        id,
+      ),
+    scan: (worldbooks) =>
+      transport.request({ type: "cw:scan", validate: isInstallScan }, worldbooks !== undefined ? { worldbooks } : {}),
+    convertLegacy: (worldbooks) =>
+      protectedRequest(
+        {
+          type: "cw:convert-legacy",
+          validate: (result): result is { converted: number; skipped: number } =>
+            isRecord(result) && isNonNegativeInt(result.converted) && isNonNegativeInt(result.skipped),
+          timeoutMs: 90_000,
+        },
+        { worldbooks },
+      ),
+    repairAmbiguous: (worldbooks, repairIds) =>
+      protectedRequest(
+        {
+          type: "cw:repair-ambiguous",
+          validate: (result): result is { repaired: number; skipped: number } =>
+            isRecord(result) && isNonNegativeInt(result.repaired) && isNonNegativeInt(result.skipped),
+          timeoutMs: 90_000,
+        },
+        { worldbooks, repairIds },
+      ),
+    preview: (intent) => protectedRequest({ type: "cw:preview-install", validate: isInstallPreview }, { intent }),
+    confirm: (previewId, options) =>
+      protectedRequest(
+        { type: "cw:confirm-install", validate: isInstallCompletion, timeoutMs: 90_000 },
+        {
+          previewId,
+          ...(options !== undefined ? { conflictOptions: options } : {}),
+        },
+      ),
+    cancel: (previewId) =>
+      transport.request(
+        {
+          type: "cw:cancel-install",
+          validate: (result): result is { cancelled: boolean } =>
+            isRecord(result) && typeof result.cancelled === "boolean",
+        },
+        { previewId },
+      ),
+    openExternalUrl: (url) =>
+      transport.request(
+        {
+          type: "cw:open-external-url",
+          validate: (result): result is { opened: boolean } => isRecord(result) && typeof result.opened === "boolean",
+        },
+        { url },
+      ),
     dispose: () => transport.dispose(),
   };
 }

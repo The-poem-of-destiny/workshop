@@ -1,15 +1,16 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { formatUserErrorDetail, getSessionGeneration, type ReportRequiredError, withErrorPrefix } from "../api";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { formatUserErrorDetail, type ReportRequiredError, withErrorPrefix } from "../lib/api-errors";
+import { getSessionGeneration } from "../lib/session";
 
 /** Serializes an async mutation with busy state, session staleness guard, and normalized error handling. */
-export function useAsyncAction(onError?: ReportRequiredError) {
+export function useAsyncAction(onError?: ReportRequiredError, accountIsCurrent?: () => boolean) {
   const [busy, setBusy] = useState(false);
   const lockRef = useRef(false);
   const mountedRef = useRef(true);
   const onErrorRef = useRef(onError);
   onErrorRef.current = onError;
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
@@ -18,11 +19,17 @@ export function useAsyncAction(onError?: ReportRequiredError) {
 
   const run = useCallback(
     async <T>(task: (isCurrent: () => boolean) => Promise<T>, errorPrefix?: string): Promise<T | undefined> => {
-      if (lockRef.current) return undefined;
+      if (lockRef.current || !mountedRef.current) return;
+      if (accountIsCurrent && !accountIsCurrent()) {
+        onErrorRef.current?.("登录状态已变化，请重新确认。");
+        return;
+      }
       lockRef.current = true;
       setBusy(true);
       const session = getSessionGeneration();
-      const isCurrent = () => mountedRef.current && session === getSessionGeneration();
+      // A verified account already checks both the session generation and the stored credential.
+      const isCurrent = () =>
+        mountedRef.current && (accountIsCurrent ? accountIsCurrent() : session === getSessionGeneration());
       try {
         return await task(isCurrent);
       } catch (reason) {
@@ -35,7 +42,7 @@ export function useAsyncAction(onError?: ReportRequiredError) {
         if (mountedRef.current) setBusy(false);
       }
     },
-    [],
+    [accountIsCurrent],
   );
 
   return { busy, run };

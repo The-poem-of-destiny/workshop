@@ -1,3 +1,10 @@
+import { type Dispatch, type SetStateAction, useState } from "react";
+import { type AuthorProject, api, withErrorPrefix } from "../../../api";
+import { outcomeUnknown } from "../../../lib/api-errors";
+import { metadataPayload, projectForm } from "../projectMetadata";
+import type { DraftFlushOperation, DraftFlushScope } from "./draftFlush";
+import { recoverDraftWrite, sendDraftWrite } from "./draftWrite";
+
 interface EditorVersionAccessInput {
   workingVersionId: string | null;
   publishedVersionId: string | null;
@@ -29,17 +36,14 @@ export function resolveEditorVersionAccess(input: EditorVersionAccessInput): Edi
     submittedVersionId,
   } = input;
   const hiddenPublished = Boolean(publishedVersionId && visibility !== "public");
-  const workingVersionFrozen = Boolean(
-    (workingVersionId && publishedVersionId === workingVersionId) ||
-      (latestSubmission && latestSubmission.versionId === workingVersionId) ||
-      (workingVersionId && submittedVersionId === workingVersionId),
-  );
-  const underReview = Boolean(
-    workingVersionId &&
-      ((latestSubmission?.versionId === workingVersionId &&
-        (latestSubmission.status === "pending" || latestSubmission.status === "checking")) ||
-        submittedVersionId === workingVersionId),
-  );
+  const published = Boolean(workingVersionId && publishedVersionId === workingVersionId);
+  const submission = latestSubmission?.versionId === workingVersionId ? latestSubmission : null;
+  const justSubmitted = Boolean(workingVersionId && submittedVersionId === workingVersionId);
+  const workingVersionFrozen = Boolean(published || submission || justSubmitted);
+  // The local receipt only bridges the gap until this version's server state is known.
+  const underReview = submission
+    ? submission.status === "pending" || submission.status === "checking"
+    : justSubmitted && !published;
   const lazyForkEligible = Boolean(
     workingVersionId && workingVersionFrozen && canAuthor && !archived && !hiddenPublished && !underReview,
   );
@@ -53,89 +57,104 @@ export interface EditableVersionTarget {
   forked: boolean;
 }
 
-export interface LazyForkState {
-  projectId: string;
-  workingVersionId: string | null;
-  rowVersion: number;
-  workingVersionFrozen: boolean;
-  lazyForkEligible: boolean;
-}
+export type VersionOrigin = "manual" | { withdrawnAtRow: number };
+export const withdrawalNotice = "已撤回审核并创建新版本，可直接继续修改。";
 
-type CreateVersionFn = (projectId: string, rowVersion: number) => Promise<{ versionId: string; rowVersion: number }>;
+export function useEditorVersion(
+  entry: AuthorProject,
+  rowVersion: number,
+  setRowVersion: Dispatch<SetStateAction<number>>,
+  canAuthor: boolean,
+) {
+  const [workingVersionId, setWorkingVersionId] = useState(entry.workingVersionId);
+  const [submittedVersionId, setSubmittedVersionId] = useState<string | null>(null);
+  const archived = Boolean(entry.project.archivedAt);
+  const projectId = entry.project.id;
+  const [confirmedReplacement, setConfirmedReplacement] = useState<string | null>(null);
+  const access = resolveEditorVersionAccess({
+    workingVersionId,
+    publishedVersionId: entry.project.publishedVersionId ?? null,
+    visibility: entry.project.visibility,
+    archived,
+    canAuthor,
+    latestSubmission: entry.latestSubmission,
+    submittedVersionId,
+  });
 
-export interface LazyVersionForker {
-  ensureEditableVersion: (
-    state: LazyForkState,
-    create: CreateVersionFn,
-    onForked?: (result: { versionId: string; rowVersion: number }) => void,
-  ) => Promise<EditableVersionTarget | null>;
-  reset: () => void;
-}
+  function acceptVersion(versionId: string, next: number) {
+    setWorkingVersionId(versionId);
+    setRowVersion((current) => Math.max(current, next));
+  }
 
-/**
- * Serializes and deduplicates lazy version creation for eligible frozen working versions.
- * Guarantees at most one `createVersion` call per frozen source version even if multiple
- * mutating handlers fire concurrently or before React commits the new `workingVersionId`.
- */
-export function createLazyVersionForker(): LazyVersionForker {
-  let inFlight: {
-    projectId: string;
-    sourceVersionId: string;
-    promise: Promise<{ versionId: string; rowVersion: number }>;
-  } | null = null;
-  let forkedFrom: {
-    projectId: string;
-    sourceVersionId: string;
-    result: { versionId: string; rowVersion: number };
-  } | null = null;
-
+  async function ensureEditableVersion(
+    operation: DraftFlushOperation,
+    scope: DraftFlushScope,
+    origin?: VersionOrigin,
+  ): Promise<EditableVersionTarget | null> {
+    const afterWithdrawal = typeof origin === "object";
+    if (!origin && access.readOnly) return null;
+    if (origin === "manual" && (!access.underReview || !canAuthor || archived || access.hiddenPublished)) return null;
+    if (!origin && workingVersionId && !access.workingVersionFrozen)
+      return { versionId: workingVersionId, rowVersion, forked: false };
+    const before = afterWithdrawal ? origin.withdrawnAtRow : rowVersion;
+    if (!scope.mayWrite(before)) return null;
+    const saved = afterWithdrawal ? projectForm(entry) : workingVersionId ? operation.saved : operation.form;
+    function apply(versionId: string, next: number) {
+      // Banner actions only adopt the successor after a matching list read.
+      if (afterWithdrawal) return;
+      if (origin === "manual") setConfirmedReplacement(versionId);
+      else acceptVersion(versionId, next);
+      if (!workingVersionId) operation.setSavedForm(JSON.stringify(saved));
+    }
+    try {
+      const version = await sendDraftWrite(projectId, before, async () => {
+        const receipt = await api.createVersion(projectId, before, metadataPayload(saved));
+        if (!receipt.versionId || receipt.versionId === workingVersionId) throw new Error();
+        return receipt;
+      });
+      if (!scope.isCurrent()) return null;
+      apply(version.versionId, version.rowVersion);
+      return { ...version, forked: true };
+    } catch (error) {
+      if (!scope.isCurrent()) return null;
+      if (!outcomeUnknown(error)) {
+        if (!afterWithdrawal) throw error;
+        operation.onError(withErrorPrefix("审核已撤回，新版本未能创建。", error));
+        await operation.onRefresh();
+        return null;
+      }
+      const verify = recoverDraftWrite(operation, scope, {
+        command: { kind: "version" },
+        versionId: workingVersionId,
+        before,
+        saved,
+        coverUrl: operation.coverUrl,
+        onConfirmed: async (draft) => {
+          if (!draft.workingVersionId) return;
+          apply(draft.workingVersionId, draft.rowVersion);
+          await operation.onRefresh({ confirmed: draft });
+          if (scope.isCurrent())
+            operation.onNotice(
+              afterWithdrawal
+                ? withdrawalNotice
+                : origin === "manual"
+                  ? "已核对到新版本，可继续修改资料与上传文件。"
+                  : "已核对到新版本，已保留本页修改。请确认后继续操作。",
+            );
+        },
+      });
+      if (afterWithdrawal) await verify();
+      return null;
+    }
+  }
   return {
-    async ensureEditableVersion(state, create, onForked) {
-      if (!state.workingVersionId) return null;
-      if (!state.workingVersionFrozen) {
-        return { versionId: state.workingVersionId, rowVersion: state.rowVersion, forked: false };
-      }
-      if (!state.lazyForkEligible) return null;
-
-      if (
-        forkedFrom &&
-        forkedFrom.projectId === state.projectId &&
-        forkedFrom.sourceVersionId === state.workingVersionId
-      ) {
-        return {
-          versionId: forkedFrom.result.versionId,
-          rowVersion: Math.max(state.rowVersion, forkedFrom.result.rowVersion),
-          forked: false,
-        };
-      }
-
-      if (inFlight && inFlight.projectId === state.projectId && inFlight.sourceVersionId === state.workingVersionId) {
-        const result = await inFlight.promise;
-        return { versionId: result.versionId, rowVersion: result.rowVersion, forked: false };
-      }
-
-      const sourceVersionId = state.workingVersionId;
-      const projectId = state.projectId;
-      const promise = create(projectId, state.rowVersion);
-      inFlight = { projectId, sourceVersionId, promise };
-
-      try {
-        const result = await promise;
-        if (inFlight?.promise === promise) {
-          forkedFrom = { projectId, sourceVersionId, result };
-        }
-        onForked?.(result);
-        return { versionId: result.versionId, rowVersion: result.rowVersion, forked: true };
-      } finally {
-        if (inFlight?.promise === promise) {
-          inFlight = null;
-        }
-      }
-    },
-
-    reset() {
-      inFlight = null;
-      forkedFrom = null;
-    },
+    ...access,
+    archived,
+    workingVersionId,
+    setWorkingVersionId,
+    setSubmittedVersionId,
+    ensureEditableVersion,
+    acceptVersion,
+    confirmedReplacement,
   };
 }

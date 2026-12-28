@@ -7,6 +7,8 @@ import {
   AXIOM_DOT_RADII,
   AXIOM_GLYPHS,
   AXIOM_MAX_LEVEL,
+  code as encode,
+  hash,
   preloadAxiomPlate,
   sampleAxiomPlate,
 } from "./intro-axiom-plate";
@@ -44,14 +46,6 @@ interface Layout {
   quiet: readonly Box[];
   overprint: readonly Box[];
 }
-
-function hash(a: number, b: number, c = 0): number {
-  let h = (a * 374761393 + b * 668265263 + c * 2147483647) | 0;
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
-
-const encode = (glyph: number, color: number) => glyph * 8 + color;
 
 /** 留白判定：小字区 10px 内抖动渐隐并清空；标题区降到暗档。返回允许的最高亮度档，-1 为清空。 */
 function cellCap(layout: Layout, c: number, r: number, x: number, y: number): number {

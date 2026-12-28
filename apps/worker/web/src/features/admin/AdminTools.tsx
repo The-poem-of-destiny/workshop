@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState } from "react";
+import type { MeResponse } from "../../api";
 import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { ConfirmDialog } from "../../components/ui/confirm-dialog";
-import { FieldHint } from "../../components/ui/field";
+import { FieldHint, FieldLabel } from "../../components/ui/field";
+import { Input } from "../../components/ui/input";
 import { useAsyncAction } from "../../hooks/useAsyncAction";
 import { AdminAudit } from "./AdminAudit";
-import { AdminConfirmations } from "./AdminConfirmations";
 import { AdminMembers } from "./AdminMembers";
 import { AdminProjects } from "./AdminProjects";
 import { AdminRecommendations } from "./AdminRecommendations";
 import { AdminSite } from "./AdminSite";
+import { type AdminAction, describe } from "./adminAction";
 import { useAdminAudit } from "./useAdminAudit";
 import { useAdminMembers } from "./useAdminMembers";
 import { useAdminProjects } from "./useAdminProjects";
@@ -27,16 +29,14 @@ const MANAGEMENT_SECTIONS = [
 type ManagementSection = (typeof MANAGEMENT_SECTIONS)[number]["id"];
 
 export function AdminTools({
-  canManageRoles,
-  currentUserId,
-  currentUserRole,
+  actor,
+  accountIsCurrent,
   onError,
   onNotice,
   onOpenProject,
 }: {
-  canManageRoles: boolean;
-  currentUserId: string;
-  currentUserRole: "member" | "reviewer" | "owner";
+  actor: Pick<MeResponse["user"], "id" | "role">;
+  accountIsCurrent: () => boolean;
   onError: (message: string) => void;
   onNotice: (message: string) => void;
   onOpenProject?: (projectId: string) => void;
@@ -46,25 +46,8 @@ export function AdminTools({
   const sectionTitle = MANAGEMENT_SECTIONS.find((item) => item.id === section)?.title;
   const indexButtons = useRef<Partial<Record<ManagementSection, HTMLButtonElement | null>>>({});
   const taskHeading = useRef<HTMLHeadingElement>(null);
-  const [pendingWrite, setPendingWrite] = useState<{
-    title: string;
-    description: string;
-    confirmLabel?: string;
-    danger?: boolean;
-    expectedInput?: string;
-    expectedLabel?: string;
-    run: () => Promise<void>;
-  } | null>(null);
-  const { busy: writeBusy, run: runWrite } = useAsyncAction();
-
-  async function confirmWrite(): Promise<void> {
-    if (!pendingWrite) return;
-    const task = pendingWrite;
-    await runWrite(async () => {
-      await task.run();
-      setPendingWrite(null);
-    });
-  }
+  const [pending, setPending] = useState<{ action: AdminAction; reason: string } | null>(null);
+  const { busy: writeBusy, run: runWrite } = useAsyncAction(undefined, accountIsCurrent);
 
   useEffect(() => {
     if (section) taskHeading.current?.focus();
@@ -78,11 +61,47 @@ export function AdminTools({
     });
   }
   const members = useAdminMembers({ onError, onNotice });
-  const recommendationsState = useAdminRecommendations({ onError, onNotice });
+  const recommendationsState = useAdminRecommendations({
+    currentUserId: actor.id,
+    accountIsCurrent,
+    onError,
+    onNotice,
+  });
   const projects = useAdminProjects({ onError, onNotice });
   const site = useAdminSite({ onError, onNotice });
   const auditState = useAdminAudit();
-  const { saveRecommendation } = recommendationsState;
+  const { draft, recBusy } = recommendationsState;
+  const dialog = pending ? describe(pending.action) : null;
+  const busy = pending?.action.kind === "save" || pending?.action.kind === "remove" ? recBusy : writeBusy;
+  function ask(action: AdminAction) {
+    if (action.kind === "role" || action.kind === "ban") members.clearError();
+    setPending({ action, reason: "" });
+  }
+  async function confirm() {
+    if (!pending || !accountIsCurrent()) return;
+    const { action, reason } = pending;
+    const close = () => setPending((previous) => (previous?.action === action ? null : previous));
+    if (action.kind === "remove") return recommendationsState.removeRecommendation(action.item, close);
+    if (action.kind === "save") {
+      await recommendationsState.saveRecommendation(action.draft);
+      if (accountIsCurrent()) close();
+      return;
+    }
+    await runWrite(async (current) => {
+      switch (action.kind) {
+        case "site":
+          await site.saveSite(action.fields, current);
+          break;
+        case "role":
+        case "ban":
+          await members.commit(action, reason, current);
+          break;
+        default:
+          await projects.commit(action, current);
+      }
+      if (current()) close();
+    });
+  }
   const loads = {
     site: site.load,
     projects: projects.load,
@@ -147,94 +166,48 @@ export function AdminTools({
         </Alert>
       ) : null}
       {section === "site" && ready ? (
-        <AdminSite
-          {...site}
-          saveSite={async () => {
-            setPendingWrite({
-              title: "保存站点设置",
-              description: "社区邀请链接与顶部公告将立即生效。请确认输入内容。",
-              run: site.saveSite,
-            });
-          }}
-        />
+        <AdminSite {...site} onSave={() => ask({ kind: "site", fields: site.fields })} />
       ) : null}
       {section === "projects" && ready ? (
-        <AdminProjects
-          {...projects}
-          onOpenProject={onOpenProject}
-          onToggleVisibility={(project) => {
-            const nextLabel = project.visibility === "public" ? "设为私有（从公开列表下架）" : "恢复公开展示";
-            setPendingWrite({
-              title: nextLabel,
-              description: `确定将《${project.title}》${nextLabel}吗？`,
-              run: () => projects.toggleProjectVisibility(project),
-            });
-          }}
-          onToggleArchive={(project) => {
-            const nextLabel = project.archivedAt ? "取消归档" : "归档作品";
-            setPendingWrite({
-              title: nextLabel,
-              description: project.archivedAt
-                ? `确定取消《${project.title}》的归档状态吗？`
-                : `确定将《${project.title}》归档吗？归档后不会出现在「发现」推荐中，且无法提交新版本。`,
-              run: () => projects.toggleProjectArchive(project),
-            });
-          }}
-          onDeleteProject={(project) => {
-            setPendingWrite({
-              title: "删除项目",
-              description: `确定删除项目《${project.title}》（作者：${project.author.name}）吗？删除后该项目将不再在公开目录和作者工作区显示。`,
-              confirmLabel: "确认删除",
-              danger: true,
-              expectedInput: project.title,
-              expectedLabel: "请复制并输入以下项目名称以确认删除：",
-              run: () => projects.removeAdminProject(project),
-            });
-          }}
-          onRestoreProject={(project) => {
-            setPendingWrite({
-              title: "恢复项目",
-              description: `确定恢复已删除项目《${project.title}》（作者：${project.author.name}）吗？恢复后项目默认处于私有状态，确认内容无误后再决定是否恢复公开。`,
-              confirmLabel: "确认恢复",
-              run: () => projects.restoreAdminProject(project),
-            });
-          }}
-        />
+        <AdminProjects {...projects} onOpenProject={onOpenProject} onAction={ask} />
       ) : null}
       {section === "members" && ready ? (
-        <AdminMembers
-          {...members}
-          canManageRoles={canManageRoles}
-          currentUserId={currentUserId}
-          currentUserRole={currentUserRole}
-        />
+        <AdminMembers {...members} currentUserId={actor.id} currentUserRole={actor.role} onAction={ask} />
       ) : null}
       {section === "recommendations" && ready ? (
         <AdminRecommendations
           {...recommendationsState}
-          saveRecommendation={async (days) => {
-            setPendingWrite({
-              title: "保存编辑精选",
-              description: "保存对当前公开版本的推荐及评语。",
-              run: () => saveRecommendation(days),
-            });
-          }}
+          onSave={() => draft && ask({ kind: "save", draft })}
+          onRemove={(item) => ask({ kind: "remove", item })}
         />
       ) : null}
       {section === "audit" ? <AdminAudit {...auditState} /> : null}
       <ConfirmDialog
-        open={pendingWrite !== null}
-        title={pendingWrite?.title ?? "确认管理操作"}
-        description={pendingWrite?.description}
-        confirmLabel={pendingWrite?.confirmLabel ?? "确认执行"}
-        danger={pendingWrite?.danger}
-        expectedInput={pendingWrite?.expectedInput}
-        expectedLabel={pendingWrite?.expectedLabel}
-        busy={writeBusy}
-        onConfirm={() => void confirmWrite()}
-        onCancel={() => setPendingWrite(null)}
-      />
-      <AdminConfirmations memberActions={members} recommendations={recommendationsState} />
+        open={!!pending}
+        title={dialog?.title ?? "确认管理操作"}
+        description={dialog?.description}
+        confirmLabel={dialog?.confirmLabel ?? "确认执行"}
+        danger={dialog?.danger}
+        expectedInput={dialog?.expectedInput}
+        expectedLabel={dialog?.expectedLabel}
+        busy={busy}
+        onConfirm={() => void confirm()}
+        onCancel={() => setPending(null)}
+      >
+        {pending?.action.kind === "ban" && pending.action.banned ? (
+          <FieldLabel className="gap-1.5 font-normal">
+            <span className="text-compact text-muted">封禁原因（可选，最多 240 字）</span>
+            <Input
+              type="text"
+              maxLength={240}
+              value={pending.reason}
+              disabled={busy}
+              placeholder="例如：违反社区规范"
+              onChange={(event) => setPending({ ...pending, reason: event.target.value })}
+            />
+          </FieldLabel>
+        ) : null}
+      </ConfirmDialog>
     </div>
   );
 }

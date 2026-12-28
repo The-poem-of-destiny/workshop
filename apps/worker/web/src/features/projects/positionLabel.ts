@@ -61,27 +61,19 @@ function asRecord(value: unknown): Record<string, unknown> | null {
     : null;
 }
 
+function positionKey(raw: unknown) {
+  if (typeof raw === "string") return POSITION_ALIASES[raw];
+  if (typeof raw === "number" && Number.isInteger(raw)) return LEGACY_POSITIONS[raw];
+}
+
 export function normalizeWorldbookPositionKey(raw: unknown): WorldbookPositionGroupKey {
-  if (typeof raw === "string") {
-    return POSITION_ALIASES[raw] ?? "unspecified";
-  }
-  if (typeof raw === "number" && Number.isInteger(raw) && raw >= 0 && raw < LEGACY_POSITIONS.length) {
-    return LEGACY_POSITIONS[raw] ?? "unspecified";
-  }
-  return "unspecified";
+  return positionKey(raw) ?? "unspecified";
 }
 
 export function positionLabel(entry: Record<string, unknown>): string {
   const position = asRecord(entry.position);
   const raw = position?.type ?? entry.positionType ?? entry.position_type ?? entry.position;
-  if (typeof raw === "string") {
-    const normalized = POSITION_ALIASES[raw] ?? raw;
-    return POSITION_LABELS[normalized] ?? normalized;
-  }
-  if (typeof raw === "number" && Number.isInteger(raw) && raw >= 0 && raw < LEGACY_POSITIONS.length) {
-    const normalized = LEGACY_POSITIONS[raw] ?? "";
-    return normalized ? (POSITION_LABELS[normalized] ?? normalized) : `位置 ${raw}`;
-  }
-  if (raw === undefined || raw === null) return "未指定";
-  return `位置 ${String(raw)}`;
+  const key = positionKey(raw) ?? raw;
+  if (typeof key === "string") return POSITION_LABELS[key] ?? key;
+  return key === undefined || key === null ? "未指定" : "位置 " + String(key);
 }

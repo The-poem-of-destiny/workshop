@@ -1,4 +1,5 @@
 import { Button } from "../../components/ui/button";
+import { displayWorldbookName } from "../../lib/worldbookNames";
 import { TokenEstimateSourceBadge } from "./InstalledTokenOverview";
 import {
   computeInstanceShare,
@@ -13,7 +14,6 @@ import {
   isInstanceAllDisabled,
   resolveEffectiveTokenEstimate,
 } from "./installedStats";
-import { hasPublishedUpdate, isInstalledVersionCurrent, isInstalledVersionUnknown } from "./version-match";
 
 const BADGE_BASE = "rounded-full border border-border px-2 py-0.5 text-xs";
 
@@ -116,17 +116,18 @@ export function InstalledRow({
 }: InstalledRowProps) {
   const instance = item.instance;
   const unavailable = !item.failed && item.project === null;
-  const update = hasPublishedUpdate(instance, item.project);
-  const versionUnknown = isInstalledVersionUnknown(instance);
+  const update = item.versionState === "update";
+  const versionUnknown = item.versionState === "unknown";
   const applyCurrent = versionUnknown && Boolean(item.project?.publishedVersionId);
   const currentVersionText = item.project?.versionLabel ? `v${item.project.versionLabel}` : "当前线上版本";
-  const installedVersionText = isInstalledVersionCurrent(instance, item.project)
-    ? currentVersionText
-    : update
-      ? "已装旧版本"
-      : versionUnknown
-        ? "版本未知"
-        : "本地记录版本";
+  const installedVersionText =
+    item.versionState === "current"
+      ? currentVersionText
+      : update
+        ? "已装旧版本"
+        : versionUnknown
+          ? "版本未知"
+          : "本地记录版本";
   const effective = resolveEffectiveTokenEstimate(item);
   const allDisabled = isInstanceAllDisabled(instance);
   const share = computeInstanceShare(item, overviewStats);
@@ -141,8 +142,10 @@ export function InstalledRow({
         <h2 className="m-0 break-words text-base font-semibold text-ink">
           {item.project?.title ?? (unavailable ? "线上作品暂不可用" : "未知工坊项目")}
         </h2>
-        <p className="m-0 flex flex-wrap gap-x-3.5 gap-y-1 break-words text-xs text-dim">
-          {instance.location.worldbook ? <span>世界书：{instance.location.worldbook}</span> : null}
+        <p className="m-0 flex flex-wrap gap-x-3.5 gap-y-1 text-xs text-dim [overflow-wrap:anywhere]">
+          {instance.location.worldbook ? (
+            <span>世界书：{displayWorldbookName(instance.location.worldbook)}</span>
+          ) : null}
           {instance.location.character ? <span>所在角色卡：{instance.location.character}</span> : null}
           <span>
             规模：{instance.entryCount} 条世界书 / {regexLabel}

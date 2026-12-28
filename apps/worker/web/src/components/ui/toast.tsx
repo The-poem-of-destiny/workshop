@@ -50,32 +50,19 @@ function ToastCard({ toast, onDismiss }: { toast: ToastItem; onDismiss: (id: str
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const remainingRef = useRef(toast.durationMs);
-  const startedAtRef = useRef<number | null>(null);
   const paused = hovered || focused;
 
   useEffect(() => {
-    if (toast.durationMs <= 0) return;
-    if (paused) {
-      if (startedAtRef.current !== null) {
-        const elapsed = Date.now() - startedAtRef.current;
-        remainingRef.current = Math.max(MIN_RESUME_MS, remainingRef.current - elapsed);
-        startedAtRef.current = null;
-      }
-      return;
-    }
-    startedAtRef.current = Date.now();
+    if (paused) return;
+    const started = Date.now();
     const timer = window.setTimeout(() => onDismiss(toast.id), remainingRef.current);
     return () => {
       window.clearTimeout(timer);
-      if (startedAtRef.current !== null) {
-        const elapsed = Date.now() - startedAtRef.current;
-        remainingRef.current = Math.max(MIN_RESUME_MS, remainingRef.current - elapsed);
-        startedAtRef.current = null;
-      }
+      remainingRef.current = Math.max(MIN_RESUME_MS, remainingRef.current - (Date.now() - started));
     };
-  }, [onDismiss, paused, toast.durationMs, toast.id]);
+  }, [onDismiss, paused, toast.id]);
 
-  const hasCustomAnnouncement = toast.announcement !== toast.message;
+  const hasCustomAnnouncement = toast.description !== undefined;
 
   return (
     <div
@@ -106,7 +93,11 @@ function ToastCard({ toast, onDismiss }: { toast: ToastItem; onDismiss: (id: str
       <div className="pointer-events-none relative z-[1] flex min-w-0 flex-1 items-start gap-2.5">
         <ToastIcon tone={toast.tone} />
         <div className="min-w-0 flex-1">
-          {hasCustomAnnouncement ? <span className="sr-only">{toast.announcement}</span> : null}
+          {hasCustomAnnouncement ? (
+            <span className="sr-only">
+              {toast.message}：{toast.description}
+            </span>
+          ) : null}
           <p className="m-0 leading-[1.4] break-words" aria-hidden={hasCustomAnnouncement || undefined}>
             {toast.message}
           </p>
@@ -121,20 +112,6 @@ function ToastCard({ toast, onDismiss }: { toast: ToastItem; onDismiss: (id: str
         </div>
       </div>
       <div className="relative z-10 flex shrink-0 items-center gap-1.5 self-center">
-        {toast.action ? (
-          <button
-            type="button"
-            className="pointer-events-auto cursor-pointer rounded-md border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-1 text-[length:var(--fs-compact)] font-medium text-[var(--accent-strong)] transition-colors hover:bg-[rgba(207,169,110,0.22)] hover:text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--accent)]"
-            onClick={(event) => {
-              event.stopPropagation();
-              const action = toast.action;
-              onDismiss(toast.id);
-              action?.onClick();
-            }}
-          >
-            {toast.action.label}
-          </button>
-        ) : null}
         <span
           aria-hidden="true"
           className="pointer-events-none grid size-7 place-items-center rounded-lg text-[var(--muted)]"

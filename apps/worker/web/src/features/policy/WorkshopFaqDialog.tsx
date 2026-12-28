@@ -1,11 +1,16 @@
 import { clsx } from "clsx";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "../../components/ui/button";
 import { DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
+import { TabButton, useTabs } from "../../components/ui/tabs";
 import { WorkshopLink } from "../../lib/WorkshopLink";
 import { SITE_CHANGELOG, SITE_CHANGELOG_KIND_LABELS, type SiteChangelogItemKind } from "./siteChangelog";
 
-type HelpTab = "faq" | "changelog";
+const HELP_TABS = [
+  { id: "faq", label: "常见问题" },
+  { id: "changelog", label: "更新日志" },
+] as const;
+type HelpTab = (typeof HELP_TABS)[number]["id"];
 
 const KIND_BADGE_CLASSES: Record<SiteChangelogItemKind, string> = {
   feature: "border-accent/35 bg-accent/12 text-accent",
@@ -15,10 +20,19 @@ const KIND_BADGE_CLASSES: Record<SiteChangelogItemKind, string> = {
 
 export const FAQ_DIALOG_BODY_CLASS =
   "grid min-h-0 flex-1 gap-3.5 max-h-[min(78dvh,720px)] overflow-y-auto px-5 pt-4 pb-4.5 max-sheet:max-h-none";
-export const FAQ_ITEM_CLASS = "rounded-lg border border-border bg-white/[0.02] px-3.5 py-2.5";
-export const FAQ_SUMMARY_CLASS = "cursor-pointer text-sm font-[560] text-ink";
-export const FAQ_ANSWER_CLASS =
+const FAQ_ITEM_CLASS = "rounded-lg border border-border bg-white/[0.02] px-3.5 py-2.5";
+const FAQ_SUMMARY_CLASS = "cursor-pointer text-sm font-[560] text-ink";
+const FAQ_ANSWER_CLASS =
   "mt-2 space-y-1.5 text-compact leading-[1.65] text-muted [&_p]:m-0 [&_a]:font-semibold [&_a]:text-accent-strong [&_a]:underline [&_a]:underline-offset-[3px] [&_code]:rounded [&_code]:bg-white/[0.07] [&_code]:px-[5px] [&_code]:py-px [&_code]:text-[0.92em] [&_code]:text-accent-strong";
+
+export function HelpItem({ summary, open, children }: { summary: string; open?: boolean; children: ReactNode }) {
+  return (
+    <details className={FAQ_ITEM_CLASS} open={open}>
+      <summary className={FAQ_SUMMARY_CLASS}>{summary}</summary>
+      <div className={FAQ_ANSWER_CLASS}>{children}</div>
+    </details>
+  );
+}
 
 export function WorkshopFaqDialogContent({
   onClose,
@@ -34,6 +48,7 @@ export function WorkshopFaqDialogContent({
   onReadChangelog: () => void;
 }) {
   const [activeTab, setActiveTab] = useState<HelpTab>("faq");
+  const { tabProps, panelProps } = useTabs(HELP_TABS, activeTab, setActiveTab, "separate");
 
   useEffect(() => {
     if (activeTab === "changelog" && hasUnreadChangelog) {
@@ -54,151 +69,100 @@ export function WorkshopFaqDialogContent({
           aria-label="帮助与更新日志分类"
           className="flex shrink-0 items-center gap-1.5 border-b border-white/[0.1] px-5 py-2.5"
         >
-          <button
-            type="button"
-            role="tab"
-            id="help-tab-faq"
-            aria-selected={activeTab === "faq"}
-            aria-controls="help-panel-faq"
-            onClick={() => setActiveTab("faq")}
-            className={clsx(
-              "inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-[13px] font-medium transition-colors",
-              activeTab === "faq"
-                ? "!border-accent/45 !bg-accent/14 !text-ink"
-                : "!border-transparent !bg-transparent !text-muted hover:!bg-white/[0.05] hover:!text-ink",
-            )}
-          >
-            常见问题
-          </button>
-          <button
-            type="button"
-            role="tab"
-            id="help-tab-changelog"
-            aria-selected={activeTab === "changelog"}
-            aria-controls="help-panel-changelog"
-            onClick={() => setActiveTab("changelog")}
-            className={clsx(
-              "inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-[13px] font-medium transition-colors",
-              activeTab === "changelog"
-                ? "!border-accent/45 !bg-accent/14 !text-ink"
-                : "!border-transparent !bg-transparent !text-muted hover:!bg-white/[0.05] hover:!text-ink",
-            )}
-          >
-            <span>更新日志</span>
-            {hasUnreadChangelog ? (
-              <>
-                <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true" />
-                <span className="sr-only">（有未读更新）</span>
-              </>
-            ) : null}
-          </button>
+          {HELP_TABS.map(({ id, label }) => (
+            <TabButton
+              key={id}
+              {...tabProps(id)}
+              className={clsx(
+                "inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-[13px] font-medium transition-colors",
+                activeTab === id
+                  ? "!border-accent/45 !bg-accent/14 !text-ink"
+                  : "!border-transparent !bg-transparent !text-muted hover:!bg-white/[0.05] hover:!text-ink",
+              )}
+            >
+              <span>{label}</span>
+              {id === "changelog" && hasUnreadChangelog ? (
+                <>
+                  <span className="size-1.5 shrink-0 rounded-full bg-accent" aria-hidden="true" />
+                  <span className="sr-only">（有未读更新）</span>
+                </>
+              ) : null}
+            </TabButton>
+          ))}
+        </div>
+
+        <div {...panelProps("faq")} className={clsx(FAQ_DIALOG_BODY_CLASS, activeTab !== "faq" && "hidden")}>
+          <HelpItem summary="为什么 Discord 登录提示不在允许的服务器或缺少身份组？">
+            <p>
+              创意工坊面向社区成员开放互动与下载功能。登录时会校验你的 Discord 账号是否已加入社区服务器并完成基础验证。
+            </p>
+            <p>
+              若尚未加入，可通过 <WorkshopLink href={communityInviteUrl}>Discord 社区邀请入口</WorkshopLink>{" "}
+              加入服务器并按指引领取身份组后再回到工坊重试登录。
+            </p>
+          </HelpItem>
+
+          <HelpItem summary="点击作品的 Discord 讨论链接提示无访问权限怎么办？">
+            <p>
+              作品讨论帖位于社区服务器内部频道。请先确认当前浏览器或客户端登录的 Discord 账号已加入{" "}
+              <WorkshopLink href={communityInviteUrl}>社区服务器</WorkshopLink> 并拥有对应频道浏览权限。
+            </p>
+          </HelpItem>
+
+          <HelpItem summary="在 SillyTavern 中安装、更新、卸载模组会修改哪些本地内容？">
+            <p>
+              安装模组时，客户端会向你选择的目标世界书或当前角色卡<strong>追加</strong>
+              该模组拥有的世界书、正则或开局设定内容，不会清空原有的其他条目与个人自建开局。
+            </p>
+            <p>
+              更新已安装的模组时，会整体替换该模组拥有的条目（你对该模组条目做过的本地修改不会保留）；卸载则移除该模组拥有的条目。为避免误操作造成存档损失，
+              <strong>操作前请务必自行备份角色卡与世界书</strong>。
+            </p>
+          </HelpItem>
+
+          <HelpItem summary="使用某个模组时遇到报错、设定冲突或质量问题应该找谁？">
+            <p>
+              工坊中的模组均由创作者独立制作并负责，官方不对第三方模组的内容、兼容性或使用后果承担担保责任。遇到问题时，请先阅读作品详情说明并联系该模组作者反馈，或先在「已安装」中卸载该模组排查。
+            </p>
+          </HelpItem>
+
+          <HelpItem summary="提交审核后发现还要修改，或者想暂时隐藏已发布作品怎么办？">
+            <p>
+              在「我的项目」打开编辑页，审核中的版本可在顶部状态栏一键「撤回审核并继续修改」，不会影响线上已发布的旧版本。若想暂时隐藏项目，可在编辑页底部的可见性设置中切换为「仅自己可见」，无需删除项目。
+            </p>
+          </HelpItem>
+
+          <HelpItem summary="上传世界书时，条目名称为什么会被格式化为 [工坊][DLC][类别][组名]？">
+            <p>
+              为了在角色卡的「创意工坊」独立 Tab 中按分类与作品分组开关，工坊会在保存世界书时自动将条目名规范为{" "}
+              <code>[工坊][DLC][类别][组名]条目描述</code>（<code>开局设定</code> 主类默认归入 <code>[其他]</code>
+              ；含 <code>[命定系统]</code> 的核心条目仅保留 <code>[工坊]</code> 前缀而不套用 <code>[DLC]</code>）。
+            </p>
+            <p>
+              若你的作品是合集，想在角色卡中拆分为多个独立开关，或为条目指定独立子分类，可在原文件中按{" "}
+              <code>[DLC][类别][子组名]描述</code> 命名，工坊会保留你指定的子组名与尾缀。
+            </p>
+          </HelpItem>
+
+          <HelpItem summary="「世界与事件」和「玩法机制」等六大分类应该如何区分？">
+            <p>
+              <strong>系统核心</strong>指陪伴并主持整局游戏的「命定核心」主控作品；<strong>角色</strong>
+              指具体个体人物的人设与个人剧情；<strong>世界与事件</strong>
+              指向世界加入客观事物、职业与故事（地区、势力、种族、职业与超凡流派、魔物、神明、物品装备、产业设定及各类事件，配套局部机制若服务于该设定本身仍归世界与事件）；
+              <strong>玩法机制</strong>指改变整局游戏运转与判定的通用玩法子系统或全局机制规则；
+              <strong>美化与优化</strong>指视听美化、辅助面板/工具脚本或提示词纠偏补丁；<strong>开局设定</strong>
+              指从角色卡「自定义开局」导出的结构化开局包。
+            </p>
+          </HelpItem>
         </div>
 
         <div
-          id="help-panel-faq"
-          role="tabpanel"
-          aria-labelledby="help-tab-faq"
-          hidden={activeTab !== "faq"}
-          className={clsx(FAQ_DIALOG_BODY_CLASS, activeTab !== "faq" && "hidden")}
-        >
-          <details className={FAQ_ITEM_CLASS}>
-            <summary className={FAQ_SUMMARY_CLASS}>为什么 Discord 登录提示不在允许的服务器或缺少身份组？</summary>
-            <div className={FAQ_ANSWER_CLASS}>
-              <p>
-                创意工坊面向社区成员开放互动与下载功能。登录时会校验你的 Discord
-                账号是否已加入社区服务器并完成基础验证。
-              </p>
-              <p>
-                若尚未加入，可通过 <WorkshopLink href={communityInviteUrl}>Discord 社区邀请入口</WorkshopLink>{" "}
-                加入服务器并按指引领取身份组后再回到工坊重试登录。
-              </p>
-            </div>
-          </details>
-
-          <details className={FAQ_ITEM_CLASS}>
-            <summary className={FAQ_SUMMARY_CLASS}>点击作品的 Discord 讨论链接提示无访问权限怎么办？</summary>
-            <div className={FAQ_ANSWER_CLASS}>
-              <p>
-                作品讨论帖位于社区服务器内部频道。请先确认当前浏览器或客户端登录的 Discord 账号已加入{" "}
-                <WorkshopLink href={communityInviteUrl}>社区服务器</WorkshopLink> 并拥有对应频道浏览权限。
-              </p>
-            </div>
-          </details>
-
-          <details className={FAQ_ITEM_CLASS}>
-            <summary className={FAQ_SUMMARY_CLASS}>在 SillyTavern 中安装、更新、卸载模组会修改哪些本地内容？</summary>
-            <div className={FAQ_ANSWER_CLASS}>
-              <p>
-                安装模组时，客户端会向你选择的目标世界书或当前角色卡<strong>追加</strong>
-                该模组拥有的世界书、正则或开局设定内容，不会清空原有的其他条目与个人自建开局。
-              </p>
-              <p>
-                更新已安装的模组时，会整体替换该模组拥有的条目（你对该模组条目做过的本地修改不会保留）；卸载则移除该模组拥有的条目。为避免误操作造成存档损失，
-                <strong>操作前请务必自行备份角色卡与世界书</strong>。
-              </p>
-            </div>
-          </details>
-
-          <details className={FAQ_ITEM_CLASS}>
-            <summary className={FAQ_SUMMARY_CLASS}>使用某个模组时遇到报错、设定冲突或质量问题应该找谁？</summary>
-            <div className={FAQ_ANSWER_CLASS}>
-              <p>
-                工坊中的模组均由创作者独立制作并负责，官方不对第三方模组的内容、兼容性或使用后果承担担保责任。遇到问题时，请先阅读作品详情说明并联系该模组作者反馈，或先在「已安装」中卸载该模组排查。
-              </p>
-            </div>
-          </details>
-
-          <details className={FAQ_ITEM_CLASS}>
-            <summary className={FAQ_SUMMARY_CLASS}>提交审核后发现还要修改，或者想暂时隐藏已发布作品怎么办？</summary>
-            <div className={FAQ_ANSWER_CLASS}>
-              <p>
-                在「我的项目」打开编辑页，审核中的版本可在顶部状态栏一键「撤回审核并继续修改」，不会影响线上已发布的旧版本。若想暂时隐藏项目，可在编辑页底部的可见性设置中切换为「仅自己可见」，无需删除项目。
-              </p>
-            </div>
-          </details>
-
-          <details className={FAQ_ITEM_CLASS}>
-            <summary className={FAQ_SUMMARY_CLASS}>
-              上传世界书时，条目名称为什么会被格式化为 [工坊][DLC][类别][组名]？
-            </summary>
-            <div className={FAQ_ANSWER_CLASS}>
-              <p>
-                为了在角色卡的「创意工坊」独立 Tab 中按分类与作品分组开关，工坊会在保存世界书时自动将条目名规范为{" "}
-                <code>[工坊][DLC][类别][组名]条目描述</code>（<code>开局设定</code> 主类默认归入 <code>[其他]</code>
-                ；含 <code>[命定系统]</code> 的核心条目仅保留 <code>[工坊]</code> 前缀而不套用 <code>[DLC]</code>）。
-              </p>
-              <p>
-                若你的作品是合集，想在角色卡中拆分为多个独立开关，或为条目指定独立子分类，可在原文件中按{" "}
-                <code>[DLC][类别][子组名]描述</code> 命名，工坊会保留你指定的子组名与尾缀。
-              </p>
-            </div>
-          </details>
-
-          <details className={FAQ_ITEM_CLASS}>
-            <summary className={FAQ_SUMMARY_CLASS}>「世界与事件」和「玩法机制」等六大分类应该如何区分？</summary>
-            <div className={FAQ_ANSWER_CLASS}>
-              <p>
-                <strong>系统核心</strong>指陪伴并主持整局游戏的「命定核心」主控作品；<strong>角色</strong>
-                指具体个体人物的人设与个人剧情；<strong>世界与事件</strong>
-                指向世界加入客观事物、职业与故事（地区、势力、种族、职业与超凡流派、魔物、神明、物品装备、产业设定及各类事件，配套局部机制若服务于该设定本身仍归世界与事件）；
-                <strong>玩法机制</strong>指改变整局游戏运转与判定的通用玩法子系统或全局机制规则；
-                <strong>美化与优化</strong>指视听美化、辅助面板/工具脚本或提示词纠偏补丁；<strong>开局设定</strong>
-                指从角色卡「自定义开局」导出的结构化开局包。
-              </p>
-            </div>
-          </details>
-        </div>
-
-        <div
-          id="help-panel-changelog"
-          role="tabpanel"
-          aria-labelledby="help-tab-changelog"
-          hidden={activeTab !== "changelog"}
+          {...panelProps("changelog")}
           className={clsx(FAQ_DIALOG_BODY_CLASS, activeTab !== "changelog" && "hidden")}
         >
           <ol className="m-0 flex list-none flex-col gap-3 p-0">
             {SITE_CHANGELOG.map((entry, index) => (
-              <li key={entry.id} className="rounded-lg border border-white/[0.09] bg-white/[0.025] px-3.5 py-3">
+              <li key={entry.version} className="rounded-lg border border-white/[0.09] bg-white/[0.025] px-3.5 py-3">
                 <div className="mb-2 flex flex-wrap items-center gap-2">
                   <time dateTime={entry.date} className="text-[13px] font-semibold tabular-nums text-ink">
                     {entry.date}
@@ -215,7 +179,7 @@ export function WorkshopFaqDialogContent({
                 <ul className="m-0 flex list-none flex-col gap-2 p-0">
                   {entry.items.map((item) => (
                     <li
-                      key={`${entry.id}-${item.title}`}
+                      key={`${entry.version}-${item.title}`}
                       className="flex items-start gap-2 text-[13px] leading-[1.6] text-muted"
                     >
                       <span

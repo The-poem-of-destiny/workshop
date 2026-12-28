@@ -1,13 +1,9 @@
 import type { ServerBudgetBreach, ServerBudgetEvaluation } from "@workshop/content";
 import { evaluateServerBudgetUsage, REMOTE_CHECKER_MAX_REQUEST_BYTES } from "@workshop/content/policy-utils";
-import {
-  type BaselineExemptionResult,
-  type BaselineExemptionTier,
-  inspectProjectMetadata,
-  type MetadataInspection,
-} from "@workshop/domain";
-import { type MetadataIssue, type ProjectForm, parseAuthorTokenEstimateForm } from "../projectMetadata";
+import type { BaselineExemptionResult, BaselineExemptionTier } from "@workshop/domain";
+import { inspectFormMetadata, type MetadataIssue, type ProjectForm } from "../projectMetadata";
 import type { LocalCheck } from "./checker";
+import type { DraftCommand } from "./draftWrite";
 
 export type ReadinessOutcome = "loading" | "cannot_submit" | "manual_review" | "auto_publish";
 
@@ -28,18 +24,11 @@ export interface SubmissionReadiness {
   headline: string;
   summary: string;
   requirements: ReadinessRequirement[];
-  blockingCount: number;
-  advisoryCount: number;
-  infoCount: number;
-  hasVariableBlocker: boolean;
   hasUnsavedChanges: boolean;
   baselineExemptionTier?: BaselineExemptionTier | null;
-  serverBudget?: ServerBudgetEvaluation | null;
 }
 
 export interface SubmissionReadinessInput {
-  hasWorkingVersion: boolean;
-  frozen: boolean;
   checkingFiles: boolean;
   inventoryLoading: boolean;
   inventoryError: string | null;
@@ -55,26 +44,28 @@ export interface SubmissionReadinessInput {
   metadataIssue: MetadataIssue | null;
   form: ProjectForm;
   check: LocalCheck | null;
-  remoteCheckerEnabled?: boolean;
+  serverBudget: ServerBudgetEvaluation | null;
+  parseError: string | null;
   baselineLoading?: boolean;
   baselineError?: string | null;
   baselineExemption?: BaselineExemptionResult | null;
 }
 
-function inspectFormMetadata(form: ProjectForm): MetadataInspection {
-  return inspectProjectMetadata({
-    title: form.title,
-    summary: form.summary.trim() || null,
-    changelog: form.changelog.trim() || null,
-    description: form.description || null,
-    requirements: form.requirements,
-    variableUsage: form.variableUsage,
-    versionLabel: form.versionLabel || null,
-    tags: form.tags,
-    coverPositionX: Number(form.coverPositionX),
-    coverPositionY: Number(form.coverPositionY),
-    coverZoom: Number(form.coverZoom),
-  });
+export function submissionCheck(check: LocalCheck | null, remoteCheckerEnabled: boolean) {
+  const serverBudget = check
+    ? evaluateServerBudgetUsage(check.rawReport.budgetUsage, { totalBytes: check.totalBytes, remoteCheckerEnabled })
+    : null;
+  return { check, serverBudget };
+}
+
+// Local findings survive a baseline exemption. Only readiness predicts the submission outcome.
+export function describeLocalCheck(check: LocalCheck): string {
+  const blocking = check.blockingFindings.length;
+  const advisory = check.advisoryFindings.length;
+  if (blocking > 0) return `本地自检发现 ${blocking} 个阻断项，建议先核对相关条目。`;
+  if (check.gate === "block") return "本地自检未通过，请核对检查报告。";
+  if (advisory > 0) return `本地自检未发现阻断项，有 ${advisory} 条提示。`;
+  return "本地自检通过，未发现阻断项。";
 }
 
 function summarizeRuleIds(ruleIds: readonly string[]): string {
@@ -82,21 +73,21 @@ function summarizeRuleIds(ruleIds: readonly string[]): string {
   return unique.length <= 4 ? unique.join("、") : `${unique.slice(0, 4).join("、")} 等 ${unique.length} 类`;
 }
 
-function collectSubmitBlockers(input: SubmissionReadinessInput): ReadinessRequirement[] {
+function collectSubmitBlockers(
+  input: SubmissionReadinessInput,
+  metadataBlock: string | undefined,
+): ReadinessRequirement[] {
   const requirements: ReadinessRequirement[] = [];
   const titleMissing = !input.form.title.trim();
   const projectTypeMissing = !input.form.projectType;
-  const tokenParse = parseAuthorTokenEstimateForm(input.form.authorTokenEstimate);
-  const metadataInspection = inspectFormMetadata(input.form);
-  const metadataBlockFindings = metadataInspection.findings.filter((item) => item.severity === "block");
 
   if (
     titleMissing ||
     projectTypeMissing ||
     input.metadataInvalid ||
     input.metadataIssue ||
-    tokenParse.error ||
-    metadataBlockFindings.length > 0
+    input.parseError ||
+    metadataBlock !== undefined
   ) {
     const detail = input.metadataIssue
       ? input.metadataIssue.message
@@ -104,9 +95,9 @@ function collectSubmitBlockers(input: SubmissionReadinessInput): ReadinessRequir
         ? "请先填写作品标题。"
         : projectTypeMissing
           ? "请先选择主要分类。"
-          : tokenParse.error
-            ? tokenParse.error
-            : (input.metadataError ?? metadataBlockFindings[0]?.message ?? "部分作品资料超出限制或格式无效。");
+          : input.parseError
+            ? input.parseError
+            : (input.metadataError ?? metadataBlock ?? "部分作品资料超出限制或格式无效。");
     requirements.push({
       id: "metadata",
       kind: "cannot_submit",
@@ -241,30 +232,12 @@ function collectAutoPublishBlockers(
 
   if (!check || check.gate !== "block") return requirements;
 
-  const blockingFindings = check.blockingFindings;
-  const variableBlockers = blockingFindings.filter((item) => item.ruleId === "VAR1" || item.ruleId === "VAR3");
-  const redVariableBlockers = variableBlockers.filter(
-    (item) => item.ruleId === "VAR3" || item.riskEvidence?.wideScopeTier === "red",
-  );
-  const confirmableVariableBlockers = variableBlockers.filter(
-    (item) => item.ruleId !== "VAR3" && item.riskEvidence?.wideScopeTier !== "red",
-  );
-  const policyReviewBlockers = blockingFindings.filter(
-    (item) => item.ruleId === "SCRIPT-RISK" || item.ruleId === "SCRIPT-REVIEW",
-  );
-  const codeBlockers = blockingFindings.filter(
-    (item) =>
-      item.ruleId !== "VAR1" &&
-      item.ruleId !== "VAR3" &&
-      item.ruleId !== "SCRIPT-RISK" &&
-      item.ruleId !== "SCRIPT-REVIEW",
-  );
-
-  if (confirmableVariableBlockers.length > 0) {
+  const { confirm, red, script, codeRules } = check.blockers;
+  if (confirm > 0) {
     requirements.push({
       id: "variable-blockers",
       kind: "manual_fixable",
-      title: `确认 ${confirmableVariableBlockers.length} 处宽范围变量写入`,
+      title: `确认 ${confirm} 处宽范围变量写入`,
       detail:
         "检测到共享容器、复合状态块、批量动态路径或单个角色完整对象写入（清空主角核心容器需逐项单独确认）。确认后阻断立即解除并可直接自动过审。",
       action: "variables",
@@ -272,11 +245,11 @@ function collectAutoPublishBlockers(
     });
   }
 
-  if (redVariableBlockers.length > 0) {
+  if (red > 0) {
     requirements.push({
       id: "variable-red-blockers",
       kind: "manual_policy",
-      title: `含 ${redVariableBlockers.length} 处过宽变量写入（固定转人工审核）`,
+      title: `含 ${red} 处过宽变量写入（固定转人工审核）`,
       detail:
         "写入全部游戏状态、核心顶层域或主角动态顶层字段无法通过自行确认自动过审。建议优先在代码中缩小到具体子路径；如确需使用，可直接提交交由人工审核。",
       action: "variables",
@@ -284,23 +257,23 @@ function collectAutoPublishBlockers(
     });
   }
 
-  if (codeBlockers.length > 0) {
-    const summary = summarizeRuleIds(codeBlockers.map((item) => item.ruleId));
+  if (codeRules.length > 0) {
+    const summary = summarizeRuleIds(codeRules);
     requirements.push({
       id: "code-blockers",
       kind: "manual_fixable",
-      title: `修复 ${codeBlockers.length} 项代码 / 结构阻断（${summary}）`,
+      title: `修复 ${codeRules.length} 项代码 / 结构阻断（${summary}）`,
       detail: "修复这些阻断项（可一键复制给 AI 修复）后重新上传，即可满足自动发布条件。",
       action: "check",
       actionLabel: "查看阻断项",
     });
   }
 
-  if (policyReviewBlockers.length > 0) {
+  if (script > 0) {
     requirements.push({
       id: "script-review-blockers",
       kind: "manual_policy",
-      title: `含 ${policyReviewBlockers.length} 项需人工复核的脚本能力`,
+      title: `含 ${script} 项需人工复核的脚本能力`,
       detail:
         "检测到动态执行或需额外审核的脚本行为；此类写法会固定送往人工审核。如需自动通过，请移除相关写法并改用常规实现。",
       action: "check",
@@ -326,43 +299,18 @@ function collectAutoPublishBlockers(
  * Mirrors server submission and auto-publish routing (`authoring-submissions.ts`, `content-service.ts`,
  * `metadata.ts`, and `report.mjs`) so creators see an accurate preview before submitting.
  */
-export function evaluateSubmissionReadiness(input: SubmissionReadinessInput): SubmissionReadiness {
+function predictSubmission(input: SubmissionReadinessInput): SubmissionReadiness {
   const hasUnsavedChanges = input.metadataDirty || input.pendingCover || input.pendingFileLabels.length > 0;
-  const blockingFindings = input.check?.blockingFindings ?? [];
-  const advisoryCount = input.check?.advisoryFindings.length ?? 0;
-  const infoCount = input.check?.infoFindings.length ?? 0;
-  const blockingCount = blockingFindings.length;
-  const hasVariableBlocker = blockingFindings.some((item) => item.ruleId === "VAR1" || item.ruleId === "VAR3");
-  const serverBudget = input.check
-    ? evaluateServerBudgetUsage(input.check.budgetUsage, {
-        totalBytes: input.check.totalBytes ?? 0,
-        remoteCheckerEnabled: input.remoteCheckerEnabled ?? false,
-      })
-    : null;
+  const { serverBudget } = input;
+  const loading = input.checkingFiles || input.inventoryLoading || input.baselineLoading;
+  const metadata = !loading || input.baselineExemption ? inspectFormMetadata(input.form) : null;
+  const exemption = metadata?.gate === "block" ? null : input.baselineExemption;
   const base = {
-    blockingCount,
-    advisoryCount,
-    infoCount,
-    hasVariableBlocker,
     hasUnsavedChanges,
-    baselineExemptionTier: input.baselineExemption?.eligible ? input.baselineExemption.tier : null,
-    serverBudget,
+    baselineExemptionTier: exemption?.eligible ? exemption.tier : null,
   };
 
-  if (!input.hasWorkingVersion || input.frozen) {
-    return {
-      ...base,
-      outcome: "cannot_submit",
-      pillLabel: "当前不可送审",
-      headline: "当前状态暂无法送审",
-      summary: input.hasWorkingVersion
-        ? "当前版本已冻结或处于只读状态，请先解锁或新建版本。"
-        : "请先创建首个版本后再上传内容文件并送审。",
-      requirements: [],
-    };
-  }
-
-  if (input.checkingFiles || input.inventoryLoading || input.baselineLoading) {
+  if (loading) {
     return {
       ...base,
       outcome: "loading",
@@ -375,7 +323,10 @@ export function evaluateSubmissionReadiness(input: SubmissionReadinessInput): Su
     };
   }
 
-  const submitBlockers = collectSubmitBlockers(input);
+  const submitBlockers = collectSubmitBlockers(
+    input,
+    metadata?.findings.find((item) => item.severity === "block")?.message,
+  );
   if (submitBlockers.length > 0) {
     const autoPublishBlockers = collectAutoPublishBlockers(input.check, true, serverBudget, input.baselineError);
     return {
@@ -388,11 +339,8 @@ export function evaluateSubmissionReadiness(input: SubmissionReadinessInput): Su
     };
   }
 
-  const exemptionApplies =
-    Boolean(input.baselineExemption?.eligible) &&
-    (input.baselineExemption?.tier === "tier0_content_identical" || !serverBudget?.requiresManualReview);
-  if (exemptionApplies && input.baselineExemption) {
-    const isTier0 = input.baselineExemption.tier === "tier0_content_identical";
+  if (exemption?.eligible && (exemption.tier === "tier0_content_identical" || !serverBudget?.requiresManualReview)) {
+    const isTier0 = exemption.tier === "tier0_content_identical";
     return {
       ...base,
       outcome: "auto_publish",
@@ -400,7 +348,7 @@ export function evaluateSubmissionReadiness(input: SubmissionReadinessInput): Su
       headline: "预计结果：送审后将豁免人工复核并自动发布",
       summary: isTier0
         ? "本次内容文件与当前公开版本完全一致（仅改资料或封面），元数据无阻断，送审后将直接自动过审发布。"
-        : `本次命中的 ${Math.max(1, input.baselineExemption.matchedFingerprints.length)} 项旧阻断均来自已公开版本且关联条目未改动，无新增或变化阻断，送审后将豁免人工复核并自动发布。`,
+        : `本次命中的 ${Math.max(1, exemption.matchedFingerprints.length)} 项旧阻断均来自已公开版本且关联条目未改动，无新增或变化阻断，送审后将豁免人工复核并自动发布。`,
       requirements: [],
     };
   }
@@ -409,17 +357,19 @@ export function evaluateSubmissionReadiness(input: SubmissionReadinessInput): Su
   const requirements = [...submitBlockers, ...autoPublishBlockers];
 
   if (autoPublishBlockers.length > 0) {
+    const blockingCount = input.check?.blockingFindings.length ?? 0;
     const manualCount = blockingCount > 0 ? blockingCount : autoPublishBlockers.length;
     return {
       ...base,
       outcome: "manual_review",
       pillLabel: `预计转人工 · ${manualCount} 项`,
       headline: "预计结果：现在送审将进入人工审核",
-      summary: "当前内容可以提交，但存在阻断自动发布的项目；处理完下方清单后即可自动通过并发布。",
+      summary: "可以按当前内容提交人工审核，也可以先处理相关问题，再重新核对过审预判。",
       requirements,
     };
   }
 
+  const advisoryCount = input.check?.advisoryFindings.length ?? 0;
   const remoteNote = serverBudget?.canUseRemoteFallback
     ? "部分脚本超出服务端单次检查上限，送审后将交由远程检查节点复检；若远程节点超时或不可用会兜底转人工。"
     : "";
@@ -439,4 +389,18 @@ export function evaluateSubmissionReadiness(input: SubmissionReadinessInput): Su
         : `所有必检项与代码规则均已通过，送审后服务端复检一致即自动发布。${depthNote}`,
     requirements: [],
   };
+}
+
+export function evaluateSubmissionReadiness(input: SubmissionReadinessInput) {
+  const review = predictSubmission(input);
+  const { check } = input;
+  // A baseline exemption changes the prediction, never the raw gate sent to the Worker.
+  const intent: Extract<DraftCommand, { kind: "submit" }> | null =
+    review.outcome === "auto_publish" || review.outcome === "manual_review"
+      ? {
+          kind: "submit",
+          body: check ? { gate: check.gate, checkerVersion: check.engine + "/" + check.policyVersion } : {},
+        }
+      : null;
+  return { ...review, intent };
 }

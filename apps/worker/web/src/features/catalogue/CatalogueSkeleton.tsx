@@ -1,4 +1,4 @@
-import { SKELETON_BAR_CLASS } from "../projects/CardMetaParts";
+import { SKELETON_BAR_CLASS } from "../../components/ui/catalogue-styles";
 
 const SKELETON_SLOTS = ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8"] as const;
 

@@ -1,24 +1,25 @@
 import { type ComponentType, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { requestJson } from "../web/src/lib/api-client";
 import {
   ApiError,
   formatApiErrorMessage,
   formatEmbeddedApiError,
   formatUserErrorDetail,
-  requestJson,
   type UserFacingError,
-} from "../web/src/lib/api-client";
+} from "../web/src/lib/api-errors";
 
 // Dynamic path indirection keeps apps/worker/tsconfig.json (non-JSX) clean while web/tsconfig.json typechecks .tsx.
 const errorStatePath = "../web/src/components/ui/error-state.tsx";
 const confirmDialogPath = "../web/src/components/ui/confirm-dialog.tsx";
 const dialogPath = "../web/src/components/ui/dialog.tsx";
-const collectionsManagerPath = "../web/src/features/projects/CollectionsManager.tsx";
+const collectionsManagerPath = "../web/src/features/collections/CollectionsManager.tsx";
+const projectCollectionsPath = "../web/src/features/collections/ProjectCollectionsField.tsx";
 const inboxDialogPath = "../web/src/features/notifications/InboxDialog.tsx";
 const submissionHistoryPath = "../web/src/features/projects/authoring/SubmissionHistory.tsx";
 const reviewQueuePath = "../web/src/features/review/ReviewQueue.tsx";
-const bannerPath = "../web/src/features/projects/CollectionAuthorBanner.tsx";
+const bannerPath = "../web/src/features/catalogue/CatalogueScope.tsx";
 
 const { LoadErrorPanel, InlineErrorBanner, RequestIdBadge } = (await import(errorStatePath)) as {
   LoadErrorPanel: ComponentType<Record<string, unknown>>;
@@ -31,11 +32,11 @@ const { ConfirmProvider } = (await import(confirmDialogPath)) as {
 const { Dialog } = (await import(dialogPath)) as {
   Dialog: ComponentType<{ open?: boolean; children?: unknown }>;
 };
-const { CollectionsManager, CollectionProjectsFieldset, ProjectCollectionsField } = (await import(
-  collectionsManagerPath
-)) as {
+const { CollectionsManager, CollectionProjectsFieldset } = (await import(collectionsManagerPath)) as {
   CollectionsManager: ComponentType<Record<string, unknown>>;
   CollectionProjectsFieldset: ComponentType<Record<string, unknown>>;
+};
+const { ProjectCollectionsField } = (await import(projectCollectionsPath)) as {
   ProjectCollectionsField: ComponentType<Record<string, unknown>>;
 };
 const { InboxDialogContent } = (await import(inboxDialogPath)) as {
@@ -292,26 +293,27 @@ describe("Shared error primitives and false-empty-state guards", () => {
         Dialog,
         { open: true },
         createElement(InboxDialogContent, {
-          items: [],
-          unreadCount: 0,
-          mutedDotCategories: [],
-          filter: "all",
-          category: "all",
-          onFilterChange: () => {},
-          onCategoryChange: () => {},
-          onToggleMutedDotCategory: () => {},
-          onResetMutedDotCategories: () => {},
-          loading: false,
-          loadingMore: false,
-          markingAll: false,
-          error: sampleError,
-          hasMore: false,
+          dialog: {
+            items: [],
+            unreadCount: 0,
+            mutedDotCategories: [],
+            filter: "all",
+            category: "all",
+            onFilterChange: () => {},
+            onCategoryChange: () => {},
+            onToggleMutedDotCategory: () => {},
+            onResetMutedDotCategories: () => {},
+            loading: false,
+            loadingMore: false,
+            markingAll: false,
+            error: sampleError,
+            hasMore: false,
+            onReload: () => {},
+            onLoadMore: () => {},
+            onMarkRead: () => {},
+            onMarkAllRead: () => {},
+          },
           isReviewer: false,
-          onReload: () => {},
-          onLoadMore: () => {},
-          onMarkRead: () => {},
-          onMarkManyRead: () => {},
-          onMarkAllRead: () => {},
           onNavigate: () => {},
           onClose: () => {},
         }),

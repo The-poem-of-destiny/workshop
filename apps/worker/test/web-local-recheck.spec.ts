@@ -2,12 +2,7 @@ import { analyzeProjectCodeV2, type CheckerReport, LOCAL_CHECKER_LIMITS } from "
 import { collectReportFindingFingerprints, indexProjectContent } from "@workshop/domain";
 import { describe, expect, it } from "vitest";
 import type { AdminSubmissionDetail } from "../web/src/api";
-import {
-  type CheckFinding,
-  type CheckReport,
-  isBlockingFinding,
-  parseCheckReport,
-} from "../web/src/features/review/check-report";
+import { type CheckFinding, type CheckReport, isBlockingFinding } from "../web/src/features/review/check-report";
 import {
   buildLocalRecheckBinding,
   canReuseServerBaselineFingerprints,
@@ -19,6 +14,7 @@ import {
   inferBaselineAssetKinds,
   isSameLocalRecheckBinding,
   LOCAL_CHECKER_REVISION,
+  localFindings,
   partitionIncrementalFindings,
   shouldAutoRunLocalRecheck,
   shouldOfferLocalRecheck,
@@ -171,30 +167,11 @@ describe("review check-report isBlockingFinding", () => {
 
 describe("review local full recheck eligibility, tiering, and binding", () => {
   it("offers local recheck for every pending submission and auto-runs when assets exist and not checking", () => {
-    const limitReport = makeServerReport({
-      findings: [makeFinding({ ruleId: "CHECKER-LIMIT", severity: "high" })],
-    });
-    expect(shouldOfferLocalRecheck(makeDetail(), limitReport, "block")).toBe(true);
-    expect(shouldOfferLocalRecheck(makeDetail({ checkStatus: "failed", routeGate: null }), null, null)).toBe(true);
-    expect(shouldOfferLocalRecheck(makeDetail({ checkStatus: "needs_human", routeGate: null }), null, null)).toBe(true);
-    expect(
-      shouldOfferLocalRecheck(
-        makeDetail({ checkStatus: "needs_human", routeGate: "block" }),
-        makeServerReport({ findings: [makeFinding({ ruleId: "M1", severity: "high" })] }),
-        "block",
-      ),
-    ).toBe(true);
-    expect(
-      shouldOfferLocalRecheck(
-        makeDetail({ checkStatus: "done", routeGate: "warn" }),
-        makeServerReport({ findings: [makeFinding({ ruleId: "VAR2", severity: "warn" })] }),
-        "warn",
-      ),
-    ).toBe(true);
-
-    // Not offered when already resolved
-    expect(shouldOfferLocalRecheck(makeDetail({ status: "approved" }), limitReport, "block")).toBe(false);
-    expect(shouldOfferLocalRecheck(makeDetail({ status: "rejected" }), limitReport, "block")).toBe(false);
+    expect(shouldOfferLocalRecheck(makeDetail())).toBe(true);
+    expect(shouldOfferLocalRecheck(makeDetail({ checkStatus: "failed", routeGate: null }))).toBe(true);
+    expect(shouldOfferLocalRecheck(makeDetail({ checkStatus: "needs_human", routeGate: "block" }))).toBe(true);
+    expect(shouldOfferLocalRecheck(makeDetail({ status: "approved" }))).toBe(false);
+    expect(shouldOfferLocalRecheck(makeDetail({ status: "rejected" }))).toBe(false);
 
     // Auto-run only for pending submissions with checkable assets and idle server check
     expect(shouldAutoRunLocalRecheck(makeDetail({ checkStatus: "needs_human" }), false)).toBe(true);
@@ -352,14 +329,9 @@ describe("review local full recheck eligibility, tiering, and binding", () => {
     if (!baseIndex || !currIndex) return;
 
     const baselineFingerprints = new Set(collectReportFindingFingerprints(baseReport, baseIndex).fingerprints);
-    const parsedCurr = parseCheckReport(currReport);
-    expect(parsedCurr).not.toBeNull();
-    if (!parsedCurr) return;
 
     const partition = partitionIncrementalFindings({
-      parsedFindings: parsedCurr.findings,
-      rawFindings: currReport.findings,
-      contentIndex: currIndex,
+      findings: localFindings(currReport.findings, currIndex),
       baselineFingerprints,
     });
     expect(partition.baselineFindings.some((f) => f.ruleId === "L3")).toBe(true);
@@ -370,14 +342,12 @@ describe("review local full recheck eligibility, tiering, and binding", () => {
 
     // Fail-open: when contentIndex is null, every finding stays in incrementalFindings
     const failOpen = partitionIncrementalFindings({
-      parsedFindings: parsedCurr.findings,
-      rawFindings: currReport.findings,
-      contentIndex: null,
+      findings: localFindings(currReport.findings, null),
       baselineFingerprints,
     });
     expect(failOpen.baselineFindings).toHaveLength(0);
-    expect(failOpen.incrementalFindings).toHaveLength(parsedCurr.findings.length);
-    expect(failOpen.unmappedCount).toBe(parsedCurr.findings.length);
+    expect(failOpen.incrementalFindings).toHaveLength(currReport.findings.length);
+    expect(failOpen.unmappedCount).toBe(currReport.findings.length);
 
     // Regex reorder / index-fallback regex findings must stay in incrementalFindings (fail-open)
     const noIdRegexText = JSON.stringify([
@@ -387,20 +357,16 @@ describe("review local full recheck eligibility, tiering, and binding", () => {
       limits: LOCAL_CHECKER_LIMITS,
     });
     const regexIndex = indexProjectContent([{ kind: "regex", text: noIdRegexText }]);
-    const parsedRegex = parseCheckReport(regexReport);
     expect(regexIndex).not.toBeNull();
-    expect(parsedRegex).not.toBeNull();
-    if (regexIndex && parsedRegex) {
+    if (regexIndex) {
       const regexFingerprints = new Set(collectReportFindingFingerprints(regexReport, regexIndex).fingerprints);
       const regexPartition = partitionIncrementalFindings({
-        parsedFindings: parsedRegex.findings,
-        rawFindings: regexReport.findings,
-        contentIndex: regexIndex,
+        findings: localFindings(regexReport.findings, regexIndex),
         baselineFingerprints: regexFingerprints,
         regexSequenceChanged: false,
       });
       expect(regexPartition.baselineFindings).toHaveLength(0);
-      expect(regexPartition.incrementalFindings.length).toBe(parsedRegex.findings.length);
+      expect(regexPartition.incrementalFindings.length).toBe(regexReport.findings.length);
     }
 
     // Regex addition/deletion (even without reorder) must keep ID-keyed regex findings in incrementalFindings (fail-open)
@@ -411,10 +377,8 @@ describe("review local full recheck eligibility, tiering, and binding", () => {
       limits: LOCAL_CHECKER_LIMITS,
     });
     const idRegexIndex = indexProjectContent([{ kind: "regex", text: idRegexText }]);
-    const parsedIdRegex = parseCheckReport(idRegexReport);
     expect(idRegexIndex).not.toBeNull();
-    expect(parsedIdRegex).not.toBeNull();
-    if (idRegexIndex && parsedIdRegex) {
+    if (idRegexIndex) {
       const idRegexFingerprints = new Set(collectReportFindingFingerprints(idRegexReport, idRegexIndex).fingerprints);
       const addedRegexDiff = {
         versionId: "v2",
@@ -438,14 +402,12 @@ describe("review local full recheck eligibility, tiering, and binding", () => {
       };
       expect(hasRegexSequenceChangedInDiff(addedRegexDiff)).toBe(true);
       const seqChangedPartition = partitionIncrementalFindings({
-        parsedFindings: parsedIdRegex.findings,
-        rawFindings: idRegexReport.findings,
-        contentIndex: idRegexIndex,
+        findings: localFindings(idRegexReport.findings, idRegexIndex),
         baselineFingerprints: idRegexFingerprints,
         regexSequenceChanged: hasRegexSequenceChangedInDiff(addedRegexDiff),
       });
       expect(seqChangedPartition.baselineFindings).toHaveLength(0);
-      expect(seqChangedPartition.incrementalFindings.length).toBe(parsedIdRegex.findings.length);
+      expect(seqChangedPartition.incrementalFindings.length).toBe(idRegexReport.findings.length);
     }
 
     // canReuseServerBaselineFingerprints requires exact checker revision match and rejects drift or diffError
@@ -572,11 +534,9 @@ describe("review local full recheck eligibility, tiering, and binding", () => {
     });
     const baseIndex = indexProjectContent([{ kind: "worldbook", text: baseText }]);
     const currIndex = indexProjectContent([{ kind: "worldbook", text: currText }]);
-    const parsedCurr = parseCheckReport(currReport);
     expect(baseIndex).not.toBeNull();
     expect(currIndex).not.toBeNull();
-    expect(parsedCurr).not.toBeNull();
-    if (!baseIndex || !currIndex || !parsedCurr) return;
+    if (!baseIndex || !currIndex) return;
 
     const baselineFingerprints = new Set(collectReportFindingFingerprints(baseReport, baseIndex).fingerprints);
     const diffWithModified = {
@@ -600,9 +560,7 @@ describe("review local full recheck eligibility, tiering, and binding", () => {
     };
 
     const partition = partitionIncrementalFindings({
-      parsedFindings: parsedCurr.findings,
-      rawFindings: currReport.findings,
-      contentIndex: currIndex,
+      findings: localFindings(currReport.findings, currIndex),
       baselineFingerprints,
       changedEntryKeys: collectChangedEntryKeysFromDiff(diffWithModified),
       startPackHeaderChanged: hasStartPackHeaderChangedInDiff(diffWithModified),

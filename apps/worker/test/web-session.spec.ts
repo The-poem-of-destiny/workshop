@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   ApiError,
   api,
+  captureSession,
   DiagnosticError,
   formatUserError,
   formatUserErrorDetail,
@@ -14,9 +15,8 @@ import {
   installBlockReason,
   mergeInstallationScan,
 } from "../web/src/features/installed/hostConnectionStatus";
-import { findTokenEstimateIssue, tokenEstimateError } from "../web/src/features/projects/projectMetadata";
-import { formatApiErrorMessage } from "../web/src/lib/api-client";
-import { formatExceptionDiagnostic } from "../web/src/lib/api-errors";
+import { inspectTokenEstimate } from "../web/src/features/projects/projectMetadata";
+import { formatApiErrorMessage, formatExceptionDiagnostic } from "../web/src/lib/api-errors";
 import {
   createInstallBridge,
   InstallNotStartedError,
@@ -301,6 +301,16 @@ describe("host context attestation and duplicate-script circuit breaker", () => 
     expect(installBlockReason(legacyReply, true)).toContain("0.3.0");
   });
 
+  it("does not restore writes from a pre-invalidation probe while rechecking compatibility", () => {
+    const tracker = createHostContextTracker();
+    const stale = tracker.issueProbe();
+    tracker.invalidatePendingProbes();
+    const fresh = tracker.issueProbe();
+    expect(tracker.receiveContext({ ...reply, requestId: stale })).toBeNull();
+    expect(installBlockReason(tracker.receiveContext({ ...reply, requestId: fresh }), true)).toBeNull();
+    expect(tracker.receiveContext({ ...reply, requestId: stale })).toMatchObject({ duplicateHost: true });
+  });
+
   it("blocks all future writes after two replies to a live probe or an explicit conflict", () => {
     for (const explicit of [false, true]) {
       const tracker = createHostContextTracker();
@@ -318,13 +328,23 @@ describe("host context attestation and duplicate-script circuit breaker", () => 
     }
   });
 
-  it("ignores unsolicited replies without locking a later verified probe", () => {
+  it("ignores unsolicited and superseded replies but still detects a second reply to an older probe", () => {
     const tracker = createHostContextTracker();
+    const delayed = tracker.issueProbe();
     const live = tracker.issueProbe();
     expect(tracker.receiveContext({ ...reply, requestId: "unissued" })).toBeNull();
     expect(tracker.receiveContext({ ...reply, requestId: "unissued", duplicateHost: true })).toBeNull();
+    const retry = tracker.issueProbe();
     const verified = tracker.receiveContext({ ...reply, requestId: live });
     expect(installBlockReason(verified, true)).toBeNull();
+    const limited = tracker.receiveContext({
+      ...reply,
+      requestId: retry,
+      installCompatibility: { state: "client_unverified" },
+    });
+    expect(limited?.installCompatibility?.state).toBe("client_unverified");
+    expect(tracker.receiveContext({ ...reply, requestId: delayed })).toBeNull();
+    expect(tracker.receiveContext({ ...reply, requestId: delayed })).toMatchObject({ duplicateHost: true });
   });
 });
 
@@ -345,10 +365,18 @@ describe("web session persistence", () => {
     };
   }
 
+  function signIn() {
+    const { storage } = createMemoryStorage();
+    vi.stubGlobal("localStorage", storage);
+    expect(setSessionToken("first")).toBe(true);
+    return storage;
+  }
+
+  function blocked() {
+    throw new DOMException("Storage blocked", "SecurityError");
+  }
+
   it("only reports a saved login if the new session can be read back", () => {
-    const blocked = () => {
-      throw new Error("storage blocked");
-    };
     vi.stubGlobal("localStorage", { getItem: () => null, setItem: blocked });
     expect(setSessionToken("new-session")).toBe(false);
 
@@ -361,8 +389,7 @@ describe("web session persistence", () => {
 
   it("does not retry an acquisition under a different account", async () => {
     vi.stubGlobal("location", { search: "" });
-    vi.stubGlobal("localStorage", createMemoryStorage().storage);
-    setSessionToken("first");
+    signIn();
     const fetch = vi.fn(async () => {
       setSessionToken("second");
       throw new TypeError("connection lost");
@@ -370,6 +397,18 @@ describe("web session persistence", () => {
     vi.stubGlobal("fetch", fetch);
     await expect(api.acquisitions("p", "v")).rejects.toThrow();
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not download a previous acquisition after signing back into the same account", async () => {
+    signIn();
+    const session = captureSession();
+    const fetch = vi.fn().mockResolvedValue(new Response("file"));
+    vi.stubGlobal("fetch", fetch);
+    setSessionToken(null);
+    expect(setSessionToken("first")).toBe(true);
+    await expect(api.downloadFile("/file", session)).rejects.toThrow("登录状态已变化");
+    expect(fetch).not.toHaveBeenCalled();
+    await expect(api.downloadFile("/file", captureSession())).resolves.toHaveProperty("byteLength", 4);
   });
 
   it("retains the session when revocation fails and clears it after a successful retry", async () => {
@@ -389,6 +428,51 @@ describe("web session persistence", () => {
     expect(api.hasSession()).toBe(true);
     await expect(api.logout()).rejects.toMatchObject({ status: 500 });
     expect(api.hasSession()).toBe(true);
+    await api.logout();
+    expect(api.hasSession()).toBe(false);
+  });
+
+  it("does not report a successful logout if browser storage becomes inaccessible", async () => {
+    const storage = signIn();
+    vi.stubGlobal("localStorage", { getItem: blocked, removeItem: blocked });
+    const fetch = vi.fn();
+    vi.stubGlobal("fetch", fetch);
+    await expect(api.logout()).rejects.toThrow();
+    expect(fetch).not.toHaveBeenCalled();
+    vi.stubGlobal("localStorage", storage);
+    expect(api.hasSession("first")).toBe(true);
+  });
+
+  it.each(["getItem", "removeItem"])(
+    "ends the revoked session in this tab even if %s fails at receipt",
+    async (method) => {
+      const storage = signIn();
+      const generation = getSessionGeneration();
+      vi.stubGlobal("fetch", async () => new Response(null, { status: 204 }));
+      const pending = api.logout();
+      vi.stubGlobal("localStorage", { ...storage, [method]: blocked });
+      await expect(pending).resolves.toBe("storage-unverified");
+      vi.stubGlobal("localStorage", storage);
+      expect(getSessionGeneration()).not.toBe(generation);
+      expect(api.hasSession()).toBe(false);
+      expect(setSessionToken("second")).toBe(true);
+      expect(api.hasSession("second")).toBe(true);
+    },
+  );
+
+  it("finishes an explicit logout for an already revoked session without clearing a newer login", async () => {
+    const storage = signIn();
+    const revoked = () => Response.json({ error: { code: "unauthorized" } }, { status: 401 });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(revoked).mockImplementationOnce(() => new Response(null, { status: 401 })),
+    );
+    await expect(api.logout()).rejects.toMatchObject({ status: 401 });
+    expect(api.hasSession("first")).toBe(true);
+    const delayed = api.logout();
+    storage.setItem("cw_session_token", "second"); // Another tab has written before its storage event arrives.
+    await delayed;
+    expect(api.hasSession("second")).toBe(true);
     await api.logout();
     expect(api.hasSession()).toBe(false);
   });
@@ -432,9 +516,10 @@ describe("web session persistence", () => {
     expect(getSessionGeneration()).toBe(before + 1);
   });
 
-  it("advances session generation and notifies listeners on cross-tab localStorage session changes", () => {
-    const local = createMemoryStorage();
-    const legacy = createMemoryStorage();
+  function installStorageListener(
+    local: ReturnType<typeof createMemoryStorage>,
+    legacy: ReturnType<typeof createMemoryStorage>,
+  ) {
     let onStorage: ((event: Partial<StorageEvent>) => void) | undefined;
     vi.stubGlobal("localStorage", local.storage);
     vi.stubGlobal("sessionStorage", legacy.storage);
@@ -444,21 +529,28 @@ describe("web session persistence", () => {
       },
       removeEventListener: vi.fn(),
     });
+    return (e: Partial<StorageEvent>) => onStorage?.(e);
+  }
+
+  it("advances session generation and notifies listeners on cross-tab localStorage session changes", () => {
+    const local = createMemoryStorage();
+    const legacy = createMemoryStorage();
+    const onStorage = installStorageListener(local, legacy);
 
     const listener = vi.fn();
     const unsubscribe = subscribeSessionChange(listener);
     try {
       const before = getSessionGeneration();
-      onStorage?.({ key: "other_key", storageArea: local.storage as unknown as Storage });
-      onStorage?.({ key: "cw_session_token", storageArea: legacy.storage as unknown as Storage });
+      onStorage({ key: "other_key", storageArea: local.storage as unknown as Storage });
+      onStorage({ key: "cw_session_token", storageArea: legacy.storage as unknown as Storage });
       expect(getSessionGeneration()).toBe(before);
       expect(listener).not.toHaveBeenCalled();
 
-      onStorage?.({ key: "cw_session_token", storageArea: local.storage as unknown as Storage });
+      onStorage({ key: "cw_session_token", storageArea: local.storage as unknown as Storage });
       expect(getSessionGeneration()).toBe(before + 1);
       expect(listener).toHaveBeenCalledTimes(1);
 
-      onStorage?.({ key: null, storageArea: local.storage as unknown as Storage });
+      onStorage({ key: null, storageArea: local.storage as unknown as Storage });
       expect(getSessionGeneration()).toBe(before + 2);
       expect(listener).toHaveBeenCalledTimes(2);
     } finally {
@@ -469,15 +561,7 @@ describe("web session persistence", () => {
   it("clears obsolete legacy sessionStorage tokens on shared read and cross-tab logout without resurrecting them", () => {
     const local = createMemoryStorage({ cw_session_token: "shared-token" });
     const legacy = createMemoryStorage({ cw_session_token: "tab-b-legacy-token" });
-    let onStorage: ((event: Partial<StorageEvent>) => void) | undefined;
-    vi.stubGlobal("localStorage", local.storage);
-    vi.stubGlobal("sessionStorage", legacy.storage);
-    vi.stubGlobal("window", {
-      addEventListener: (name: string, listener: (event: Partial<StorageEvent>) => void) => {
-        if (name === "storage") onStorage = listener;
-      },
-      removeEventListener: vi.fn(),
-    });
+    const onStorage = installStorageListener(local, legacy);
 
     // Adopting a shared localStorage token clears any obsolete legacy sessionStorage token in this tab.
     expect(api.hasSession("shared-token")).toBe(true);
@@ -492,7 +576,7 @@ describe("web session persistence", () => {
       sawSessionInListener = api.hasSession();
     });
     try {
-      onStorage?.({
+      onStorage({
         key: "cw_session_token",
         newValue: null,
         storageArea: local.storage as unknown as Storage,
@@ -722,7 +806,7 @@ describe("tauri://localhost origin and cw:open-external-url bridge", () => {
 });
 
 describe("authoring validation formatting and token focus parity", () => {
-  it("translates Discord slugs inside Zod fieldErrors and aligns legacy token estimates with tokenEstimateError", () => {
+  it("translates Discord slugs inside Zod fieldErrors and accepts legacy token estimates without a focus error", () => {
     const discordMessage = formatApiErrorMessage(400, "bad_request", "Invalid project metadata", {
       formErrors: [],
       fieldErrors: { discordThreadUrl: ["Discord 线程地址无效：not-discord-host"] },
@@ -752,13 +836,14 @@ describe("authoring validation formatting and token focus parity", () => {
     const worldbookEntries = [
       { entryKey: "uid:1", name: "旧条目", enabled: true, staticTokens: 100, hasEjs: false, isPureDynamic: false },
     ];
-    expect(tokenEstimateError(legacyForm, legacyPrevious)).toBeNull();
-    expect(findTokenEstimateIssue(legacyForm, legacyPrevious, worldbookEntries)).toBeNull();
+    const legacy = inspectTokenEstimate(legacyForm, legacyPrevious, worldbookEntries);
+    expect(legacy.error).toBeNull();
+    expect(legacy.issue).toBeNull();
 
-    const reversedConstant = findTokenEstimateIssue(
+    const reversedConstant = inspectTokenEstimate(
       { constantMin: "120", constantMax: "80", peakMin: "", peakMax: "", entries: {} },
       null,
     );
-    expect(reversedConstant).toMatchObject({ scope: "project", field: "constantMin" });
+    expect(reversedConstant.issue).toMatchObject({ scope: "project", field: "constantMin" });
   });
 });

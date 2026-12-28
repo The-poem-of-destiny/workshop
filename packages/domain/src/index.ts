@@ -12,6 +12,7 @@ export * from "./metadata.js";
 export * from "./opportunity-accounting.js";
 export * from "./policy.js";
 export * from "./project-content.js";
+export * from "./public-page.js";
 export * from "./recommendation.js";
 export * from "./regex-format.js";
 export * from "./start-pack-entries.js";

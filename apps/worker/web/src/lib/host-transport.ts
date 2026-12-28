@@ -40,8 +40,6 @@ export interface HostTransportOptions {
   origin: string;
   source?: Window;
   timeoutMs?: number;
-  resolveTimeoutMs?: (type: string, explicitTimeoutMs: number | undefined) => number;
-  validateResult: (type: string, result: unknown) => boolean;
   buildFailure?: (type: string, data: Record<string, unknown>) => Error;
   buildInvalidResultError?: (type: string) => Error;
   buildTimeoutError?: (type: string) => Error;
@@ -50,8 +48,14 @@ export interface HostTransportOptions {
   invalidOriginErrorMessage?: string;
 }
 
-export interface HostTransport {
-  request<T>(type: string, payload?: Record<string, unknown>): Promise<T>;
+export type HostMethod<T> = {
+  type: string;
+  validate: (result: unknown) => result is T;
+  timeoutMs?: number;
+};
+
+interface HostTransport {
+  request<T>(method: HostMethod<T>, payload?: object): Promise<T>;
   dispose(): void;
 }
 
@@ -69,8 +73,6 @@ export function createHostTransport({
   origin,
   source = window.parent,
   timeoutMs,
-  resolveTimeoutMs = (_type, explicit) => explicit ?? DEFAULT_HOST_TIMEOUT_MS,
-  validateResult,
   buildFailure = defaultBuildFailure,
   buildInvalidResultError = () => new Error("酒馆返回的数据格式无效，请更新工坊脚本后重试。"),
   buildTimeoutError = () => new Error("等待酒馆响应超时，请重试。"),
@@ -86,7 +88,7 @@ export function createHostTransport({
   const pending = new Map<
     string,
     {
-      type: string;
+      method: HostMethod<unknown>;
       resolve: (value: unknown) => void;
       reject: (reason: Error) => void;
       timer: number;
@@ -105,24 +107,25 @@ export function createHostTransport({
     const data = event.data as Record<string, unknown>;
     if (typeof data.requestId !== "string") return;
     const request = pending.get(data.requestId);
-    if (!request || data.type !== `${request.type}-result` || typeof data.ok !== "boolean") return;
+    if (!request || data.type !== `${request.method.type}-result` || typeof data.ok !== "boolean") return;
     pending.delete(data.requestId);
     clearTimeout(request.timer);
     if (data.ok) {
-      if (validateResult(request.type, data.result)) {
+      if (request.method.validate(data.result)) {
         request.resolve(data.result);
       } else {
-        request.reject(buildInvalidResultError(request.type));
+        request.reject(buildInvalidResultError(request.method.type));
       }
       return;
     }
-    request.reject(buildFailure(request.type, data));
+    request.reject(buildFailure(request.method.type, data));
   }
 
   window.addEventListener("message", onMessage);
 
   return {
-    request<T>(type: string, payload: Record<string, unknown> = {}): Promise<T> {
+    request<T>(method: HostMethod<T>, payload: object = {}): Promise<T> {
+      const { type } = method;
       if (disposed) return Promise.reject(new Error(closedErrorMessage));
       // Correlation only; getRandomValues also works in local HTTP previews.
       const requestId = Array.from(crypto.getRandomValues(new Uint32Array(4)), (word) =>
@@ -134,9 +137,9 @@ export function createHostTransport({
             pending.delete(requestId);
             reject(buildTimeoutError(type));
           },
-          resolveTimeoutMs(type, timeoutMs),
+          timeoutMs ?? method.timeoutMs ?? DEFAULT_HOST_TIMEOUT_MS,
         );
-        pending.set(requestId, { type, resolve: (value) => resolve(value as T), reject, timer });
+        pending.set(requestId, { method, resolve: (value) => resolve(value as T), reject, timer });
         try {
           source.postMessage({ type, requestId, ...payload }, origin);
         } catch (reason) {
@@ -151,7 +154,7 @@ export function createHostTransport({
       window.removeEventListener("message", onMessage);
       for (const entry of pending.values()) {
         clearTimeout(entry.timer);
-        entry.reject(buildDisposeError(entry.type));
+        entry.reject(buildDisposeError(entry.method.type));
       }
       pending.clear();
     },

@@ -3,17 +3,20 @@ import { ArrowUp, ChevronDown, FoldVertical, LayoutGrid, List, SlidersHorizontal
 import { type FocusEvent, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { formatUserErrorDetail, type MeResponse, type ProjectSummary, type ReportError } from "../../api";
 import { Button } from "../../components/ui/button";
+import { CATALOGUE_HEADING_CLASS } from "../../components/ui/catalogue-styles";
 import { ConfirmDialog } from "../../components/ui/confirm-dialog";
 import { LoadErrorPanel } from "../../components/ui/error-state";
 import type { ToastInput } from "../../components/ui/toast";
+import { usesProjectPeriod } from "../../lib/projectPeriod";
 import type { InstallState } from "../installed/projectInstallState";
 import type { DiscordPromptTarget } from "../policy/DiscordLinkPrompt";
-import { CATALOGUE_HEADING_CLASS } from "../projects/CardMetaParts";
-import { CollectionAuthorBanner } from "../projects/CollectionAuthorBanner";
-import { type DiscoveryPool, ProjectCard } from "../projects/ProjectCard";
-import type { SubscriptionMutations } from "../projects/subscriptionUpdates";
+import type { DiscoveryPool } from "../projects/discoveryPool";
+import { ProjectCard } from "../projects/ProjectCard";
+import type { useSubscribedProjects } from "../subscriptions/subscriptionUpdates";
 import { CatalogueLoadMoreFooter } from "./CatalogueLoadMore";
+import { CollectionAuthorBanner, useCatalogueScope } from "./CatalogueScope";
 import { CatalogueSkeletonCards } from "./CatalogueSkeleton";
+import { PERIODS, SORTS } from "./catalogueQuery";
 import {
   type CatalogueAnchor,
   captureCatalogueAnchor,
@@ -23,7 +26,6 @@ import {
 } from "./catalogueViewport";
 import { canHideProject } from "./hideProject";
 import type { CatalogueState } from "./useCatalogue";
-import { SORTS } from "./useCatalogueFilters";
 import { useHideProject } from "./useHideProject";
 
 const ACTIVE_FILTER_CHIP_CLASS =
@@ -220,11 +222,9 @@ export function WorkshopCatalogue({
   isMobile,
   onOpenMobileFilters,
   me,
+  accountIsCurrent,
   discoveryPoolById,
-  subscribedIds,
-  subscriptionRead,
-  reloadSubscriptions,
-  subscriptionMutations,
+  subscriptions,
   installationState,
   installing,
   onInstall,
@@ -235,19 +235,19 @@ export function WorkshopCatalogue({
   onEditProject,
   setError,
   pushToast,
-  detailOpener,
-  setSelected,
+  onOpenProject,
   onDiscordPrompt,
 }: {
   catalogue: CatalogueState;
   isMobile: boolean;
   onOpenMobileFilters: () => void;
   me: MeResponse["user"] | null;
+  accountIsCurrent?: () => boolean;
   discoveryPoolById: ReadonlyMap<string, DiscoveryPool | null>;
-  subscribedIds: ReadonlySet<string>;
-  subscriptionRead: "loading" | "ready" | "failed";
-  reloadSubscriptions: () => Promise<ProjectSummary[]>;
-  subscriptionMutations: SubscriptionMutations;
+  subscriptions: Pick<
+    ReturnType<typeof useSubscribedProjects>,
+    "subscribedIds" | "readStatus" | "loadSubscriptions" | "pendingWrites" | "writeRelation"
+  >;
   installationState: (project: ProjectSummary) => InstallState;
   installing: boolean;
   onInstall: (project: ProjectSummary) => void;
@@ -258,10 +258,16 @@ export function WorkshopCatalogue({
   onEditProject: (project: ProjectSummary) => void;
   setError: ReportError;
   pushToast: (input: ToastInput) => void;
-  detailOpener: RefObject<HTMLElement | null>;
-  setSelected: (project: ProjectSummary | null) => void;
+  onOpenProject: (project: ProjectSummary, opener: HTMLElement) => void;
   onDiscordPrompt?: (target: DiscordPromptTarget) => void;
 }) {
+  const {
+    subscribedIds,
+    readStatus: subscriptionRead,
+    loadSubscriptions,
+    writeRelation,
+    pendingWrites,
+  } = subscriptions;
   const {
     hasFilters,
     total,
@@ -273,9 +279,7 @@ export function WorkshopCatalogue({
     setProjectTypes,
     includeContained,
     setIncludeContained,
-    author,
     setAuthor,
-    collection,
     setCollection,
     tags,
     removeTag,
@@ -292,7 +296,7 @@ export function WorkshopCatalogue({
     loadingMore,
     loadMoreError,
     listError,
-    loadedQuery,
+    loaded,
     queryKey,
     projects,
     setListRetry,
@@ -303,6 +307,8 @@ export function WorkshopCatalogue({
     hasUpdate,
     applyUpdate,
   } = catalogue;
+  const scope = useCatalogueScope(catalogue);
+  const { author, collection } = scope;
   const searchTerm = search.trim();
   const installHintScope = JSON.stringify([queryKey, layout, compact, installGuidance]);
   const [installHint, setInstallHint] = useState<{ projectId: string; message: string; scope: string } | null>(null);
@@ -319,7 +325,7 @@ export function WorkshopCatalogue({
     },
     [installGuidance, installHintScope, onInstall],
   );
-  const hide = useHideProject(me, setError, (project) => {
+  const hide = useHideProject(me, accountIsCurrent, setError, (project) => {
     setListRetry((value) => value + 1);
     pushToast({ tone: "success", message: `已将「${project.title}」设为私有并从公开目录隐藏。` });
   });
@@ -379,14 +385,6 @@ export function WorkshopCatalogue({
     target?.focus({ preventScroll: true });
   }, [hasUpdate, toolbarRef, gridRef]);
 
-  const handleOpenProject = useCallback(
-    (item: ProjectSummary, opener: HTMLElement) => {
-      detailOpener.current = opener;
-      setSelected(item);
-    },
-    [detailOpener, setSelected],
-  );
-
   const handleToggleSubscription = useCallback(
     (project: ProjectSummary, trigger: HTMLElement | null) => {
       if (!me) {
@@ -394,13 +392,11 @@ export function WorkshopCatalogue({
         return;
       }
       if (subscriptionRead !== "ready") {
-        if (subscriptionRead === "failed")
-          void reloadSubscriptions().catch((reason) => setError(formatUserErrorDetail(reason)));
+        if (subscriptionRead === "failed") void loadSubscriptions(setError);
         return;
       }
       const next = !subscribedIds.has(project.id);
-      void subscriptionMutations
-        .writeSubscription(project, next)
+      void writeRelation("subscribed", project, next)
         .then((applied) => {
           if (!applied) return;
           const label = next ? "已订阅" : "已取消订阅";
@@ -408,28 +404,23 @@ export function WorkshopCatalogue({
             tone: "success",
             message: label,
             description: project.title,
-            announcement: `${label}：${project.title}`,
             dedupeKey: `subscription:${project.id}`,
             returnFocus: trigger,
           });
         })
         .catch((reason) => setError(formatUserErrorDetail(reason)));
     },
-    [me, onLogin, subscriptionRead, reloadSubscriptions, subscribedIds, subscriptionMutations, pushToast, setError],
+    [me, onLogin, subscriptionRead, loadSubscriptions, subscribedIds, writeRelation, pushToast, setError],
   );
 
   return (
     <section className="catalogue-section flex min-w-0 flex-col" aria-label="作品目录">
       <CollectionAuthorBanner
-        author={author}
-        collection={collection}
-        total={loadedQuery === queryKey ? total : null}
+        {...scope}
+        total={loaded ? total : null}
         onSelectAuthor={setAuthor}
         onSelectCollection={setCollection}
-        onClearScope={() => {
-          setAuthor(null);
-          setCollection(null);
-        }}
+        onClearScope={() => (collection ? setCollection(null) : setAuthor(null))}
       />
 
       {hasFilters ? (
@@ -472,7 +463,7 @@ export function WorkshopCatalogue({
               onClick={() => setCollection(null)}
               title="退出合集筛选"
             >
-              合集：{collection.title}
+              {collection.title ? "合集：" + collection.title : "合集"}
               <X aria-hidden="true" />
             </button>
           ) : null}
@@ -483,7 +474,7 @@ export function WorkshopCatalogue({
               onClick={() => setAuthor(null)}
               title="移除作者筛选"
             >
-              作者：{author.name}
+              {author.name ? "作者：" + author.name : "作者"}
               <X aria-hidden="true" />
             </button>
           ) : null}
@@ -517,6 +508,7 @@ export function WorkshopCatalogue({
 
       <div
         className="mb-5.5 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border pb-3.5 max-sm:mb-2.5 max-sm:gap-x-2 max-sm:gap-y-1.5 max-sm:pb-2"
+        data-catalogue-toolbar
         ref={toolbarRef}
       >
         <div className="mr-auto flex flex-wrap items-baseline gap-x-3.5 gap-y-1.5">
@@ -526,7 +518,7 @@ export function WorkshopCatalogue({
           <p className="list-range m-0 text-sm leading-[1.55] text-muted max-sm:text-xs" tabIndex={-1}>
             {listLoading ? (
               "加载中…"
-            ) : loadedQuery !== queryKey ? (
+            ) : !loaded ? (
               "加载失败"
             ) : projects.length === 0 ? (
               `共 ${total} 个项目`
@@ -561,7 +553,7 @@ export function WorkshopCatalogue({
               </button>
             ))}
           </nav>
-          {sort === "downloads" || sort === "likes" ? (
+          {usesProjectPeriod(sort) ? (
             <div className="relative inline-flex items-center max-sm:ml-auto">
               <select
                 className="min-h-[var(--toolbar-control-height)] cursor-pointer appearance-none rounded-md border border-accent/28 bg-accent/8 py-1 pr-6.5 pl-2.5 text-compact leading-tight text-[#e2d1b3] hover:border-accent/50 hover:bg-accent/14 max-sm:pr-5.5 max-sm:pl-2 max-sm:text-xs pointer-coarse:text-base max-sm:pointer-coarse:text-base"
@@ -569,21 +561,11 @@ export function WorkshopCatalogue({
                 value={period}
                 onChange={(event) => setPeriod(event.target.value as typeof period)}
               >
-                <option value="all" className="bg-[#1b1e26] text-ink">
-                  全部时间
-                </option>
-                <option value="7d" className="bg-[#1b1e26] text-ink">
-                  最近 7 天
-                </option>
-                <option value="15d" className="bg-[#1b1e26] text-ink">
-                  最近 15 天
-                </option>
-                <option value="30d" className="bg-[#1b1e26] text-ink">
-                  最近 30 天
-                </option>
-                <option value="90d" className="bg-[#1b1e26] text-ink">
-                  最近 90 天
-                </option>
+                {PERIODS.map(([key, label]) => (
+                  <option key={key} value={key} className="bg-surface-raised text-ink">
+                    {label}
+                  </option>
+                ))}
               </select>
               <ChevronDown className="pointer-events-none absolute right-2 size-3 text-accent" aria-hidden="true" />
             </div>
@@ -600,7 +582,7 @@ export function WorkshopCatalogue({
         />
       </div>
 
-      {!listLoading && loadedQuery !== queryKey ? (
+      {!listLoading && !loaded ? (
         <LoadErrorPanel
           className="mx-auto my-9 w-[min(480px,100%)]"
           title="作品目录加载失败"
@@ -619,7 +601,7 @@ export function WorkshopCatalogue({
         {listLoading ? (
           <CatalogueSkeletonCards layout={layout} compact={compact} count={layout === "list" ? 6 : 8} />
         ) : (
-          (loadedQuery === queryKey ? projects : []).map((project) => {
+          (loaded ? projects : []).map((project) => {
             const isAuthor = me?.id === project.author.id;
             const canHide = canHideProject(project, me);
             return (
@@ -629,13 +611,13 @@ export function WorkshopCatalogue({
                 layout={layout}
                 compact={compact}
                 subscribed={me && subscriptionRead !== "ready" ? subscriptionRead : subscribedIds.has(project.id)}
-                subscribing={subscriptionMutations.pendingWrites.has(project.id)}
+                subscribing={pendingWrites.has(project.id)}
                 installState={installationState(project)}
                 installing={installing}
                 discoveryPool={discoveryPoolById.get(project.id)}
                 canEdit={isAuthor}
                 canHide={canHide}
-                onOpen={handleOpenProject}
+                onOpen={onOpenProject}
                 onAuthor={setAuthor}
                 onDiscordPrompt={onDiscordPrompt}
                 onInstall={handleInstall}
@@ -656,7 +638,7 @@ export function WorkshopCatalogue({
         ) : null}
       </div>
 
-      {!listLoading && loadedQuery === queryKey && projects.length === 0 ? (
+      {!listLoading && loaded && projects.length === 0 ? (
         <div className="flex flex-col items-center gap-1.5 rounded-[10px] border border-dashed border-border px-5 py-14 text-center text-muted">
           <p className="m-0 text-base text-ink">{hasFilters ? "没有符合条件的项目" : "暂无项目"}</p>
           <p className="mb-2 mt-0 text-sm text-dim">
@@ -673,13 +655,13 @@ export function WorkshopCatalogue({
       ) : null}
 
       <CatalogueLoadMoreFooter
-        visible={!listLoading && loadedQuery === queryKey && projects.length > 0}
+        visible={!listLoading && loaded && projects.length > 0}
         loadedCount={projects.length}
         total={total}
         nextCursor={nextCursor}
         loadingMore={loadingMore || refreshingPublications}
         loadMoreError={loadMoreError}
-        onLoadMore={loadMore}
+        onLoadMore={loadMoreError && !nextCursor ? () => setListRetry((value) => value + 1) : loadMore}
       />
 
       <CatalogueUpdateNotice

@@ -1,17 +1,19 @@
 import type { ProjectType } from "@workshop/domain";
 import type { ReactNode } from "react";
-import { AssetPicker, type AssetPickerSelection, type AssetPickerWrites } from "./AssetPicker";
+import { AssetPicker, type AssetRows } from "./AssetPicker";
 import { CheckPanel } from "./CheckPanel";
-import { CurrentVersionEntries, type useSavedEntries } from "./CurrentVersionEntries";
+import { CurrentVersionEntries } from "./CurrentVersionEntries";
 import type { LocalCheck } from "./checker";
 import { EDITOR_CARD_CLASS, EDITOR_SCROLL_MARGIN_CLASS } from "./EditorWorkspaceChrome";
+import type { EditorWriteState } from "./editorState";
+import type { SavedEntries } from "./useSavedEntries";
 
 export function ProjectFilesSection({
   inventory,
   projectTitle,
   projectType,
   metadataUnsaved,
-  busy,
+  writeState,
   frozen,
   readOnlyReason,
   dirty,
@@ -24,17 +26,15 @@ export function ProjectFilesSection({
   onOpenVariables,
   onOpenReadiness,
   onNotice,
-}: {
-  inventory: ReturnType<typeof useSavedEntries> | null;
+}: AssetRows & {
+  inventory: SavedEntries | null;
   projectTitle: string;
   projectType: ProjectType | "";
   metadataUnsaved: boolean;
-  busy: boolean;
+  writeState: EditorWriteState;
   frozen: boolean;
   readOnlyReason?: string | null;
   dirty: boolean;
-  assets: AssetPickerSelection;
-  writes: AssetPickerWrites;
   check: LocalCheck | null;
   checkPending?: boolean;
   tokenPreview?: ReactNode;
@@ -58,7 +58,7 @@ export function ProjectFilesSection({
             projectType={projectType}
             metadataUnsaved={metadataUnsaved}
             savedRegexCount={inventory.entries.filter((entry) => entry.kind === "regex").length}
-            busy={busy || frozen}
+            busy={writeState.disabled}
           />
           {tokenPreview}
         </section>
@@ -84,7 +84,7 @@ export function ProjectFilesSection({
         <CurrentVersionEntries
           inventory={inventory}
           metadataUnsaved={metadataUnsaved}
-          busy={busy}
+          writeState={writeState}
           checkPending={checkPending}
           frozen={frozen}
           dirty={dirty}

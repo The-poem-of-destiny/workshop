@@ -1,20 +1,22 @@
 import type { ReactNode } from "react";
 import { EDITOR_CARD_CLASS, EDITOR_SCROLL_MARGIN_CLASS, EditorSectionHeader } from "./EditorWorkspaceChrome";
+import type { EditorWriteState } from "./editorState";
 import { GallerySection } from "./GallerySection";
 import { ImagePicker } from "./ImagePicker";
 import { IMAGE_HINT } from "./imageCompression";
-import type { usePendingImage } from "./usePendingImage";
+import type { usePendingCover } from "./usePendingImage";
 
 export function ProjectVisualsSection({
   canAuthor = true,
   projectId,
   rowVersion,
-  busy,
+  writeState,
   frozen,
   archived = false,
   readOnlyReason,
   coverUrl,
   cover,
+  coverBlocked,
   coverError,
   posX,
   posY,
@@ -32,12 +34,13 @@ export function ProjectVisualsSection({
   canAuthor?: boolean;
   projectId: string;
   rowVersion: number;
-  busy: boolean;
+  writeState: EditorWriteState;
   frozen: boolean;
   archived?: boolean;
   readOnlyReason?: string | null;
   coverUrl: string | null;
-  cover: ReturnType<typeof usePendingImage>;
+  cover: ReturnType<typeof usePendingCover>;
+  coverBlocked: boolean;
   coverError?: ReactNode;
   posX: number;
   posY: number;
@@ -57,6 +60,18 @@ export function ProjectVisualsSection({
     : !canAuthor
       ? "当前账号暂未加入社区服务器，无法上传或移除展示图。"
       : null;
+
+  function coverHint() {
+    if (frozen) return "当前封面只读。";
+    if (onReadSavedCover && writeState.disabled && !coverBlocked) {
+      return "请先点击下方「读取最新封面」。确认读取后会清除当前选图和未保存的构图，其他资料会保留。";
+    }
+    const frame =
+      "外框对应 16:9 基准（PC 卡片、列表、详情与发现页），中间 4:3 虚线框为移动端卡片/发现展示区；放大后可全方向拖拽构图";
+    return cover.pending
+      ? `${frame}。可直接点击「更新封面/上传封面」立即保存，或点顶栏「保存草稿」随资料一起保存。`
+      : `${frame}，完成后点击顶栏「保存草稿」生效。`;
+  }
 
   return (
     <div id="editor-sec-visuals" tabIndex={-1} className={`flex flex-col gap-5 ${EDITOR_SCROLL_MARGIN_CLASS}`}>
@@ -83,14 +98,9 @@ export function ProjectVisualsSection({
             id="cover-file"
             label="选择封面"
             uploadLabel={coverUrl ? "更新封面" : "上传封面"}
-            hint={
-              frozen
-                ? "当前封面只读。"
-                : cover.pending
-                  ? "外框对应 16:9 基准（PC 卡片、列表、详情与发现页），中间 4:3 虚线框为移动端卡片/发现展示区；放大后可全方向拖拽构图。可直接点击「更新封面/上传封面」立即保存，或点顶栏「保存草稿」随资料一起保存。"
-                  : "外框对应 16:9 基准（PC 卡片、列表、详情与发现页），中间 4:3 虚线框为移动端卡片/发现展示区；放大后可全方向拖拽构图，完成后点击顶栏「保存草稿」生效。"
-            }
-            disabled={busy || frozen}
+            hint={coverHint()}
+            disabled={coverBlocked || frozen}
+            uploadDisabled={writeState.disabled}
             currentUrl={coverUrl}
             currentAlt="当前封面"
             pending={cover.pending}
@@ -113,7 +123,7 @@ export function ProjectVisualsSection({
               <div>
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={coverBlocked || cover.checking}
                   onClick={() => void onReadSavedCover()}
                   className="inline-flex h-8 items-center rounded-md border border-border-strong bg-surface-raised px-3 text-xs text-ink"
                 >
@@ -137,7 +147,7 @@ export function ProjectVisualsSection({
               disabledReason={galleryDisabledReason}
               projectId={projectId}
               rowVersion={rowVersion}
-              busy={busy}
+              writeState={writeState}
               setBusy={setBusy}
               onRowVersionChange={onRowVersionChange}
               onRefresh={onRefresh}

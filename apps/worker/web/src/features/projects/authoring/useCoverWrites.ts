@@ -1,6 +1,8 @@
 import type { UploadResponse } from "@workshop/contracts";
 import { useState } from "react";
 import { ApiError, type AuthorProject, api, getSessionGeneration } from "../../../api";
+import { outcomeUnknown } from "../../../lib/api-errors";
+import { reconcileProjectRead } from "../projectRefresh";
 
 export type CoverWrite = {
   operation: symbol;
@@ -9,7 +11,7 @@ export type CoverWrite = {
   session: number;
   state: "uploading" | "saved" | "rejected" | "unverified";
   receipt?: UploadResponse;
-  snapshot?: AuthorProject | null;
+  snapshot?: AuthorProject;
 };
 
 export function coverAssetUrl(key: string): string {
@@ -43,32 +45,26 @@ export function useCoverWrites() {
       return receipt;
     } catch (reason) {
       // The server may have saved even when the client never received the response.
-      const refused =
-        reason instanceof ApiError &&
-        reason.status >= 400 &&
-        reason.status < 500 &&
-        reason.status !== 408 &&
-        reason.status !== 412;
-      settle(refused ? "rejected" : "unverified");
+      const uncertain = outcomeUnknown(reason) || (reason instanceof ApiError && reason.status === 412);
+      settle(uncertain ? "unverified" : "rejected");
       throw reason;
     }
   }
 
-  async function reconcile(id: string, write: CoverWrite): Promise<AuthorProject | null | undefined> {
+  async function reconcile(id: string, write: CoverWrite): Promise<AuthorProject | undefined> {
     try {
       const { items } = await api.myProjects();
       if (write.session !== getSessionGeneration()) return;
-      const snapshot = items.find((item) => item.project.id === id) ?? null;
+      // This read verifies the upload. Only the full list can remove a project.
+      const snapshot = items.find((item) => item.project.id === id);
+      if (!snapshot) return;
       // This read began after the response. Older/stale reads must not displace the receipt.
-      if (snapshot && snapshot.rowVersion < (write.receipt?.rowVersion ?? write.before)) return;
+      if (snapshot.rowVersion < (write.receipt?.rowVersion ?? write.before)) return;
       setWrites((current) => {
         const previous = current.get(id);
-        if (
-          previous?.operation !== write.operation ||
-          (snapshot && previous.snapshot && previous.snapshot.rowVersion > snapshot.rowVersion)
-        )
-          return current;
-        return new Map(current).set(id, { ...previous, snapshot });
+        if (previous?.operation !== write.operation) return current;
+        const read = previous.snapshot ? reconcileProjectRead(previous.snapshot, snapshot) : snapshot;
+        return new Map(current).set(id, { ...previous, snapshot: read });
       });
       return snapshot;
     } catch {
@@ -79,10 +75,31 @@ export function useCoverWrites() {
   return { writes, upload, reconcile };
 }
 
-export function coverListItem(item: AuthorProject, write: CoverWrite | undefined): AuthorProject {
-  if (write?.snapshot && write.snapshot.rowVersion > item.rowVersion) {
-    return { ...write.snapshot, collectionIds: item.collectionIds };
-  }
+// Local picks can change or disappear without settling the previous upload.
+// A new editor has already passed the list's fresh-read check before opening.
+export function useEditorCoverWrite({
+  checkCover,
+  uploadCoverFile,
+}: {
+  checkCover: boolean;
+  uploadCoverFile: ReturnType<typeof useCoverWrites>["upload"];
+}) {
+  const [attempted, setAttempted] = useState(false);
+  const verifyingCover = attempted && checkCover;
+  return {
+    verifyingCover,
+    confirmCover: () => setAttempted(false),
+    uploadCoverFile: (...args: Parameters<typeof uploadCoverFile>) => {
+      if (verifyingCover) throw new Error("上次上传未收到确认，请先读取最新封面。");
+      setAttempted(true);
+      return uploadCoverFile(...args);
+    },
+  };
+}
+
+export function coverListItem(listed: AuthorProject, write: CoverWrite | undefined): AuthorProject {
+  const item = write?.snapshot ? reconcileProjectRead(write.snapshot, listed) : listed;
+  if (item.rowVersion > listed.rowVersion) return { ...item, collectionIds: listed.collectionIds };
   const receipt = write?.receipt;
   if (!write || !receipt || item.rowVersion !== write.before || item.workingVersionId !== write.versionId) return item;
   // Never pair unsynchronized metadata or a different version with the receipt's write lock.

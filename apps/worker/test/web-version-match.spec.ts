@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  hasPublishedUpdate,
-  isInstalledVersionCurrent,
-  normalizeVersionLabel,
-} from "../web/src/features/installed/version-match";
+import { installedVersionState, normalizeVersionLabel } from "../web/src/features/installed/version-match";
 
 describe("installed version matching", () => {
   it("normalizes optional leading v prefix and whitespace on version labels", () => {
@@ -17,43 +13,43 @@ describe("installed version matching", () => {
 
   it("matches native installations strictly by published version id", () => {
     const project = { publishedVersionId: "ver-2", versionLabel: "1.0.0" };
-    expect(isInstalledVersionCurrent({ version: "ver-2", source: "native" }, project)).toBe(true);
-    expect(hasPublishedUpdate({ version: "ver-2", source: "native" }, project)).toBe(false);
+    expect(installedVersionState({ version: "ver-2", source: "native" }, project)).toBe("current");
 
-    expect(isInstalledVersionCurrent({ version: "ver-1", source: "native" }, project)).toBe(false);
-    expect(hasPublishedUpdate({ version: "ver-1", source: "native" }, project)).toBe(true);
+    expect(installedVersionState({ version: "ver-1", source: "native" }, project)).toBe("update");
 
-    // A native install whose version ID differs must not be masked when versionLabel is reused.
-    expect(hasPublishedUpdate({ version: "ver-1", source: "native" }, project)).toBe(true);
     // A locally converted legacy install keeps the legacy version label as version_id.
-    expect(hasPublishedUpdate({ version: "1.0.0", source: "native" }, project)).toBe(false);
+    expect(installedVersionState({ version: "1.0.0", source: "native" }, project)).toBe("current");
   });
 
   it("does not flag legacy installations as outdated when versionLabel matches the installed version", () => {
     const project = { publishedVersionId: "ver-migrated-uuid", versionLabel: "1.0.0" };
-    expect(isInstalledVersionCurrent({ version: "1.0.0", source: "legacy" }, project)).toBe(true);
-    expect(hasPublishedUpdate({ version: "1.0.0", source: "legacy" }, project)).toBe(false);
+    expect(installedVersionState({ version: "1.0.0", source: "legacy" }, project)).toBe("current");
 
-    expect(isInstalledVersionCurrent({ version: "v1.0.0", source: "legacy" }, project)).toBe(true);
-    expect(hasPublishedUpdate({ version: "v1.0.0", source: "legacy" }, project)).toBe(false);
+    expect(installedVersionState({ version: "v1.0.0", source: "legacy" }, project)).toBe("current");
 
-    expect(
-      isInstalledVersionCurrent({ version: "1.0.0", source: "legacy" }, { ...project, versionLabel: "v1.0.0" }),
-    ).toBe(true);
+    expect(installedVersionState({ version: "1.0.0", source: "legacy" }, { ...project, versionLabel: "v1.0.0" })).toBe(
+      "current",
+    );
   });
 
   it("still flags legacy installations as outdated when the published versionLabel advances or is absent", () => {
     expect(
-      hasPublishedUpdate(
+      installedVersionState(
         { version: "1.0.0", source: "legacy" },
         { publishedVersionId: "ver-2", versionLabel: "1.1.0" },
       ),
-    ).toBe(true);
+    ).toBe("update");
     expect(
-      hasPublishedUpdate({ version: "1.0.0", source: "legacy" }, { publishedVersionId: "ver-2", versionLabel: null }),
-    ).toBe(true);
+      installedVersionState(
+        { version: "1.0.0", source: "legacy" },
+        { publishedVersionId: "ver-2", versionLabel: null },
+      ),
+    ).toBe("update");
     expect(
-      hasPublishedUpdate({ version: "1.0.0", source: "legacy" }, { publishedVersionId: null, versionLabel: "1.0.0" }),
-    ).toBe(false);
+      installedVersionState(
+        { version: "1.0.0", source: "legacy" },
+        { publishedVersionId: null, versionLabel: "1.0.0" },
+      ),
+    ).toBe("current");
   });
 });

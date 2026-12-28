@@ -141,11 +141,6 @@
     stroke-dashoffset: 0;
   }
 }
-@keyframes cw-install-check {
-  to {
-    stroke-dashoffset: 0;
-  }
-}
 @keyframes cw-install-glow {
   0% {
     transform: scale(0.55);

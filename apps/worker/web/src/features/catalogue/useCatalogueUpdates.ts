@@ -26,24 +26,26 @@ type Candidate = { result: ProjectListResponse; checkedAt: number; freshUntil: n
 
 export function useCatalogueUpdates({
   current,
+  enabled,
+  wake,
+  nextPeriodicRefreshAt,
   read,
   canReplace,
   canApplyQuietly,
   apply,
 }: {
   current: CatalogueFirstPage | null;
-  read: (signal: AbortSignal, reportFreshUntil: (deadline: number) => void) => Promise<ProjectListResponse>;
+  enabled: boolean;
+  wake: (periodic: boolean) => number;
+  nextPeriodicRefreshAt: number;
+  read: (signal: AbortSignal) => Promise<{ data: ProjectListResponse; freshUntil?: number }>;
   canReplace: () => boolean;
   canApplyQuietly: () => boolean;
   apply: (candidate: Candidate) => void;
 }) {
   const [pending, setPending] = useState<(Candidate & { basis: CatalogueFirstPage }) | null>(null);
-  const confirmed = useRef<{
-    basis: CatalogueFirstPage;
-    checkedAt: number;
-    freshUntil: number;
-    retryAt: number;
-  } | null>(null);
+  const confirmed = useRef<{ basis: CatalogueFirstPage; due: number } | null>(null);
+  const schedulePeriodic = useRef<(() => void) | null>(null);
   const readPage = useEffectEvent(read);
   const isCurrent = useEffectEvent((basis: CatalogueFirstPage) => current === basis);
 
@@ -59,44 +61,40 @@ export function useCatalogueUpdates({
   });
 
   useEffect(() => {
-    if (!current) return;
-    const basis = current;
-    let clock = confirmed.current;
-    if (clock?.basis !== basis) {
-      clock = { basis, checkedAt: basis.checkedAt, freshUntil: basis.freshUntil, retryAt: 0 };
-      confirmed.current = clock;
+    if (!enabled) return;
+    if (current && confirmed.current?.basis !== current) {
+      confirmed.current = {
+        basis: current,
+        due: Math.max(current.checkedAt + REFRESH_INTERVAL_MS, current.freshUntil),
+      };
     }
-    const timing = clock;
+    const clock = current ? confirmed.current : null;
     let active = true;
     let timer: number | undefined;
     let inFlight: AbortController | null = null;
 
-    async function check() {
+    async function check(timing: { basis: CatalogueFirstPage; due: number }) {
+      const { basis } = timing;
       const controller = new AbortController();
       inFlight = controller;
       // A canceled read also consumes a slot: rapid visibility changes cannot create a second poll.
-      timing.retryAt = Date.now() + REFRESH_INTERVAL_MS;
+      timing.due = Date.now() + REFRESH_INTERVAL_MS;
       let timedOut = false;
       const timeout = window.setTimeout(() => {
         timedOut = true;
         controller.abort();
       }, TIMEOUT_MS);
-      let freshUntil = 0;
       try {
-        const result = await readPage(controller.signal, (value) => {
-          freshUntil = value;
-        });
+        const { data: result, freshUntil = 0 } = await readPage(controller.signal);
         if (!active || !isCurrent(basis) || controller.signal.aborted || document.visibilityState !== "visible") return;
         // A successful check doesn't have to replace the snapshot (or change its cursor).
         const checkedAt = Date.now();
-        timing.checkedAt = checkedAt;
-        timing.freshUntil = freshUntil;
-        timing.retryAt = 0;
+        timing.due = Math.max(checkedAt + REFRESH_INTERVAL_MS, freshUntil);
         received(basis, { result, checkedAt, freshUntil });
       } catch {
         // An error changes the retry schedule, not the date of the last successful read.
         if (active && isCurrent(basis) && (timedOut || !controller.signal.aborted)) {
-          timing.retryAt = Date.now() + REFRESH_INTERVAL_MS;
+          timing.due = Date.now() + REFRESH_INTERVAL_MS;
         }
       } finally {
         window.clearTimeout(timeout);
@@ -105,31 +103,38 @@ export function useCatalogueUpdates({
       }
     }
 
-    function schedule() {
+    // A foreground event may check discovery after its TTL. Timers only check the hourly deadline.
+    function schedule(periodic = true) {
       window.clearTimeout(timer);
-      if (!isCurrent(basis)) return;
       if (document.visibilityState !== "visible") {
         inFlight?.abort();
         return;
       }
-      if (inFlight) return;
-      const due = Math.max(timing.checkedAt + REFRESH_INTERVAL_MS, timing.freshUntil, timing.retryAt);
-      const remaining = due - Date.now();
-      if (remaining <= 0) void check();
-      else timer = window.setTimeout(schedule, Math.min(remaining, 2_147_483_647));
+      const discoveryDue = wake(periodic);
+      const now = Date.now();
+      if (clock && !inFlight && clock.due <= now && isCurrent(clock.basis)) void check(clock);
+      const due = Math.min(discoveryDue, !inFlight && clock ? clock.due : Infinity);
+      if (Number.isFinite(due)) timer = window.setTimeout(schedule, Math.min(due - now, 2_147_483_647));
     }
 
+    const foreground = () => schedule(false);
+    schedulePeriodic.current = schedule;
     schedule();
-    window.addEventListener("focus", schedule);
-    document.addEventListener("visibilitychange", schedule);
+    window.addEventListener("focus", foreground);
+    document.addEventListener("visibilitychange", foreground);
     return () => {
       active = false;
+      schedulePeriodic.current = null;
       inFlight?.abort();
       window.clearTimeout(timer);
-      window.removeEventListener("focus", schedule);
-      document.removeEventListener("visibilitychange", schedule);
+      window.removeEventListener("focus", foreground);
+      document.removeEventListener("visibilitychange", foreground);
     };
-  }, [current]);
+  }, [enabled, current, wake]);
+
+  // A completed home read moves the next wakeup without canceling an independent catalogue check.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: the scheduler reads the latest clock when woken.
+  useEffect(() => schedulePeriodic.current?.(), [nextPeriodicRefreshAt]);
 
   const update = pending?.basis === current ? pending : null;
   return {

@@ -6,31 +6,34 @@ import type {
   WorldbookManagerSnapshot,
 } from "@workshop/contracts";
 import { resolveEffectiveWorldbookRoles } from "@workshop/domain";
-import { buildWorldbookTree, evaluateWorldbookToggleImpact } from "@workshop/domain/worldbook-tree";
+import {
+  buildWorldbookTree,
+  evaluateWorldbookToggleImpact,
+  findIndentAttachWarnings,
+} from "@workshop/domain/worldbook-tree";
 import { describe, expect, it } from "vitest";
 import { hasOverrideRelationInPreview } from "../web/src/features/installed/installConflictHelper";
 import { resolveEffectiveWorldbooks } from "../web/src/features/installed/scanScope";
 import {
-  applyPendingWorldbookToggles,
-  applyRegexToggleResultToLocalState,
-  applyWorldbookToggleResultToLocalState,
-  buildParsedWorldbookEntryMap,
   buildWorldbookLinkedSuggestions,
-  buildWorldbookRelationCountMap,
-  buildWorldbookTogglePayload,
   collectSubtreeEntryKeys,
-  countHiddenWorldbookEntries,
   detectActiveRegexConflicts,
   filterRegexSummaries,
   filterWorldbookEntries,
-  findMultiCoreEntriesFromParsed,
+  findMultiCoreEntries,
   findNewlyBrokenIndentWarnings,
+  formatEntryReadError,
   mergeWorldbookLinkedSuggestions,
+  projectToggles,
   reconcilePendingAfterSnapshotRefresh,
   reconcilePendingToggle,
+  settleToggles,
   toggleSaveFeedback,
+  uniqueToggleTargets,
   worldbookEntryKey,
+  worldbookEntryMetadata,
 } from "../web/src/features/worldbook-manager/worldbookManagerModel";
+import { filterNamedOptions, knownWorldbookNames, whitespaceLabels } from "../web/src/lib/worldbookNames";
 
 function makeEntry(partial: Partial<WorldbookManagerEntrySummary> = {}): WorldbookManagerEntrySummary {
   return {
@@ -50,14 +53,15 @@ function makeEntry(partial: Partial<WorldbookManagerEntrySummary> = {}): Worldbo
 }
 
 describe("worldbookManagerModel pure logic", () => {
-  it("resolves effective worldbooks and binding roles including global", () => {
+  it("keeps unavailable bindings known but preselects only available books once in binding order", () => {
     const bindings = {
       primary: "主书",
-      additional: ["附加书"],
+      additional: ["附加书", "缺失书"],
       chat: "聊天书",
-      global: ["全局书", "主书"],
+      global: ["全局书", "主书", "附加书", "缺失全局书"],
       available: ["主书", "附加书", "聊天书", "全局书", "未绑定书"],
     };
+    expect(knownWorldbookNames(bindings).sort()).toEqual([...bindings.available, "缺失书", "缺失全局书"].sort());
     expect(resolveEffectiveWorldbooks(bindings)).toEqual(["主书", "附加书", "聊天书", "全局书"]);
     const roles = resolveEffectiveWorldbookRoles(bindings, bindings.available);
     expect(roles.get("主书")).toEqual(["primary", "global"]);
@@ -122,12 +126,13 @@ describe("worldbookManagerModel pure logic", () => {
       makeEntry({ uid: 1, name: "[DLC][玩法]条目A", enabled: true }),
       makeEntry({ uid: 2, name: "[DLC][玩法]条目B", enabled: false }),
     ];
-    let pending = reconcilePendingToggle(entries, new Map(), [{ bookName: "主世界书", uid: 1, enabled: false }]);
+    const targets = uniqueToggleTargets(entries);
+    let pending = reconcilePendingToggle(targets, new Map(), [{ bookName: "主世界书", uid: 1, enabled: false }]);
     expect(pending.size).toBe(1);
-    expect(applyPendingWorldbookToggles(entries, pending)[0]!.enabled).toBe(false);
+    expect(projectToggles(entries, pending).rows[0]!.enabled).toBe(false);
 
     // Toggling back to original removes pending entry.
-    pending = reconcilePendingToggle(entries, pending, [{ bookName: "主世界书", uid: 1, enabled: true }]);
+    pending = reconcilePendingToggle(targets, pending, [{ bookName: "主世界书", uid: 1, enabled: true }]);
     expect(pending.size).toBe(0);
 
     // Subtree batch toggle
@@ -135,12 +140,34 @@ describe("worldbookManagerModel pure logic", () => {
     const keys = collectSubtreeEntryKeys(tree.roots[0]!);
     expect(keys).toHaveLength(2);
     pending = reconcilePendingToggle(
-      entries,
+      targets,
       new Map(),
       keys.map((k) => ({ ...k, enabled: true })),
     );
-    expect(buildWorldbookTogglePayload(entries, pending)).toEqual([
+    expect(projectToggles(entries, pending).changes).toEqual([
       { bookName: "主世界书", uid: 2, expectedName: "[DLC][玩法]条目B", enabled: true },
+    ]);
+  });
+
+  it("never writes another row sharing a selected identifier, even when filtered out", () => {
+    const first = makeEntry({ uid: 0, name: "甲" });
+    const other = { ...first, bookName: "另一本" };
+    const changes = new Map([first, other].map((row) => [worldbookEntryKey(row.bookName, row.uid), false]));
+    expect(projectToggles([first, { ...first, name: "乙" }, other], changes).changes).toEqual([
+      { bookName: other.bookName, uid: 0, expectedName: "甲", enabled: false },
+    ]);
+    const rule: RegexManagerSummary = {
+      id: "a",
+      scriptName: "甲",
+      enabled: true,
+      scope: "character",
+      findRegex: "",
+      source: [],
+      destination: [],
+    };
+    const rules = [rule, { ...rule, scriptName: "乙" }, { ...rule, id: " " }, { ...rule, id: "b" }];
+    expect(projectToggles(rules, new Map(rules.map((row) => [row.id, false]))).changes).toEqual([
+      { id: "b", expectedName: "甲", enabled: false },
     ]);
   });
 
@@ -150,7 +177,10 @@ describe("worldbookManagerModel pure logic", () => {
       makeEntry({ uid: 2, name: "[本体][玩法]子级", enabled: true, order: 20, indentLevel: 1 }),
     ];
     const pending = new Map([[worldbookEntryKey("主世界书", 1), false]]);
-    const broken = findNewlyBrokenIndentWarnings(entries, pending);
+    const broken = findNewlyBrokenIndentWarnings(
+      entries,
+      findIndentAttachWarnings(projectToggles(entries, pending).rows),
+    );
     expect(broken).toHaveLength(1);
     expect(broken[0]!.childUid).toBe(2);
     expect(broken[0]!.parentUid).toBe(1);
@@ -192,9 +222,9 @@ describe("worldbookManagerModel pure logic", () => {
 
     const conflicts = detectActiveRegexConflicts(charRegexes, globalRegexes);
     expect(conflicts.length).toBeGreaterThanOrEqual(2);
-    expect(
-      filterRegexSummaries(charRegexes, { search: "状态栏", status: "enabled", workshopOnly: true, projectId: null }),
-    ).toHaveLength(1);
+    expect(filterRegexSummaries(charRegexes, { search: "状态栏", status: "enabled", workshopOnly: true })).toHaveLength(
+      1,
+    );
   });
 
   it("suggests disabling the existing conflicting entry on reverse conflicts rather than the newly enabled entry", () => {
@@ -218,7 +248,7 @@ describe("worldbookManagerModel pure logic", () => {
     const entries = [existingB, newlyEnabledA];
     const pending = new Map([[worldbookEntryKey("主世界书", 20), true]]);
     const impact = evaluateWorldbookToggleImpact(entries, [{ bookName: "主世界书", uid: 20, enabled: true }]);
-    const suggestions = buildWorldbookLinkedSuggestions(impact, [], entries, pending);
+    const suggestions = buildWorldbookLinkedSuggestions(impact, [], uniqueToggleTargets(entries), pending);
 
     expect(suggestions).toHaveLength(1);
     expect(suggestions[0]).toMatchObject({
@@ -227,6 +257,54 @@ describe("worldbookManagerModel pure logic", () => {
       name: "[DLC][玩法]既有方案B",
       enabled: false,
     });
+  });
+
+  it("keeps literal whitespace markers distinct even in a partial snapshot", () => {
+    const names = ["港  岸", "港〔2个空格〕岸", "港〔原文·2个空格〕岸"];
+    const labels = names.map(whitespaceLabels(names).display);
+    expect(labels).toEqual(["港〔2个空格〕岸", "港〔原文·2个空格〕岸", "港〔原文·原文·2个空格〕岸"]);
+    const mixed = ["〔空格〕 ", " 〔空格〕", "港〔2个空格〕南  岸", "港  南〔2个空格〕岸"];
+    const all = [...names, ...mixed];
+    const full = all.map(whitespaceLabels(all).display);
+    expect(new Set(full).size).toBe(all.length);
+    expect(all.map((name) => whitespaceLabels([name]).display(name))).toEqual(full);
+  });
+
+  it("distinguishes a saved book from its similarly named failed copy and searches by label or exact name", () => {
+    const names = ["远洋 航线", "远洋  航线"];
+    const labels = whitespaceLabels(names);
+    for (const query of ["远洋  航线", "远洋〔2个空格〕航线"]) {
+      expect(filterNamedOptions(names, query, labels.display)).toEqual(["远洋  航线"]);
+    }
+    const result = toggleSaveFeedback(
+      {
+        updated: [{ bookName: "远洋  航线", uid: 1, name: "归港信号", enabled: false }],
+        skipped: [],
+        failures: [{ bookName: "远洋 航线", reason: "写入失败" }],
+        booksSaved: ["远洋  航线"],
+      },
+      undefined,
+      labels,
+    );
+    expect(result.notice).toContain("远洋〔2个空格〕航线");
+    expect(result.error?.message).toContain("「远洋 航线」写入失败");
+    expect(result.error?.message).not.toContain("〔2个空格〕");
+  });
+
+  it("keeps the selected book identifiable in host read and save errors", () => {
+    const bookName = "远洋〔2个空格〕航线";
+    const label = "远洋〔原文·2个空格〕航线";
+    const message = `世界书「${bookName}」中未找到条目（UID 12）`;
+    expect(formatEntryReadError(message, bookName, 12)).toBe(`世界书「${label}」中未找到条目（UID 12）`);
+    expect(formatEntryReadError(message, bookName, 13)).toBe(message);
+    const reason = `无法读取世界书「${bookName}」的原生数据`;
+    const feedback = toggleSaveFeedback(
+      { updated: [], skipped: [], failures: [{ bookName, reason }], booksSaved: [] },
+      undefined,
+      whitespaceLabels([bookName]),
+    );
+    expect(feedback.error?.message).toContain(`无法读取世界书「${label}」的原生数据`);
+    expect(feedback.error?.message).not.toContain(reason);
   });
 
   it("keeps the failed book and save reason alongside a later refresh error without reporting success", () => {
@@ -254,11 +332,13 @@ describe("worldbookManagerModel pure logic", () => {
       [worldbookEntryKey("主世界书", 1), false],
       [worldbookEntryKey("主世界书", 2), true],
     ]);
-    const wbReconciled = applyWorldbookToggleResultToLocalState(wbSnapshot, wbPending, {
+    const wbReconciled = settleToggles(wbSnapshot, wbPending, {
+      booksSaved: [],
+      failures: [],
       updated: [{ bookName: "主世界书", uid: 1, name: "条目1", enabled: false }],
       skipped: [],
     });
-    expect(wbReconciled.nextPending.has(worldbookEntryKey("主世界书", 1))).toBe(false);
+    expect(wbReconciled.invalid).toBe(true);
     expect(wbReconciled.nextPending.has(worldbookEntryKey("主世界书", 2))).toBe(true);
     expect(wbReconciled.nextSnapshot?.entries[0]?.enabled).toBe(false);
     expect(wbReconciled.nextSnapshot?.entries[1]?.enabled).toBe(false);
@@ -293,10 +373,20 @@ describe("worldbookManagerModel pure logic", () => {
       ["r1", false],
       ["r2", true],
     ]);
-    const rxReconciled = applyRegexToggleResultToLocalState(rxSnapshot, rxPending, {
+    const rxReconciled = settleToggles(rxSnapshot, rxPending, {
+      character: "hero.png",
+      failures: [],
       updated: [{ id: "r1", scriptName: "正则1", enabled: false }],
       skipped: [{ id: "r2", expectedName: "正则2", reason: "已删除" }],
     });
+    const mismatch = {
+      character: "hero.png",
+      updated: [{ id: "r1", scriptName: "同号改名", enabled: false }],
+      skipped: [],
+      failures: [],
+    };
+    expect(settleToggles(rxSnapshot, rxPending, mismatch).nextPending).toEqual(rxPending);
+    expect(() => settleToggles(rxSnapshot, rxPending, { ...mismatch, character: "other.png" })).toThrow();
     expect(rxReconciled.nextPending.size).toBe(0);
     expect(rxReconciled.nextSnapshot?.characterRegexes[0]?.enabled).toBe(false);
   });
@@ -331,16 +421,19 @@ describe("worldbookManagerModel pure logic", () => {
 
     const userPending = new Map([[worldbookEntryKey("书A", 1), true]]);
     const impact = evaluateWorldbookToggleImpact(entries, [{ bookName: "书A", uid: 1, enabled: true }]);
-    const suggestions = buildWorldbookLinkedSuggestions(impact, [], entries, userPending);
+    const targets = uniqueToggleTargets(entries);
+    const suggestions = buildWorldbookLinkedSuggestions(impact, [], targets, userPending);
     expect(suggestions).toHaveLength(1);
 
     const checked = new Set([suggestions[0]!.key]);
-    const effectivePending = mergeWorldbookLinkedSuggestions(entries, userPending, suggestions, checked);
+    const effectivePending = mergeWorldbookLinkedSuggestions(targets, userPending, suggestions, checked);
     expect(effectivePending.get(worldbookEntryKey("书A", 1))).toBe(true);
     expect(effectivePending.get(worldbookEntryKey("书B", 2))).toBe(false);
 
     // 书A succeeds, 书B fails: reconcile against effectivePending must retain 书B's linked suggestion.
-    const reconciled = applyWorldbookToggleResultToLocalState(snapshot, effectivePending, {
+    const reconciled = settleToggles(snapshot, effectivePending, {
+      booksSaved: [],
+      failures: [{ bookName: "书B", reason: "未核验" }],
       updated: [{ bookName: "书A", uid: 1, name: newEntry.name, enabled: true }],
       skipped: [],
     });
@@ -352,8 +445,29 @@ describe("worldbookManagerModel pure logic", () => {
       { ...newEntry, enabled: true },
       { ...oldEntry, enabled: true },
     ];
-    const afterRefresh = reconcilePendingAfterSnapshotRefresh(refreshedEntries, reconciled.nextPending);
-    expect(Array.from(afterRefresh.entries())).toEqual([[worldbookEntryKey("书B", 2), false]]);
+    const afterRefresh = reconcilePendingAfterSnapshotRefresh(entries, refreshedEntries, reconciled.nextPending);
+    expect(afterRefresh.unverified).toBe(0);
+    expect(Array.from(afterRefresh.pending.entries())).toEqual([[worldbookEntryKey("书B", 2), false]]);
+  });
+
+  it("never retargets a retry to a reused entry number after a partial save", () => {
+    const entry = makeEntry({ workshopProjectId: "port", workshopVersionId: "1" });
+    const key = worldbookEntryKey(entry.bookName, entry.uid);
+    const remaining = new Map([[key, false]]);
+    const retry = (...entries: WorldbookManagerEntrySummary[]) =>
+      reconcilePendingAfterSnapshotRefresh([entry], entries, remaining);
+    for (const replacement of [
+      { ...entry, name: "晨报" },
+      { ...entry, workshopProjectId: "weather" },
+      { ...entry, workshopProjectId: null },
+      { ...entry, workshopVersionId: "2" },
+    ]) {
+      expect(retry(replacement)).toEqual({ pending: new Map(), unverified: 1 });
+    }
+    expect(retry().unverified).toBe(1);
+    expect(retry(entry, entry).unverified).toBe(1);
+    expect(retry({ ...entry, enabled: false })).toEqual({ pending: new Map(), unverified: 0 });
+    expect(retry({ ...entry, order: 11 }).pending.get(key)).toBe(false);
   });
 
   it("precomputes parsed metadata, hidden counts, relation counts, and multi-core checks without rebuilding trees", () => {
@@ -374,10 +488,10 @@ describe("worldbookManagerModel pure logic", () => {
       makeEntry({ uid: 3, name: "[工坊]创意工坊项目注册表", isInternal: true }),
       makeEntry({ uid: 4, name: "[分割线]分隔符" }),
     ];
-    const parsedMap = buildParsedWorldbookEntryMap(entries);
-    expect(countHiddenWorldbookEntries(entries, parsedMap)).toEqual({ internal: 1, control: 1 });
-    expect(buildWorldbookRelationCountMap(entries).get(worldbookEntryKey("主世界书", 1))).toBe(1);
-    expect(findMultiCoreEntriesFromParsed(entries, parsedMap).map((e) => e.uid)).toEqual([1, 2]);
+    const { parsedMap, relationCountMap, hidden, coreIndices } = worldbookEntryMetadata(entries);
+    expect(hidden).toEqual({ internal: 1, control: 1 });
+    expect(relationCountMap.get(worldbookEntryKey("主世界书", 1))).toBe(1);
+    expect(findMultiCoreEntries(entries, coreIndices).map((e) => e.uid)).toEqual([1, 2]);
     expect(
       filterWorldbookEntries(
         entries,
@@ -406,7 +520,7 @@ describe("installConflictHelper", () => {
         },
       ],
     };
-    expect(hasOverrideRelationInPreview(preview, null)).toBe(true);
+    expect(hasOverrideRelationInPreview(preview)).toBe(true);
 
     // Also verifies destined_meta override detection via hasDestinedMetaOverride inside hasOverrideRelationInPreview.
     const yamlOverridePreview: InstallPreview = {
@@ -433,7 +547,7 @@ describe("installConflictHelper", () => {
         },
       ],
     };
-    expect(hasOverrideRelationInPreview(yamlOverridePreview, null)).toBe(true);
+    expect(hasOverrideRelationInPreview(yamlOverridePreview)).toBe(true);
   });
 
   it("ignores Workshop wrapper group names starting with '>' while still detecting real wrapped override prefixes", () => {
@@ -461,7 +575,7 @@ describe("installConflictHelper", () => {
         },
       ],
     };
-    expect(hasOverrideRelationInPreview(projectNamedWithAngleBracket, null)).toBe(false);
+    expect(hasOverrideRelationInPreview(projectNamedWithAngleBracket)).toBe(false);
 
     const wrappedRealOverride: InstallPreview = {
       ...basePreview,
@@ -477,6 +591,6 @@ describe("installConflictHelper", () => {
         },
       ],
     };
-    expect(hasOverrideRelationInPreview(wrappedRealOverride, null)).toBe(true);
+    expect(hasOverrideRelationInPreview(wrappedRealOverride)).toBe(true);
   });
 });

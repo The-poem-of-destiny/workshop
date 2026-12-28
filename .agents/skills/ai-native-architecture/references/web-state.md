@@ -11,7 +11,7 @@
 
 ## 合集保存与刷新
 
-沿 [CollectionsManager](../../../../apps/worker/web/src/features/projects/CollectionsManager.tsx) 的保存入口追到 [MyProjects](../../../../apps/worker/web/src/features/projects/MyProjects.tsx) 的刷新回调。下表是设计与审查用的预期行为，不能当作当前实现已满足的证明。
+沿 [useCollectionManager](../../../../apps/worker/web/src/features/collections/useCollectionManager.ts) 的 `saveCollection`，经 [MyProjects](../../../../apps/worker/web/src/features/projects/MyProjects.tsx) 的 `onReload` 追到 [useProjectList](../../../../apps/worker/web/src/features/projects/useProjectList.ts) 的 `refresh`。下表是设计与审查用的预期行为，不能当作当前实现已满足的证明。
 
 | 输入或事件 | 应保持的事实 | 下一步 |
 | --- | --- | --- |
@@ -20,10 +20,14 @@
 | 版本冲突 | 本地输入与最新版本可区分 | 取得最新版本后由用户确认 |
 | 写入成功，列表仍在加载 | 编辑已经完成 | 清除未保存提示，防止编辑陈旧条目 |
 | 写入成功，列表刷新失败 | 已保存，当前列表可能过期 | 提示只重试读取，避免重放写入 |
-| 切换账号或旧请求迟到 | 旧响应不能覆盖新会话或较新结果 | 丢弃旧结果，包括其错误和结束回调 |
+| 旧读取迟到 | 旧响应不能覆盖新会话或较新结果 | 忽略旧读取的结果、错误和结束回调 |
 
 如果同一刷新函数还用于初次加载，需要明确哪些子请求允许部分失败。用户刚修改的资源应能单独报告刷新失败。把请求代次与会话标识放在异步边界，保持视图只消费当前可见状态。
 
-复核时从失败分支反推用户能看到的提示、仍可操作的按钮和重试产生的网络请求。尤其要区分请求超时且写入结果未知与服务端明确拒绝。
+## 迟到的写入和回执
 
-批量操作中，页面各自管理目标选择，共享[任务状态](../../../../apps/worker/web/src/features/installed/batchTask.ts)。停止只发送取消信号，收到队列回执后才能判断哪些写入已完成或仍需核对。
+沿一次真实操作分别追踪写入、界面和后续动作。请求发出后试着切页、换账号或重开同一作品，检查最终数据、页面提示、可用操作和重试发出的请求。
+
+- **写入是否完成？** 区分确定失败、结果未知和已完成。比如[批量操作](../../../../apps/worker/web/src/features/installed/batchTask.ts)发出取消信号后，还要等队列报告哪些项已写入、哪些待核对、哪些未执行。
+- **谁能接收结果？** [封面回执](../../../../apps/worker/web/src/features/projects/authoring/useCoverWrites.ts)由工作区按项目核对，已关闭的编辑器不能再改新输入。[宿主操作](../../../../apps/worker/web/src/features/installed/useHostMutations.ts)在同一连接下确认的实际变更可更新扫描结果。账号变化时，原会话的私有数据、提示和操作授权都要隔离。
+- **核对后可以继续写吗？** 看[草稿回执](../../../../apps/worker/web/src/features/projects/authoring/draftWrite.ts)。多个资源共用版本号时，核对一个字段要比较写入前后的实际内容。若内容原本就相同，另一个窗口也可能导致版本增加。没有证据时保留输入、停止后续写入，避免误覆盖或送审。

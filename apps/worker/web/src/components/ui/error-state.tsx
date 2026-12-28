@@ -1,8 +1,7 @@
 import { clsx } from "clsx";
 import { AlertCircle, Check, Copy, RefreshCcw } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCopyFeedback } from "../../hooks/useCopyFeedback";
 import type { UserFacingError } from "../../lib/api-errors";
-import { copyToClipboard } from "../../lib/clipboard";
 import { Alert } from "./alert";
 import { Button } from "./button";
 import { DiagnosticDetails } from "./diagnostic-details";
@@ -26,34 +25,8 @@ export function RequestIdBadge({
   tone?: "danger" | "warning" | "subtle";
 }) {
   const trimmed = requestId?.trim();
-  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
-  const resetTimerRef = useRef<number | null>(null);
-  const mountedRef = useRef(true);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      if (resetTimerRef.current !== null) window.clearTimeout(resetTimerRef.current);
-    };
-  }, []);
-
+  const { copy, copyState } = useCopyFeedback(trimmed);
   if (!trimmed) return null;
-
-  const handleCopy = () => {
-    void copyToClipboard(trimmed).then((copied) => {
-      if (!mountedRef.current) return;
-      setCopyState(copied ? "copied" : "failed");
-      if (resetTimerRef.current !== null) window.clearTimeout(resetTimerRef.current);
-      resetTimerRef.current = window.setTimeout(
-        () => {
-          resetTimerRef.current = null;
-          if (mountedRef.current) setCopyState("idle");
-        },
-        copied ? 2000 : 3000,
-      );
-    });
-  };
 
   return (
     <div
@@ -72,7 +45,7 @@ export function RequestIdBadge({
       <button
         type="button"
         className="inline-flex cursor-pointer items-center gap-1 rounded border border-border-strong bg-surface-raised/85 px-1.5 py-0.5 text-[11px] font-medium text-ink transition-colors hover:bg-surface-raised"
-        onClick={handleCopy}
+        onClick={() => void copy(trimmed)}
         aria-label="复制错误编号"
       >
         {copyState === "copied" ? (

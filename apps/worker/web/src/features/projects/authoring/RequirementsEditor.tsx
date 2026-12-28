@@ -1,5 +1,5 @@
 import type { Requirements } from "@workshop/contracts";
-import { useId, useRef } from "react";
+import { type ReactNode, useId, useRef } from "react";
 import { Button } from "../../../components/ui/button";
 import { FieldError, FieldHint } from "../../../components/ui/field";
 import { Input } from "../../../components/ui/input";
@@ -18,9 +18,8 @@ const REQUIREMENT_GROUP_LABELS = { dependencies: "依赖", conflicts: "冲突", 
 
 export function focusRequirementField(container: HTMLElement | null, issue: RequirementIssue): void {
   if (!container) return;
-  const expectedLegend = `${REQUIREMENT_GROUP_LABELS[issue.group]} ${issue.index + 1}`;
-  const box = [...container.querySelectorAll<HTMLFieldSetElement>("fieldset.requirement-item-box")].find(
-    (fieldset) => fieldset.querySelector("legend")?.textContent?.trim() === expectedLegend,
+  const box = container.querySelector<HTMLFieldSetElement>(
+    `fieldset[data-requirement="${issue.group}-${issue.index}"]`,
   );
   const input = box?.querySelector<HTMLElement>("textarea, input:not([type='hidden'])") ?? box;
   if (input) {
@@ -164,10 +163,52 @@ export function RequirementsEditor({
     conflicts: [],
     recommended: [],
   });
-  for (const kind of ["dependencies", "conflicts"] as const) {
-    while (keys.current[kind].length < value[kind].length) keys.current[kind].push(newId());
+  function renderRows<T>(
+    group: keyof typeof REQUIREMENT_GROUP_LABELS,
+    title: string,
+    items: readonly T[],
+    initial: NoInfer<T>,
+    change: (next: T[]) => void,
+    render: (item: T, replace: (item: T) => void, key: string) => ReactNode,
+  ) {
+    const label = REQUIREMENT_GROUP_LABELS[group];
+    const rowKeys = keys.current[group];
+    while (rowKeys.length < items.length) rowKeys.push(newId());
+    return (
+      <div className="grid gap-2">
+        <h4 className="m-0 text-sm font-semibold text-ink">{title}</h4>
+        {items.map((item, index) => (
+          <fieldset key={rowKeys[index]} data-requirement={`${group}-${index}`} className={REQUIREMENT_BOX_CLASS}>
+            <legend className="px-1 text-xs font-medium text-muted">
+              {label} {index + 1}
+            </legend>
+            {render(item, (next) => change(items.map((entry, at) => (at === index ? next : entry))), rowKeys[index]!)}
+            <Button
+              type="button"
+              variant="destructive"
+              size="sm"
+              className="justify-self-end"
+              onClick={() => {
+                rowKeys.splice(index, 1);
+                change(items.filter((_, at) => at !== index));
+              }}
+            >
+              移除{label}
+            </Button>
+          </fieldset>
+        ))}
+        <button
+          type="button"
+          disabled={disabled || items.length >= (group === "recommended" ? 50 : 100)}
+          onClick={() => change([...items, initial])}
+          className={REQUIREMENT_ADD_BTN_CLASS}
+        >
+          + 添加{group === "conflicts" ? "冲突或覆盖" : title}
+        </button>
+      </div>
+    );
   }
-  while (keys.current.recommended.length < recommended.length) keys.current.recommended.push(newId());
+
   return (
     <fieldset className="m-0 grid gap-3 border-0 p-0" disabled={disabled}>
       <legend className="sr-only">前置依赖与冲突说明</legend>
@@ -184,64 +225,31 @@ export function RequirementsEditor({
           onChange={(event) => onChange({ ...value, notes: event.target.value })}
         />
       </label>
-      <div className="grid gap-2">
-        <h4 className="m-0 text-sm font-semibold text-ink">前置依赖</h4>
-        {value.dependencies.map((target, index) => (
-          <fieldset key={keys.current.dependencies[index]} className={REQUIREMENT_BOX_CLASS}>
-            <legend className="px-1 text-xs font-medium text-muted">依赖 {index + 1}</legend>
-            <TargetEditor
-              value={target}
-              disabled={disabled}
-              onChange={(next) =>
-                onChange({ ...value, dependencies: value.dependencies.map((item, at) => (at === index ? next : item)) })
-              }
-            />
-            <Button
-              type="button"
-              variant="destructive"
-              size="sm"
-              className="justify-self-end"
-              onClick={() => {
-                keys.current.dependencies.splice(index, 1);
-                onChange({ ...value, dependencies: value.dependencies.filter((_, at) => at !== index) });
-              }}
-            >
-              移除依赖
-            </Button>
-          </fieldset>
-        ))}
-        <button
-          type="button"
-          disabled={disabled || value.dependencies.length >= 100}
-          onClick={() => onChange({ ...value, dependencies: [...value.dependencies, { kind: "external", text: "" }] })}
-          className={REQUIREMENT_ADD_BTN_CLASS}
-        >
-          + 添加前置依赖
-        </button>
-      </div>
-
-      <div className="grid gap-2">
-        <h4 className="m-0 text-sm font-semibold text-ink">冲突与覆盖</h4>
-        {value.conflicts.map((item, index) => (
-          <fieldset key={keys.current.conflicts[index]} className={REQUIREMENT_BOX_CLASS}>
-            <legend className="px-1 text-xs font-medium text-muted">冲突 {index + 1}</legend>
-            <label
-              htmlFor={`conflict-mode-${keys.current.conflicts[index]}`}
-              className="flex flex-col gap-1.5 text-xs font-medium text-muted"
-            >
+      {renderRows(
+        "dependencies",
+        "前置依赖",
+        value.dependencies,
+        { kind: "external", text: "" },
+        (dependencies) => onChange({ ...value, dependencies }),
+        (target, replace) => (
+          <TargetEditor value={target} disabled={disabled} onChange={replace} />
+        ),
+      )}
+      {renderRows(
+        "conflicts",
+        "冲突与覆盖",
+        value.conflicts,
+        { mode: "conflict", target: { kind: "external", text: "" } },
+        (conflicts) => onChange({ ...value, conflicts }),
+        (item, replace, key) => (
+          <>
+            <label htmlFor={`conflict-mode-${key}`} className="flex flex-col gap-1.5 text-xs font-medium text-muted">
               <span>方式</span>
               <Select
-                id={`conflict-mode-${keys.current.conflicts[index]}`}
+                id={`conflict-mode-${key}`}
                 value={item.mode}
                 onChange={(event) =>
-                  onChange({
-                    ...value,
-                    conflicts: value.conflicts.map((entry, at) =>
-                      at === index
-                        ? { ...entry, mode: event.target.value === "override" ? "override" : "conflict" }
-                        : entry,
-                    ),
-                  })
+                  replace({ ...item, mode: event.target.value === "override" ? "override" : "conflict" })
                 }
               >
                 <option value="conflict" className="bg-surface text-ink">
@@ -252,109 +260,36 @@ export function RequirementsEditor({
                 </option>
               </Select>
             </label>
-            <TargetEditor
-              value={item.target}
-              disabled={disabled}
-              onChange={(target) =>
-                onChange({
-                  ...value,
-                  conflicts: value.conflicts.map((entry, at) => (at === index ? { ...entry, target } : entry)),
-                })
-              }
-            />
-            <Button
-              type="button"
-              variant="destructive"
-              size="sm"
-              className="justify-self-end"
-              onClick={() => {
-                keys.current.conflicts.splice(index, 1);
-                onChange({ ...value, conflicts: value.conflicts.filter((_, at) => at !== index) });
-              }}
-            >
-              移除冲突
-            </Button>
-          </fieldset>
-        ))}
-        <button
-          type="button"
-          disabled={disabled || value.conflicts.length >= 100}
-          onClick={() =>
-            onChange({
-              ...value,
-              conflicts: [...value.conflicts, { mode: "conflict", target: { kind: "external", text: "" } }],
-            })
-          }
-          className={REQUIREMENT_ADD_BTN_CLASS}
-        >
-          + 添加冲突或覆盖
-        </button>
-      </div>
-
-      <div className="grid gap-2">
-        <h4 className="m-0 text-sm font-semibold text-ink">推荐搭配</h4>
-        {recommended.map((item, index) => (
-          <fieldset key={keys.current.recommended[index]} className={REQUIREMENT_BOX_CLASS}>
-            <legend className="px-1 text-xs font-medium text-muted">推荐 {index + 1}</legend>
-            <TargetEditor
-              value={item.target}
-              disabled={disabled}
-              onChange={(target) =>
-                onChange({
-                  ...value,
-                  recommended: recommended.map((entry, at) => (at === index ? { ...entry, target } : entry)),
-                })
-              }
-            />
+            <TargetEditor value={item.target} disabled={disabled} onChange={(target) => replace({ ...item, target })} />
+          </>
+        ),
+      )}
+      {renderRows(
+        "recommended",
+        "推荐搭配",
+        recommended,
+        { target: { kind: "external", text: "" } },
+        (recommended) => onChange({ ...value, recommended }),
+        (item, replace, key) => (
+          <>
+            <TargetEditor value={item.target} disabled={disabled} onChange={(target) => replace({ ...item, target })} />
             <label
-              htmlFor={`recommendation-note-${keys.current.recommended[index]}`}
+              htmlFor={`recommendation-note-${key}`}
               className="flex flex-col gap-1.5 text-xs font-medium text-muted"
             >
               <span>推荐理由 / 搭配效果（选填）</span>
               <Input
-                id={`recommendation-note-${keys.current.recommended[index]}`}
+                id={`recommendation-note-${key}`}
                 disabled={disabled}
                 placeholder="例如：一起开启可获得更完整的界面或剧情联动"
                 value={item.note ?? ""}
                 maxLength={300}
-                onChange={(event) =>
-                  onChange({
-                    ...value,
-                    recommended: recommended.map((entry, at) =>
-                      at === index ? { ...entry, note: event.target.value || undefined } : entry,
-                    ),
-                  })
-                }
+                onChange={(event) => replace({ ...item, note: event.target.value || undefined })}
               />
             </label>
-            <Button
-              type="button"
-              variant="destructive"
-              size="sm"
-              className="justify-self-end"
-              onClick={() => {
-                keys.current.recommended.splice(index, 1);
-                onChange({ ...value, recommended: recommended.filter((_, at) => at !== index) });
-              }}
-            >
-              移除推荐
-            </Button>
-          </fieldset>
-        ))}
-        <button
-          type="button"
-          disabled={disabled || recommended.length >= 50}
-          onClick={() =>
-            onChange({
-              ...value,
-              recommended: [...recommended, { target: { kind: "external", text: "" } }],
-            })
-          }
-          className={REQUIREMENT_ADD_BTN_CLASS}
-        >
-          + 添加推荐搭配
-        </button>
-      </div>
+          </>
+        ),
+      )}
     </fieldset>
   );
 }

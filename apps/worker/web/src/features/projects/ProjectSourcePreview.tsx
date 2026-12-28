@@ -1,8 +1,7 @@
-import type { AuthorTokenEstimateContract } from "@workshop/contracts";
-import { type ProjectType, summarizeVariableUsage, type VariableUsageSummary } from "@workshop/domain";
+import { summarizeVariableUsage, type VariableUsageSummary } from "@workshop/domain";
 import { clsx } from "clsx";
 import { ArrowLeft, Layers, Link2, Maximize2, RefreshCcw, Variable } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { type HTMLAttributes, useEffect, useMemo, useRef, useState } from "react";
 import type { ProjectDetail } from "../../api";
 import { Badge } from "../../components/ui/badge";
 import {
@@ -13,7 +12,9 @@ import {
   DialogTitle,
   useSheetScrollBodyRef,
 } from "../../components/ui/dialog";
+import { TabButton, type TabButtonProps, useTabs } from "../../components/ui/tabs";
 import { useMediaQuery } from "../../components/ui/use-sheet-pull-dismiss";
+import type { ProjectExternalLinksSummary } from "../../lib/checkerWorkerProtocol";
 import {
   DETAIL_SECTION_BADGE_CLASS,
   DETAIL_SECTION_CLASS,
@@ -30,7 +31,7 @@ import {
   WorldbookEntryList,
 } from "./ProjectSourcePreviewParts";
 import { ProjectVariableUsage } from "./ProjectVariableUsage";
-import type { ProjectExternalLinksSummary } from "./project-external-links";
+import { PREVIEW_KIND_META, PREVIEW_KINDS } from "./projectKinds";
 import { type PreviewTab, useProjectPreview } from "./useProjectPreview";
 import { variableHighestRiskBadge } from "./variableRiskLabels";
 import {
@@ -39,11 +40,10 @@ import {
   filterWorldbookGroups,
   findWorldbookTokenEstimate,
   formatPreviewEntryName,
-  PREVIEW_KIND_META,
-  PREVIEW_KINDS,
   VERSION_DRIFT_ERROR,
 } from "./worldbookPreview";
 
+const PREVIEW_TABS = ([...PREVIEW_KINDS, "links", "variables"] as const).map((id) => ({ id }));
 const TAB_ACTIVE: Record<PreviewTab, string> = {
   worldbook: "border-b-kind-worldbook text-kind-worldbook",
   regex: "border-b-kind-regex text-kind-regex",
@@ -51,35 +51,25 @@ const TAB_ACTIVE: Record<PreviewTab, string> = {
   links: "border-b-accent text-accent-strong",
   variables: "border-b-accent text-accent-strong",
 };
-type PreviewProps = {
-  project: ProjectDetail;
-  projectType?: ProjectType;
-  projectTitle?: string;
-  versionLabel: string | null;
-  authorTokenEstimate?: AuthorTokenEstimateContract | null;
-};
-
-function PreviewSheetBody({ children }: { children: ReactNode }) {
+function PreviewSheetBody(props: HTMLAttributes<HTMLDivElement>) {
   const registerScrollBody = useSheetScrollBodyRef();
   return (
-    <div ref={registerScrollBody} className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      {children}
-    </div>
+    <div
+      {...props}
+      ref={registerScrollBody}
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden focus-visible:relative focus-visible:outline-hidden focus-visible:after:pointer-events-none focus-visible:after:absolute focus-visible:after:inset-0 focus-visible:after:z-[2] focus-visible:after:border-2 focus-visible:after:border-accent-strong"
+    />
   );
 }
 
-export function ProjectSourcePreview({ loggedIn, ...props }: PreviewProps & { loggedIn: boolean }) {
+export function ProjectSourcePreview({ loggedIn, project }: { project: ProjectDetail; loggedIn: boolean }) {
   if (!loggedIn) return <p className="m-0 text-compact text-muted">登录后可查看条目内容预览。</p>;
-  return <MemberPreview {...props} />;
+  return <MemberPreview project={project} />;
 }
 
-function MemberPreview({ project, projectType, projectTitle, versionLabel, authorTokenEstimate }: PreviewProps) {
-  const resolvedProjectType = projectType ?? project.projectType;
-  const resolvedProjectTitle = projectTitle ?? project.title;
-  const formatContext = useMemo(
-    () => ({ projectType: resolvedProjectType, projectTitle: resolvedProjectTitle }),
-    [resolvedProjectType, resolvedProjectTitle],
-  );
+function MemberPreview({ project }: { project: ProjectDetail }) {
+  const { versionLabel, authorTokenEstimate, projectType, title: projectTitle } = project;
+  const formatContext = useMemo(() => ({ projectType, projectTitle }), [projectType, projectTitle]);
   const [modalOpen, setModalOpen] = useState(false);
   const previewOpener = useRef<HTMLButtonElement | null>(null);
   const [selectedTab, setTab] = useState<PreviewTab>(() => defaultPreviewKind(project.entries));
@@ -102,10 +92,10 @@ function MemberPreview({ project, projectType, projectTitle, versionLabel, autho
 
   const formattedVersion = versionLabel ? `v${versionLabel.replace(/^v/i, "")}` : null;
 
-  const handleTabChange = (kind: PreviewTab) => {
+  const { tabProps, panelProps } = useTabs(PREVIEW_TABS, selectedTab, (kind) => {
     setTab(kind);
     setMobileReading(false);
-  };
+  });
 
   const handleOpenChange = (open: boolean) => {
     setModalOpen(open);
@@ -249,11 +239,11 @@ function MemberPreview({ project, projectType, projectTitle, versionLabel, autho
               linksScanning={linksScanning}
               selectedTab={selectedTab}
               mobileReading={mobileReading}
-              handleTabChange={handleTabChange}
+              tabProps={tabProps}
             />
           </DialogHeader>
 
-          <PreviewSheetBody>
+          <PreviewSheetBody {...panelProps()}>
             {variables && <ProjectVariableUsage value={variables.variableUsage} />}
             {previewLoading ? (
               <div className="grid flex-1 place-items-center p-6">
@@ -388,7 +378,7 @@ function PreviewTabs({
   linksScanning,
   selectedTab,
   mobileReading,
-  handleTabChange,
+  tabProps,
 }: {
   entries: ProjectDetail["entries"];
   variableSummary: VariableUsageSummary | null;
@@ -396,9 +386,8 @@ function PreviewTabs({
   linksScanning: boolean;
   selectedTab: PreviewTab;
   mobileReading: boolean;
-  handleTabChange: (tab: PreviewTab) => void;
+  tabProps: (tab: PreviewTab) => TabButtonProps;
 }) {
-  const tabs: PreviewTab[] = [...PREVIEW_KINDS, "links", "variables"];
   const variableRiskBadge = variableSummary ? variableHighestRiskBadge(variableSummary.highestRisk) : null;
   const linksRiskBadge = linksSummary ? externalLinkHighestRiskBadge(linksSummary.highestRisk) : null;
   const variableTabTitle = variableSummary
@@ -418,19 +407,16 @@ function PreviewTabs({
       role="tablist"
       aria-label="内容类型"
     >
-      {tabs.map((kind) => (
-        <button
+      {PREVIEW_TABS.map(({ id: kind }) => (
+        <TabButton
           key={kind}
-          type="button"
-          role="tab"
+          {...tabProps(kind)}
           data-kind={kind}
-          aria-selected={selectedTab === kind}
           title={kind === "variables" ? variableTabTitle : kind === "links" ? linksTabTitle : undefined}
           className={clsx(
-            "inline-flex min-w-0 items-center justify-center gap-1.5 whitespace-nowrap border-0 border-b-2 border-transparent bg-transparent px-3 py-2 text-sm text-muted hover:text-ink max-preview:flex-auto max-preview:gap-1 max-preview:px-1 max-[360px]:text-xs max-preview:text-compact [&_svg]:size-3.5 max-preview:[&_svg]:hidden",
+            "inline-flex min-w-0 items-center justify-center gap-1.5 whitespace-nowrap border-0 border-b-2 border-transparent bg-transparent px-3 py-2 text-sm text-muted hover:text-ink focus-visible:-outline-offset-2 max-preview:flex-auto max-preview:gap-1 max-preview:px-1 max-[360px]:text-xs max-preview:text-compact [&_svg]:size-3.5 max-preview:[&_svg]:hidden",
             selectedTab === kind && TAB_ACTIVE[kind],
           )}
-          onClick={() => handleTabChange(kind)}
         >
           {kind === "variables" ? (
             <>
@@ -476,7 +462,7 @@ function PreviewTabs({
               </span>
             </>
           )}
-        </button>
+        </TabButton>
       ))}
     </div>
   );

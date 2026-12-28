@@ -1,6 +1,7 @@
 import { type Dispatch, type RefObject, type SetStateAction, useState } from "react";
 import { type AuthorProject, api, getSessionGeneration } from "../../../api";
 import { useConfirm } from "../../../components/ui/confirm-dialog";
+import { updateListedProject } from "../projectRefresh";
 
 export function useArchiveReload(
   { selectedId, checkCover, dirty }: { selectedId: string | null; checkCover: boolean; dirty: boolean },
@@ -61,7 +62,7 @@ export function useArchiveReload(
       }
       // Update the selected snapshot and replace its editor in the same render.
       // A new lock alone would let old form values overwrite another author's edits.
-      setItems((current) => current.map((item) => (item.project.id === selectedId ? snapshot : item)));
+      setItems((current) => updateListedProject(current, snapshot));
       setReloadedEditor((previous) => ({ projectId: selectedId, serial: (previous?.serial ?? 0) + 1 }));
       return true;
     } finally {

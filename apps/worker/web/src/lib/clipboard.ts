@@ -1,5 +1,5 @@
 // WebViews and cross-origin frames can deny the asynchronous clipboard API.
-export async function copyToClipboard(text: string): Promise<boolean> {
+export async function copyToClipboard(text: string, canFallback?: () => boolean): Promise<boolean> {
   try {
     if (navigator.clipboard?.writeText) {
       await navigator.clipboard.writeText(text);
@@ -8,6 +8,7 @@ export async function copyToClipboard(text: string): Promise<boolean> {
   } catch {
     // Try a user-initiated selection inside the current focus trap.
   }
+  if (canFallback && !canFallback()) return false;
   const previous = document.activeElement;
   const input = document.createElement("textarea");
   try {

@@ -1,6 +1,7 @@
 import { clsx } from "clsx";
 import type { ReactNode } from "react";
 import { InlineErrorBanner, LoadErrorPanel } from "../../components/ui/error-state";
+import { formatDateTime } from "../../lib/formatDateTime";
 import { REVIEW_SECTION_HEAD_CLASS, reviewGateClass } from "./reviewStyles";
 import type { useReviewQueue } from "./useReviewQueue";
 
@@ -18,13 +19,6 @@ const gateLabels: Record<string, string> = {
   block: "阻断",
   missing: "未预检",
 };
-
-function formatDate(value: string): string {
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime())
-    ? value
-    : parsed.toLocaleString("zh-CN", { dateStyle: "medium", timeStyle: "short" });
-}
 
 export function ReviewQueue({
   queue,
@@ -50,6 +44,8 @@ export function ReviewQueue({
     loadingMore,
     loadMore,
   } = queue;
+  const hasItems = items.length > 0;
+  const empty = !hasItems && !nextCursor && !loadingQueue && !queueError;
   return (
     <aside
       className="sticky top-[calc(var(--header-height)_+_12px)] flex max-h-[calc(100dvh_-_var(--header-height)_-_24px)] min-w-0 flex-col overflow-hidden rounded-lg border border-border bg-surface max-[1099px]:static max-[1099px]:max-h-none max-[1099px]:overflow-visible"
@@ -60,13 +56,15 @@ export function ReviewQueue({
           <div className="min-w-0 [overflow-wrap:anywhere]">
             <h3 className="m-0 text-base tracking-normal text-ink">待审核队列</h3>
             <p className="mb-0 mt-1.5 text-compact leading-normal text-muted">
-              {items.length > 0
+              {hasItems
                 ? "点击条目查看审核证据"
-                : loadingQueue
-                  ? "正在加载待处理提交…"
+                : empty
+                  ? "当前页没有待处理提交"
                   : queueError
                     ? "队列加载失败，请重试"
-                    : "当前页没有待处理提交"}
+                    : loadingMore || loadingQueue
+                      ? "正在加载待处理提交…"
+                      : "还有后续提交可加载"}
             </p>
           </div>
           <span className="flex-none text-compact tabular-nums text-muted">
@@ -97,30 +95,18 @@ export function ReviewQueue({
       </div>
 
       <div className="min-h-0 flex-auto overflow-y-auto overscroll-contain px-3 pb-3.5 pt-1.5 max-[1099px]:overflow-visible">
-        {queueError && items.length > 0 ? (
-          <InlineErrorBanner
-            title="队列刷新失败"
-            error={queueError}
-            retrying={loadingQueue}
-            onRetry={() => void refresh()}
-            className="my-2"
-          />
+        {queueError && hasItems ? (
+          <InlineErrorBanner title="队列刷新失败" error={queueError} onRetry={() => void refresh()} className="my-2" />
         ) : null}
-        {loadingQueue && items.length === 0 ? (
+        {loadingQueue && !hasItems ? (
           <p className="my-5 grid gap-2 text-compact leading-normal text-muted" role="status">
             正在加载队列...
           </p>
-        ) : queueError && items.length === 0 ? (
-          <LoadErrorPanel
-            title="队列加载失败"
-            error={queueError}
-            retrying={loadingQueue}
-            onRetry={() => void refresh()}
-            className="my-3"
-          />
-        ) : items.length === 0 ? (
+        ) : queueError && !hasItems ? (
+          <LoadErrorPanel title="队列加载失败" error={queueError} onRetry={() => void refresh()} className="my-3" />
+        ) : empty ? (
           <p className="my-5 grid gap-2 text-compact leading-normal text-muted">暂无待处理提交。</p>
-        ) : visibleItems.length === 0 ? (
+        ) : !hasItems ? null : visibleItems.length === 0 ? (
           <p className="my-5 grid gap-2 text-compact leading-normal text-muted">当前搜索没有匹配项。</p>
         ) : (
           <div className="mt-2.5 grid gap-1">
@@ -150,7 +136,7 @@ export function ReviewQueue({
                   <strong className="truncate text-sm font-semibold">{item.projectTitle}</strong>
                   <span className="truncate text-compact text-muted">{item.author.name}</span>
                   <small className="truncate text-xs text-dim">
-                    {formatDate(item.submittedAt)} · {checkStatusLabels[item.checkStatus] ?? item.checkStatus} ·{" "}
+                    {formatDateTime(item.submittedAt)} · {checkStatusLabels[item.checkStatus] ?? item.checkStatus} ·{" "}
                     {item.projectVisibility === "public" ? "公开" : "私有"}
                   </small>
                 </span>

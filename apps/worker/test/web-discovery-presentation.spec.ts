@@ -4,7 +4,8 @@ import {
   isLiveEditorial,
   nextEditorialExpiry,
   orderDiscoveryItems,
-} from "../web/src/features/projects/discoveryPresentation";
+  visibleDiscoveryPool,
+} from "../web/src/features/catalogue/discoveryPresentation";
 
 const now = Date.parse("2026-12-19T00:00:00Z");
 type Candidate = Parameters<typeof hasEditorialPlacement>[0];
@@ -48,6 +49,14 @@ describe("Discovery editorial presentation", () => {
     expect(isLiveEditorial(recommendation({ tier: "creator" }), now)).toBe(false);
     expect(nextEditorialExpiry([midSlotUpdated], now)).toBe(now + 1);
     expect(nextEditorialExpiry([midSlotUpdated], now + 1)).toBe(Infinity);
+  });
+
+  it("uses the same pool on the carousel and cards until an editorial placement expires", () => {
+    const editorial = project("editorial", "recommended", [recommendation()]);
+    expect(visibleDiscoveryPool(editorial, now)).toBe("recommended");
+    expect(visibleDiscoveryPool(editorial, now + 1)).toBeNull();
+    expect(visibleDiscoveryPool(project("unconfirmed", "recommended"), now)).toBeNull();
+    expect(visibleDiscoveryPool(project("other", "verified"), now)).toBe("verified");
   });
 
   it("shuffles without promotion for withdrawn or expired endorsements and retains random top-two placement for live mid-slot updates", () => {

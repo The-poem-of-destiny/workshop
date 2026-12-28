@@ -1,3 +1,4 @@
+import { createWithPendingCover } from "./browser-author-cover.mjs";
 import { checkStaleVisibility, returnToPublicCatalogue, waitForPublicCard } from "./browser-publication.mjs";
 import { acquisitionHeaders, assert, closeContext, sleep, tokens } from "./harness.mjs";
 
@@ -22,14 +23,7 @@ export async function runStartPackCheck(ctx) {
     await startTagGroup.locator("summary").click();
     await startTagGroup.getByRole("button", { name: "开局剧本", exact: true }).click();
     await startTagGroup.getByRole("button", { name: "初始装备与道具", exact: true }).click();
-    const [createRes] = await Promise.all([
-      page.waitForResponse(
-        (res) => new URL(res.url()).pathname === "/api/v1/projects" && res.request().method() === "POST",
-      ),
-      create.getByRole("button", { name: "创建草稿", exact: true }).click(),
-    ]);
-    assert(createRes.status() === 201, `start project create ${createRes.status()}`);
-    const createdStart = await createRes.json();
+    const createdStart = await createWithPendingCover(page, create);
     const startProjId = createdStart.project.id;
 
     const editor = page.getByRole("region", { name: "E2E 开局骑士团 · 编辑项目", exact: true });

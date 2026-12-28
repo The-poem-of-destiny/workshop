@@ -6,33 +6,34 @@ import { useEffect, useMemo, useState } from "react";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { DiagnosticDetails } from "../../components/ui/diagnostic-details";
+import { WorldbookNameFilter } from "../../components/WorldbookNameFilter";
+import { displayWorldbookName, filterNamedOptions } from "../../lib/worldbookNames";
 import { AmbiguousRepairDialog, AmbiguousRepairSection, ScanWriteReceipt } from "./AmbiguousRepairSection";
 import { BatchTaskDialog, useBatchTask } from "./BatchResults";
-import type { BatchOperationProgress, BatchOperationSummary } from "./batchQueue";
+import type { BatchOperationSummary, BatchUpdateOptions } from "./batchQueue";
 import { partitionBatchUpdateItems, selectBatchUpdateItems } from "./batchUpdate";
+import { InstalledListControls } from "./InstalledListControls";
+import { InstalledRow } from "./InstalledRow";
+import { InstalledTokenOverview } from "./InstalledTokenOverview";
 import {
   BATCH_ITEM_ROW_CLASS,
   BATCH_LIST_CLASS,
   INSTALL_OPTION_CLASS,
   INSTALL_WARNING_CLASS,
-} from "./InstallDialogSteps";
-import { InstalledListControls } from "./InstalledListControls";
-import { InstalledRow } from "./InstalledRow";
-import { InstalledTokenOverview } from "./InstalledTokenOverview";
+} from "./installDialogStyles";
 import {
   countInstalledFilters,
   formatTokenCount,
   type InstalledFilterKey,
   type InstalledItem,
   type InstalledSortKey,
-  matchesInstalledFilter,
+  installedFilters,
   resolveInstalledOverviewStats,
   sortInstalledItems,
 } from "./installedStats";
 import { LegacyMigrationBanner, LegacyMigrationDialog } from "./LegacyMigrationPrompt";
 import { type HostWorldbooks, resolveScanScope } from "./scanScope";
-import type { AmbiguousRepairReceipt, LegacyConversionReceipt } from "./useHostConnection";
-import { hasPublishedUpdate } from "./version-match";
+import type { AmbiguousRepairReceipt, LegacyConversionReceipt } from "./useInstallationScans";
 
 const SCAN_SCOPE_STORAGE_KEY = "cw_scan_worldbooks_v1";
 
@@ -57,12 +58,12 @@ function writeStoredScanScope(worldbooks: string[] | null): void {
   }
 }
 
-export type { InstalledItem } from "./installedStats";
-
-function scanEntryKeys<T extends { location: string; reason: string; guidance?: string }>(entries: T[]) {
+function scanEntryKeys<T extends string | { location: string; reason: string; guidance?: string }>(
+  entries: readonly T[],
+) {
   const occurrences = new Map<string, number>();
   return entries.map((entry) => {
-    const identity = JSON.stringify([entry.location, entry.reason, entry.guidance]);
+    const identity = typeof entry === "string" ? entry : JSON.stringify([entry.location, entry.reason, entry.guidance]);
     const occurrence = occurrences.get(identity) ?? 0;
     occurrences.set(identity, occurrence + 1);
     return { entry, key: `${identity}:${occurrence}` };
@@ -76,33 +77,34 @@ function formatCharacterCardName(name: string | null | undefined): string {
 
 function ScanScopePicker({
   worldbooks,
-  availableBooks,
-  effectiveBooks,
-  selectedWorldbooks,
+  scope: { availableBooks, effectiveBooks, selectedWorldbooks },
   customSelection,
   activeCharacter,
   hasScan,
   disabled,
   onSelect,
-  onToggle,
 }: {
   worldbooks: HostWorldbooks;
-  availableBooks: string[];
-  effectiveBooks: string[];
-  selectedWorldbooks: string[];
+  scope: ReturnType<typeof resolveScanScope>;
   customSelection: string[] | null;
   activeCharacter: string | null;
   hasScan: boolean;
   disabled: boolean;
   onSelect: (next: string[] | null) => void;
-  onToggle: (name: string) => void;
 }) {
+  function onToggle(name: string): void {
+    const next = selectedWorldbooks.includes(name)
+      ? selectedWorldbooks.filter((item) => item !== name)
+      : [...selectedWorldbooks, name].sort();
+    onSelect(next);
+  }
+
   const [bookFilter, setBookFilter] = useState("");
   const bindingRoles = useMemo(() => resolveEffectiveWorldbookRoles(worldbooks), [worldbooks]);
-  const filteredBooks = useMemo(() => {
-    const query = bookFilter.trim().toLowerCase();
-    return query ? availableBooks.filter((name) => name.toLowerCase().includes(query)) : availableBooks;
-  }, [availableBooks, bookFilter]);
+  const filteredBooks = useMemo(
+    () => filterNamedOptions(availableBooks, bookFilter, displayWorldbookName),
+    [availableBooks, bookFilter],
+  );
   const isAllSelected = customSelection !== null && selectedWorldbooks.length === availableBooks.length;
   const isNoneSelected = customSelection !== null && selectedWorldbooks.length === 0;
 
@@ -153,16 +155,12 @@ function ScanScopePicker({
               不扫世界书（仅当前角色卡）
             </Button>
           </div>
-          {availableBooks.length > 8 ? (
-            <input
-              type="search"
-              className="w-[min(320px,100%)] rounded-md border border-border bg-bg px-2.5 py-1.5 text-compact pointer-coarse:text-base text-ink"
-              value={bookFilter}
-              onChange={(event) => setBookFilter(event.target.value)}
-              placeholder="筛选世界书名称…"
-              aria-label="筛选世界书名称"
-            />
-          ) : null}
+          <WorldbookNameFilter
+            count={availableBooks.length}
+            value={bookFilter}
+            onChange={setBookFilter}
+            className="pointer-coarse:text-base"
+          />
           {availableBooks.length > 0 ? (
             <div className="grid max-h-55 grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-x-2.5 gap-y-1.5 overflow-y-auto p-0.5">
               {filteredBooks.map((name) => {
@@ -180,7 +178,7 @@ function ScanScopePicker({
                     )}
                   >
                     <input type="checkbox" checked={checked} onChange={() => onToggle(name)} disabled={disabled} />
-                    <span className="min-w-0 flex-1 truncate">{name}</span>
+                    <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{displayWorldbookName(name)}</span>
                     {isPrimary ? (
                       <span className="flex-none rounded-full border border-border px-1.5 py-px text-[11px] text-accent">
                         主世界书
@@ -260,12 +258,12 @@ function InstalledScopeSummary({
   const busy = Boolean(installBlock) || scanning || mutating || converting || repairing;
   return (
     <section
-      className="rounded-lg border border-border bg-surface p-4 text-xs text-muted break-words"
+      className="rounded-lg border border-border bg-surface p-4 text-xs text-muted [overflow-wrap:anywhere]"
       aria-label="本次扫描结果范围"
     >
       <h2 className="m-0 text-sm text-ink">本次已扫描范围</h2>
       <p>
-        世界书：{scan.scope.worldbooks.join("、") || "无"} · 当前角色卡：
+        世界书：{scan.scope.worldbooks.map(displayWorldbookName).join("、") || "无"} · 当前角色卡：
         {formatCharacterCardName(scan.scope.character)}
       </p>
       <p className="m-0 text-sm leading-[1.55] text-muted">转换旧格式或清理异常项前请先备份相关世界书。</p>
@@ -278,16 +276,19 @@ function InstalledScopeSummary({
         {converting ? "转换中…" : "一键转换旧格式"}
       </Button>
       <div role="status">
-        <ScanWriteReceipt receipt={conversionReceipt} scope={scan.scope} />
+        <ScanWriteReceipt receipt={conversionReceipt} />
       </div>
-      <ScanWriteReceipt receipt={repairReceipt} scope={scan.scope} />
+      <ScanWriteReceipt receipt={repairReceipt} />
       {scan.failures.length ? (
         <>
           <h3 className={warnHeading}>读取异常项</h3>
           <ul className="space-y-2">
             {scanEntryKeys(scan.failures).map(({ entry: failure, key }) => (
-              <li key={key}>
-                {failure.location}：{failure.reason}
+              <li key={key} className="[overflow-wrap:anywhere]">
+                {scan.scope.worldbooks.includes(failure.location)
+                  ? displayWorldbookName(failure.location)
+                  : failure.location}
+                ：{failure.reason}
               </li>
             ))}
           </ul>
@@ -317,7 +318,7 @@ function InstalledScopeSummary({
 
 function formatBatchItemLocation(item: InstalledItem): string {
   const parts: string[] = [];
-  if (item.instance.location.worldbook) parts.push(item.instance.location.worldbook);
+  if (item.instance.location.worldbook) parts.push(displayWorldbookName(item.instance.location.worldbook));
   if (item.instance.location.character) parts.push(item.instance.location.character);
   return parts.length > 0 ? parts.join(" · ") : "当前位置";
 }
@@ -336,15 +337,6 @@ function BatchUpdateItemList({ items, muted = false }: { items: InstalledItem[];
       ))}
     </ul>
   );
-}
-
-function keyUnmanagedEntryNames(entryNames: readonly string[]): Array<{ name: string; key: string }> {
-  const occurrences = new Map<string, number>();
-  return entryNames.map((name) => {
-    const count = occurrences.get(name) ?? 0;
-    occurrences.set(name, count + 1);
-    return { name, key: `${name}\0${count}` };
-  });
 }
 
 function UnmanagedWorkshopSection({
@@ -374,7 +366,7 @@ function UnmanagedWorkshopSection({
         {groups.map((group) => {
           const isWorldbook = group.kind === "worldbook";
           const locationText = isWorldbook
-            ? `世界书：${group.location.worldbook ?? "未知"}`
+            ? `世界书：${displayWorldbookName(group.location.worldbook) || "未知"}`
             : `角色卡：${group.location.character ?? "当前角色"}`;
           return (
             <li
@@ -393,7 +385,7 @@ function UnmanagedWorkshopSection({
                     未托管 · 无识别标记
                   </Badge>
                 </div>
-                <p className="m-0 flex flex-wrap gap-x-3.5 gap-y-1 break-words text-xs text-dim">
+                <p className="m-0 flex flex-wrap gap-x-3.5 gap-y-1 text-xs text-dim [overflow-wrap:anywhere]">
                   <span>{locationText}</span>
                   <span className="tabular-nums">
                     已启用 {group.enabledCount}/{group.entryCount} 条
@@ -412,7 +404,7 @@ function UnmanagedWorkshopSection({
                       查看条目名称（{group.entryNames.length} 条）
                     </summary>
                     <ul className="mt-1.5 mb-0 list-disc space-y-0.5 pl-5 text-muted">
-                      {keyUnmanagedEntryNames(group.entryNames).map(({ name, key }) => (
+                      {scanEntryKeys(group.entryNames).map(({ entry: name, key }) => (
                         <li key={key} className="break-words">
                           {name}
                         </li>
@@ -502,29 +494,22 @@ export function Installed({
   onReinstall?: () => void;
   onInspect: () => void;
   onBeforeBatchUpdate?: () => boolean;
-  onBatchUpdate?: (
-    items: InstalledItem[],
-    options: {
-      onProgress?: (progress: BatchOperationProgress) => void;
-      signal?: AbortSignal;
-      allowBaselineUnknown?: boolean;
-      allowLocalChanged?: boolean;
-    },
-  ) => Promise<BatchOperationSummary>;
+  onBatchUpdate?: (items: InstalledItem[], options: BatchUpdateOptions) => Promise<BatchOperationSummary>;
 }) {
   const [filter, setFilter] = useState<InstalledFilterKey>("all");
   const [sort, setSort] = useState<InstalledSortKey>("default");
   const [customSelection, setCustomSelection] = useState<string[] | null>(() => readStoredScanScope());
-  const batch = useBatchTask();
+  // Project metadata arrives in pages. A late page cannot inherit the user's
+  // permission to replace the copies already listed in a confirmation.
+  const reviewable = !loading && !scanning && !installBlock;
+  const batch = useBatchTask(reviewable ? items : null);
   const [includeBaselineUnknown, setIncludeBaselineUnknown] = useState(false);
   const [includeLocalChanged, setIncludeLocalChanged] = useState(false);
   const [legacyDialogBooks, setLegacyDialogBooks] = useState<string[] | null>(null);
   const [repairDialogItems, setRepairDialogItems] = useState<InstallAmbiguousRepair[] | null>(null);
   const [legacyBannerDismissed, setLegacyBannerDismissed] = useState(false);
-  const { availableBooks, effectiveBooks, selectedWorldbooks, prunedSelection } = useMemo(
-    () => resolveScanScope(worldbooks, customSelection),
-    [worldbooks, customSelection],
-  );
+  const scope = useMemo(() => resolveScanScope(worldbooks, customSelection), [worldbooks, customSelection]);
+  const { prunedSelection } = scope;
 
   useEffect(() => {
     if (prunedSelection !== null) {
@@ -538,34 +523,20 @@ export function Installed({
     writeStoredScanScope(next);
   }
 
-  function toggleBook(name: string): void {
-    const next = selectedWorldbooks.includes(name)
-      ? selectedWorldbooks.filter((item) => item !== name)
-      : [...selectedWorldbooks, name].sort();
-    updateSelection(next);
-  }
-
-  const updateItems = useMemo(() => items.filter((item) => hasPublishedUpdate(item.instance, item.project)), [items]);
+  const updateItems = useMemo(() => items.filter(installedFilters.updates), [items]);
   const batchPlan = useMemo(() => partitionBatchUpdateItems(updateItems), [updateItems]);
   const selectedUpdateItems = useMemo(
     () => selectBatchUpdateItems(batchPlan, { includeBaselineUnknown, includeLocalChanged }),
     [batchPlan, includeBaselineUnknown, includeLocalChanged],
   );
-  const legacyBookItems = items.filter(
-    (item) => item.instance.source === "legacy" && Boolean(item.instance.location.worldbook),
+  const legacyBookItems = items.flatMap(({ instance }) =>
+    instance.source === "legacy" && instance.location.worldbook ? [instance.location.worldbook] : [],
   );
-  const legacyWorldbooks = useMemo(
-    () => [...new Set(legacyBookItems.map((item) => item.instance.location.worldbook as string))].sort(),
-    [legacyBookItems],
-  );
+  const legacyWorldbooks = [...new Set(legacyBookItems)].sort();
   const overviewStats = useMemo(() => resolveInstalledOverviewStats(scan, items), [scan, items]);
   const filterCounts = useMemo(() => countInstalledFilters(items), [items]);
   const visibleItems = useMemo(
-    () =>
-      sortInstalledItems(
-        items.filter((item) => matchesInstalledFilter(item, filter)),
-        sort,
-      ),
+    () => sortInstalledItems(items.filter(installedFilters[filter]), sort),
     [items, filter, sort],
   );
   const hasTokenStats = Boolean(overviewStats);
@@ -591,6 +562,7 @@ export function Installed({
   }
 
   function openBatchUpdateDialog(): void {
+    if (!reviewable || mutating || converting || !updateItems.length) return;
     if (onBeforeBatchUpdate && !onBeforeBatchUpdate()) return;
     setIncludeBaselineUnknown(false);
     setIncludeLocalChanged(false);
@@ -598,7 +570,7 @@ export function Installed({
   }
 
   function startBatchUpdate(): void {
-    if (!onBatchUpdate || selectedUpdateItems.length === 0) return;
+    if (!reviewable || !onBatchUpdate || selectedUpdateItems.length === 0) return;
     if (onBeforeBatchUpdate && !onBeforeBatchUpdate()) {
       batch.close();
       return;
@@ -627,7 +599,7 @@ export function Installed({
             <Button
               type="button"
               size="sm"
-              disabled={scanning || mutating || converting || batch.running}
+              disabled={!reviewable || mutating || converting || batch.running}
               onClick={openBatchUpdateDialog}
             >
               一键更新全部（{updateItems.length}）
@@ -636,7 +608,7 @@ export function Installed({
           <Button
             type="button"
             size="sm"
-            onClick={() => onScan(selectedWorldbooks)}
+            onClick={() => onScan(scope.selectedWorldbooks)}
             disabled={scanning || mutating || batch.running || (loading && !scan) || !worldbooks}
           >
             <RefreshCcw
@@ -656,7 +628,7 @@ export function Installed({
       {scan && legacyBookItems.length > 0 && !legacyBannerDismissed ? (
         <LegacyMigrationBanner
           count={legacyBookItems.length}
-          worldbooks={legacyWorldbooks}
+          worldbooks={legacyWorldbooks.map(displayWorldbookName)}
           converting={converting}
           disabled={Boolean(installBlock) || scanning || mutating || converting || batch.running}
           onOpen={() => openLegacyMigrationDialog(legacyWorldbooks)}
@@ -666,15 +638,12 @@ export function Installed({
       {worldbooks ? (
         <ScanScopePicker
           worldbooks={worldbooks}
-          availableBooks={availableBooks}
-          effectiveBooks={effectiveBooks}
-          selectedWorldbooks={selectedWorldbooks}
+          scope={scope}
           customSelection={customSelection}
           activeCharacter={activeCharacter}
           hasScan={Boolean(scan)}
           disabled={scanning || mutating}
           onSelect={updateSelection}
-          onToggle={toggleBook}
         />
       ) : null}
       {scan && scan.scope.worldbooks.length > 0 && overviewStats ? (
@@ -750,7 +719,7 @@ export function Installed({
       ) : null}
       {legacyDialogBooks ? (
         <LegacyMigrationDialog
-          worldbooks={legacyDialogBooks}
+          worldbooks={legacyDialogBooks.map(displayWorldbookName)}
           converting={converting}
           onClose={() => setLegacyDialogBooks(null)}
           onConfirm={confirmLegacyMigration}

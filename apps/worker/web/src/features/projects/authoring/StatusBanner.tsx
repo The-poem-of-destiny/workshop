@@ -1,6 +1,7 @@
 import { clsx } from "clsx";
 import type { AuthorProject, AuthorSubmission } from "../../../api";
 import { Button } from "../../../components/ui/button";
+import { projectState } from "../projectList";
 import { CHECK_STATUS_LABELS, formatDateTime, SUBMISSION_STATUS_LABELS } from "./status";
 
 const BANNER_BASE_CLASS =
@@ -85,7 +86,6 @@ function HiddenPublishedBanner({
 function SubmissionStatusBanner({
   entry,
   submission,
-  publishedWorking,
   canAuthor,
   busy,
   onWithdrawAndEdit,
@@ -93,15 +93,14 @@ function SubmissionStatusBanner({
 }: {
   entry: AuthorProject;
   submission: AuthorSubmission;
-  publishedWorking: boolean;
   canAuthor: boolean;
   busy: boolean;
   onWithdrawAndEdit?: () => void;
   onWithdrawOnly?: () => void;
 }) {
-  const frozen = publishedWorking || submission.versionId === entry.workingVersionId;
+  const { draft: hasDraft } = projectState(entry);
+  const frozen = Boolean(entry.workingVersionId) && !hasDraft;
   const underReview = submission.status === "pending" || submission.status === "checking";
-  const hasDraft = Boolean(entry.workingVersionId) && !frozen;
   const rejected = submission.status === "rejected";
   if (!frozen && !underReview && !rejected) return null;
   const approved = submission.status === "approved" && submission.versionId === entry.workingVersionId;
@@ -161,6 +160,7 @@ function SubmissionStatusBanner({
 /** Banner for the selected project's latest submission, with withdrawal or publication when eligible. */
 export function ProjectStatusBanner({
   entry,
+  projectRefresh,
   busy,
   canAuthor = true,
   visibilityStale,
@@ -171,6 +171,7 @@ export function ProjectStatusBanner({
 }: {
   entry: AuthorProject;
   busy: boolean;
+  projectRefresh?: { title: string; detail: string; loading: boolean; refresh: () => Promise<void> };
   canAuthor?: boolean;
   visibilityStale: boolean;
   onPublish: () => void;
@@ -178,6 +179,26 @@ export function ProjectStatusBanner({
   onWithdrawAndEdit?: () => void;
   onWithdrawOnly?: () => void;
 }) {
+  if (projectRefresh) {
+    return (
+      <div className={clsx(BANNER_BASE_CLASS, "is-warning border-l-warning")} role="status">
+        <div className="min-w-0">
+          <strong className="text-[15px] font-semibold text-ink">{projectRefresh.title}</strong>
+          <p className="m-0 mt-1 text-compact leading-[1.55] text-muted">{projectRefresh.detail}</p>
+        </div>
+        <div className={BANNER_ACTIONS_CLASS}>
+          <Button
+            type="button"
+            variant="secondary"
+            onClick={() => void projectRefresh.refresh()}
+            disabled={projectRefresh.loading}
+          >
+            {projectRefresh.loading ? "正在刷新…" : "刷新项目"}
+          </Button>
+        </div>
+      </div>
+    );
+  }
   const submission = entry.latestSubmission;
   const publishedWorking = Boolean(
     entry.workingVersionId && entry.project.publishedVersionId === entry.workingVersionId,
@@ -238,7 +259,6 @@ export function ProjectStatusBanner({
     <SubmissionStatusBanner
       entry={entry}
       submission={submission}
-      publishedWorking={publishedWorking}
       canAuthor={canAuthor}
       busy={busy}
       onWithdrawAndEdit={onWithdrawAndEdit}

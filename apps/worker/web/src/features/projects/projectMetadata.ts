@@ -6,7 +6,7 @@ import type {
 } from "@workshop/contracts";
 import {
   changedTokenPeakIsTooLow,
-  invalidTokenPeakField,
+  inspectProjectMetadata,
   MAX_AUTHOR_TOKEN_ESTIMATE,
   MAX_CHANGELOG_LENGTH,
   mergeWorldbookEntryTokenEstimates,
@@ -14,7 +14,7 @@ import {
   TOKEN_PEAK_BOUND_ERROR,
   type WorldbookEntryTokenSummary,
 } from "@workshop/domain";
-import type { AuthorProject, ProjectSummary } from "../../api";
+import type { AuthorProject } from "../../api";
 
 export const MAX_SUMMARY_LENGTH = 50;
 export { MAX_CHANGELOG_LENGTH };
@@ -143,112 +143,92 @@ function readTokenRanges(
   };
 }
 
-export function findTokenEstimateIssue(
+function readEntryEstimates(entries: AuthorTokenEstimateForm["entries"]) {
+  const overrides: Record<string, EntryAuthorTokenEstimateContract> = {};
+  const entryIssues = new Map<string, TokenRangeIssue>();
+  for (const [key, form] of Object.entries(entries)) {
+    const { value, issue } = readTokenRanges(form);
+    if (issue) entryIssues.set(key, issue);
+    else if (value.constant || value.peak) overrides[key] = value;
+  }
+  const hasEntryValues = entryIssues.size > 0 || Object.keys(overrides).length > 0;
+  return { overrides, entryIssues, hasEntryValues };
+}
+
+export function updateEntryEstimates(
+  entries: AuthorTokenEstimateForm["entries"],
+  book: readonly WorldbookEntryTokenSummary[],
+): AuthorTokenEstimateForm {
+  const { overrides, hasEntryValues } = readEntryEstimates(entries);
+  // Keep invalid input editable, but only valid overrides contribute to the new totals.
+  if (!hasEntryValues) return { ...EMPTY_AUTHOR_TOKEN_ESTIMATE_FORM, entries: {} };
+  return { ...rangesToForm(mergeWorldbookEntryTokenEstimates(book, overrides)), entries };
+}
+
+export function parseAuthorTokenEstimateForm(form: AuthorTokenEstimateForm) {
+  const { overrides, entryIssues, hasEntryValues } = readEntryEstimates(form.entries);
+  const { value: ranges, issue: projectIssue } = readTokenRanges(form);
+  const parseError = entryIssues.values().next().value?.message ?? projectIssue?.message ?? null;
+  const value: AuthorTokenEstimateContract | null =
+    !parseError && (ranges?.constant || ranges?.peak || hasEntryValues)
+      ? { schemaVersion: 1, ...ranges, ...(hasEntryValues ? { entries: overrides } : {}) }
+      : null;
+  return { value, parseError, projectIssue, overrides, entryIssues, hasEntryValues };
+}
+
+export function inspectTokenEstimate(
   form: AuthorTokenEstimateForm,
   previous?: AuthorTokenEstimateContract | null,
-  worldbookEntries?: readonly WorldbookEntryTokenSummary[],
-): TokenEstimateIssue | null {
-  const entriesMap = form.entries ?? {};
-  const orderedKeys =
-    worldbookEntries && worldbookEntries.length > 0
-      ? [
-          ...worldbookEntries.map((item) => item.entryKey).filter((key) => key in entriesMap),
-          ...Object.keys(entriesMap).filter((key) => !worldbookEntries.some((item) => item.entryKey === key)),
-        ]
-      : Object.keys(entriesMap);
-
-  const parsedEntries: Record<string, EntryAuthorTokenEstimateContract> = {};
-  for (const entryKey of orderedKeys) {
-    const entryForm = entriesMap[entryKey];
-    if (!entryForm) continue;
-    const { value, issue } = readTokenRanges(entryForm);
-    if (issue) return { scope: "entry", entryKey, ...issue };
-    if (changedTokenPeakIsTooLow(value, previous?.entries?.[entryKey])) {
-      return { message: TOKEN_PEAK_BOUND_ERROR, scope: "entry", entryKey, field: peakFocusField(entryForm) };
-    }
-    if (value.constant || value.peak) parsedEntries[entryKey] = value;
+  book: readonly WorldbookEntryTokenSummary[] = [],
+) {
+  const { value, parseError, projectIssue, overrides, entryIssues, hasEntryValues } =
+    parseAuthorTokenEstimateForm(form);
+  const merged = book.length && !entryIssues.size ? mergeWorldbookEntryTokenEstimates(book, overrides) : null;
+  for (const [key, override] of Object.entries(overrides)) {
+    if (changedTokenPeakIsTooLow(override, previous?.entries?.[key]))
+      entryIssues.set(key, { message: TOKEN_PEAK_BOUND_ERROR, field: peakFocusField(form.entries[key]!) });
   }
-
-  if (worldbookEntries && worldbookEntries.length > 0 && tokenEstimateError(form, previous) !== null) {
-    const merged = mergeWorldbookEntryTokenEstimates(worldbookEntries, parsedEntries);
-    if (merged.peak.max < merged.constant.max) {
-      const offending = worldbookEntries.find((item) => {
-        const override = parsedEntries[item.entryKey];
-        return item.enabled && !override?.constant && override?.peak && override.peak.max < item.staticTokens;
-      });
-      if (offending) {
-        const entryForm = entriesMap[offending.entryKey] ?? EMPTY_ENTRY_TOKEN_ESTIMATE_FORM;
-        return {
-          message: TOKEN_PEAK_BOUND_ERROR,
-          scope: "entry",
-          entryKey: offending.entryKey,
-          field: peakFocusField(entryForm),
-        };
-      }
-      const firstAnnotated = worldbookEntries.find((item) => Boolean(parsedEntries[item.entryKey]));
-      if (firstAnnotated) {
-        const entryForm = entriesMap[firstAnnotated.entryKey] ?? EMPTY_ENTRY_TOKEN_ESTIMATE_FORM;
-        return {
-          message: TOKEN_PEAK_BOUND_ERROR,
-          scope: "entry",
-          entryKey: firstAnnotated.entryKey,
-          field: peakFocusField(entryForm),
-        };
-      }
+  const invalidPeak = entryIssues.size > 0 || (value && changedTokenPeakIsTooLow(value, previous));
+  const error = parseError ?? (invalidPeak ? TOKEN_PEAK_BOUND_ERROR : null);
+  const rejectedTotals = error && hasEntryValues && merged && merged.peak.max < merged.constant.max ? merged : null;
+  const belowStatic = new Map<string, number>();
+  if (rejectedTotals) {
+    for (const item of book) {
+      const override = overrides[item.entryKey];
+      if (item.enabled && !override?.constant && override?.peak && override.peak.max < item.staticTokens)
+        belowStatic.set(item.entryKey, override.peak.max);
     }
   }
 
-  const { value: ranges, issue } = readTokenRanges(form);
-  if (issue) return { scope: "project", ...issue };
-  const hasEntries = Object.keys(parsedEntries).length > 0;
-  if (!ranges.constant && !ranges.peak && !hasEntries) return null;
-  const value: AuthorTokenEstimateContract = {
-    schemaVersion: 1,
-    ...ranges,
-    ...(hasEntries ? { entries: parsedEntries } : {}),
-  };
-  if (invalidTokenPeakField(value, previous)) {
-    return {
-      message: TOKEN_PEAK_BOUND_ERROR,
-      scope: "project",
-      field: peakFocusField(form),
-    };
+  // The message follows input order. Focus follows the book before any unlisted entries.
+  let issue: TokenEstimateIssue | null = null;
+  if (entryIssues.size) {
+    const entryKey =
+      book.find((item) => entryIssues.has(item.entryKey))?.entryKey ??
+      Object.keys(form.entries).find((key) => entryIssues.has(key))!;
+    issue = { scope: "entry", entryKey, ...entryIssues.get(entryKey)! };
+  } else if (error) {
+    const entryKey =
+      rejectedTotals && (belowStatic.keys().next().value ?? book.find((item) => overrides[item.entryKey])?.entryKey);
+    issue = entryKey
+      ? { scope: "entry", entryKey, message: TOKEN_PEAK_BOUND_ERROR, field: peakFocusField(form.entries[entryKey]!) }
+      : { scope: "project", message: error, field: projectIssue?.field ?? peakFocusField(form) };
   }
-  return null;
-}
-
-export function parseEntryTokenEstimateForm(form: EntryTokenEstimateForm): {
-  value: EntryAuthorTokenEstimateContract | null;
-  error: string | null;
-} {
-  const { value, issue } = readTokenRanges(form);
-  return { value: value && (value.constant || value.peak) ? value : null, error: issue?.message ?? null };
-}
-
-export function parseAuthorTokenEstimateForm(form: AuthorTokenEstimateForm): {
-  value: AuthorTokenEstimateContract | null;
-  error: string | null;
-} {
-  const parsedEntries: Record<string, EntryAuthorTokenEstimateContract> = {};
-  for (const [entryKey, entryForm] of Object.entries(form.entries ?? {})) {
-    const parsedEntry = parseEntryTokenEstimateForm(entryForm);
-    if (parsedEntry.error) return { value: null, error: parsedEntry.error };
-    if (parsedEntry.value) parsedEntries[entryKey] = parsedEntry.value;
-  }
-  const hasEntries = Object.keys(parsedEntries).length > 0;
-  const { value: ranges, issue } = readTokenRanges(form);
-  if (issue) return { value: null, error: issue.message };
-  if (!ranges.constant && !ranges.peak && !hasEntries) return { value: null, error: null };
   return {
-    value: { schemaVersion: 1, ...ranges, ...(hasEntries ? { entries: parsedEntries } : {}) },
-    error: null,
+    value,
+    parseError,
+    error,
+    issue,
+    merged,
+    rejectedTotals,
+    belowStatic,
+    overrides,
+    entryIssues,
+    hasEntryValues,
   };
 }
 
-export function tokenEstimateError(form: AuthorTokenEstimateForm, previous?: AuthorTokenEstimateContract | null) {
-  const { value, error } = parseAuthorTokenEstimateForm(form);
-  return error ?? (invalidTokenPeakField(value, previous) ? TOKEN_PEAK_BOUND_ERROR : null);
-}
+export type TokenEstimateInspection = ReturnType<typeof inspectTokenEstimate>;
 
 function rangesToForm(value: EntryAuthorTokenEstimateContract): EntryTokenEstimateForm {
   return {
@@ -274,30 +254,6 @@ export function missingTargetHint(target: Target): string | null {
   return target.text.trim() ? null : "请填写对象说明";
 }
 
-export function findIncompleteRequirementIssue(requirements?: Requirements): RequirementIssue | null {
-  if (!requirements) return null;
-  for (let index = 0; index < requirements.dependencies.length; index += 1) {
-    const target = requirements.dependencies[index];
-    if (target && missingTargetHint(target)) {
-      return { group: "dependencies", index, targetKind: target.kind };
-    }
-  }
-  for (let index = 0; index < requirements.conflicts.length; index += 1) {
-    const target = requirements.conflicts[index]?.target;
-    if (target && missingTargetHint(target)) {
-      return { group: "conflicts", index, targetKind: target.kind };
-    }
-  }
-  const recommended = requirements.recommended ?? [];
-  for (let index = 0; index < recommended.length; index += 1) {
-    const target = recommended[index]?.target;
-    if (target && missingTargetHint(target)) {
-      return { group: "recommended", index, targetKind: target.kind };
-    }
-  }
-  return null;
-}
-
 export type MetadataIssue =
   | { tab: "profile"; fieldId: string; message: string }
   | { tab: "release"; fieldId: string; message: string }
@@ -306,8 +262,8 @@ export type MetadataIssue =
 
 export function findEditorMetadataIssue(
   form: ProjectForm,
-  previousEstimate?: AuthorTokenEstimateContract | null,
-  worldbookEntries?: readonly WorldbookEntryTokenSummary[],
+  relations: ReturnType<typeof requirementStatus>,
+  tokenIssue: TokenEstimateIssue | null,
 ): MetadataIssue | null {
   if (!form.title.trim()) {
     return { tab: "profile", fieldId: "title-field", message: "请先填写作品标题" };
@@ -329,17 +285,14 @@ export function findEditorMetadataIssue(
       message: `更新日志超出 ${MAX_CHANGELOG_LENGTH} 字，请精简后再继续`,
     };
   }
-  const requirementIssue = findIncompleteRequirementIssue(form.requirements);
-  if (requirementIssue) {
-    const detail = requirementStatus(form.requirements).firstError;
+  if (relations.issue) {
     return {
       tab: "advanced",
       kind: "requirements",
-      requirementIssue,
-      message: detail ?? "请补全前置依赖、冲突或推荐搭配中的空白项",
+      requirementIssue: relations.issue,
+      message: relations.issue.message,
     };
   }
-  const tokenIssue = findTokenEstimateIssue(form.authorTokenEstimate, previousEstimate, worldbookEntries);
   if (tokenIssue) {
     return { tab: "advanced", kind: "tokenEstimate", tokenIssue, message: tokenIssue.message };
   }
@@ -348,47 +301,48 @@ export function findEditorMetadataIssue(
 
 export function requirementStatus(requirements: Requirements) {
   let completed = 0;
-  let firstError: string | null = null;
-  function check(label: string, target: Target, index: number) {
-    const hint = missingTargetHint(target);
-    if (hint && firstError === null) firstError = `${label}第 ${index + 1} 条：${hint}，或移除此条。`;
-    else completed++;
+  const labels = { dependencies: "前置依赖", conflicts: "冲突与覆盖", recommended: "推荐搭配" };
+  let issue: (RequirementIssue & { message: string }) | null = null;
+  for (const group of ["dependencies", "conflicts", "recommended"] as const) {
+    for (const [index, item] of (requirements[group] ?? []).entries()) {
+      const target = "target" in item ? item.target : item;
+      const hint = missingTargetHint(target);
+      if (hint && !issue)
+        issue = {
+          group,
+          index,
+          targetKind: target.kind,
+          message: labels[group] + "第 " + (index + 1) + " 条：" + hint + "，或移除此条。",
+        };
+      else completed++;
+    }
   }
-  requirements.dependencies.forEach((target, i) => {
-    check("前置依赖", target, i);
-  });
-  requirements.conflicts.forEach(({ target }, i) => {
-    check("冲突与覆盖", target, i);
-  });
-  requirements.recommended?.forEach(({ target }, i) => {
-    check("推荐搭配", target, i);
-  });
-  return { completed, firstError };
+  return { completed, issue, firstError: issue?.message ?? null };
 }
 
-export function projectForm(project: ProjectSummary, entry?: AuthorProject): ProjectForm {
+export function projectForm(entry?: AuthorProject): ProjectForm {
+  const project = entry?.project;
   return {
-    title: project.title,
-    summary: project.summary ?? "",
-    changelog: project.changelog ?? "",
-    description: project.description ?? "",
+    title: project?.title ?? "",
+    summary: project?.summary ?? "",
+    changelog: project?.changelog ?? "",
+    description: project?.description ?? "",
     requirements: entry?.requirements ?? { schemaVersion: 1, dependencies: [], conflicts: [], notes: "" },
     variableUsage: entry?.variableUsage ?? { schemaVersion: 1, entries: [] },
     authorTokenEstimate: authorTokenEstimateToForm(entry?.authorTokenEstimate),
-    versionLabel: project.versionLabel ?? "",
-    projectType: project.projectType,
-    includedTypes: [...project.includedTypes],
-    schemaVersion: project.schemaVersion ?? "",
-    discordThreadUrl: project.discordThreadUrl ?? "",
-    coverPositionX: String(project.coverPositionX ?? 50),
-    coverPositionY: String(project.coverPositionY ?? 50),
-    coverZoom: String(project.coverZoom ?? 1),
-    tags: [...project.tags],
+    versionLabel: project?.versionLabel ?? "",
+    projectType: project?.projectType ?? "",
+    includedTypes: [...(project?.includedTypes ?? [])],
+    schemaVersion: project?.schemaVersion ?? "",
+    discordThreadUrl: project?.discordThreadUrl ?? "",
+    coverPositionX: String(project?.coverPositionX ?? 50),
+    coverPositionY: String(project?.coverPositionY ?? 50),
+    coverZoom: String(project?.coverZoom ?? 1),
+    tags: [...(project?.tags ?? [])],
   };
 }
 
-export function metadataPayload(form: ProjectForm): Record<string, unknown> {
-  const tokenEstimate = parseAuthorTokenEstimateForm(form.authorTokenEstimate);
+function metadataFields(form: ProjectForm) {
   return {
     title: form.title,
     summary: form.summary.trim() || null,
@@ -396,15 +350,26 @@ export function metadataPayload(form: ProjectForm): Record<string, unknown> {
     description: form.description || null,
     requirements: form.requirements,
     variableUsage: form.variableUsage,
-    authorTokenEstimate: tokenEstimate.value,
     versionLabel: form.versionLabel || null,
-    projectType: form.projectType,
-    includedTypes: form.includedTypes,
     coverPositionX: Number(form.coverPositionX),
     coverPositionY: Number(form.coverPositionY),
     coverZoom: Number(form.coverZoom),
+    tags: form.tags,
+  };
+}
+
+export function inspectFormMetadata(form: ProjectForm) {
+  return inspectProjectMetadata(metadataFields(form));
+}
+
+export function metadataPayload(form: ProjectForm): Record<string, unknown> {
+  const tokenEstimate = parseAuthorTokenEstimateForm(form.authorTokenEstimate);
+  return {
+    ...metadataFields(form),
+    authorTokenEstimate: tokenEstimate.value,
+    projectType: form.projectType,
+    includedTypes: form.includedTypes,
     schemaVersion: form.schemaVersion || null,
     discordThreadUrl: form.discordThreadUrl || null,
-    tags: form.tags,
   };
 }

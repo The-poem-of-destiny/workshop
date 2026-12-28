@@ -12,15 +12,14 @@ import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
 import { keyedItems } from "../../lib/keyedItems";
+import { displayWorldbookName } from "../../lib/worldbookNames";
 import {
   autoDisablePlanItems,
   CONFLICT_AUTO_SELECT_LIMIT,
-  type ConflictSelectionMap,
+  type ConflictSelection,
   conflictSelectionKey,
   conflictTargetId,
-  countDistinctSelectedTargets,
   filterConflictCandidates,
-  isConflictTargetSelected,
   summarizeConflictReport,
   toConflictSelection,
 } from "./conflictSelection";
@@ -47,20 +46,30 @@ function entryKindBadge(entryKind: InstallConflictEntryKind | undefined) {
 }
 
 function formatConflictLocation(entryKind: InstallConflictEntryKind | undefined, location: string): string {
-  return entryKind === "regex" ? `角色正则 · ${location}` : location;
+  return entryKind === "regex" ? `角色正则 · ${location}` : displayWorldbookName(location);
+}
+
+function formatConflictReason({ entryKind, location, reason }: InstallConflictReportItem) {
+  // Only rewrite the client's exact write failure for this book. Other host messages are opaque.
+  const failure = (name: string) => `写入世界书「${name}」失败，请手动关闭该条目。`;
+  return entryKind !== "regex" && location && reason === failure(location)
+    ? failure(displayWorldbookName(location))
+    : reason;
 }
 
 function UnmatchedCandidatePicker({
   item,
   candidates,
   selection,
+  selectedIds,
   autoMatchedIds,
   disabled,
   onToggle,
 }: {
   item: InstallConflictPlanItem;
   candidates: readonly InstallConflictCandidate[];
-  selection: ConflictSelectionMap;
+  selection: ConflictSelection;
+  selectedIds: ReadonlySet<string>;
   autoMatchedIds: ReadonlySet<string>;
   disabled: boolean;
   onToggle: (target: InstallConflictSelection) => void;
@@ -69,12 +78,12 @@ function UnmatchedCandidatePicker({
   const hasDuplicateMatches = (item.matches?.length ?? 0) > 1;
   const [open, setOpen] = useState(hasDuplicateMatches);
   const [query, setQuery] = useState(hasDuplicateMatches ? "" : item.label);
-  const preferredKeys = new Set((item.matches ?? []).map((entry) => conflictTargetId(entry)));
-  const filtered = filterConflictCandidates(candidates, query, item.matches, {
+  const { filtered, preferredKeys, available } = filterConflictCandidates(candidates, query, item.matches, {
     entryKind: item.entryKind,
     onlyPreferredWhenQueryEmpty: hasDuplicateMatches,
   });
-  const selectedForRule = Object.values(selection).filter((entry) => entry.ruleIndex === item.ruleIndex);
+  if (!available) return null;
+  const selectedForRule = selection.filter((entry) => entry.ruleIndex === item.ruleIndex).length;
   const placeholder = hasDuplicateMatches
     ? isRegex
       ? "输入关键词可扩大搜索当前角色卡的其他开启正则…"
@@ -92,11 +101,11 @@ function UnmatchedCandidatePicker({
       <summary className="cursor-pointer select-none text-xs font-medium text-ink">
         {hasDuplicateMatches
           ? isRegex
-            ? `核对同名原卡正则并勾选（已选 ${selectedForRule.length} 条）`
-            : `核对同名原卡条目并勾选（已选 ${selectedForRule.length} 条）`
+            ? `核对同名原卡正则并勾选（已选 ${selectedForRule} 条）`
+            : `核对同名原卡条目并勾选（已选 ${selectedForRule} 条）`
           : isRegex
-            ? `查找并勾选疑似原卡正则（已选 ${selectedForRule.length} 条）`
-            : `查找并勾选疑似原卡条目（已选 ${selectedForRule.length} 条）`}
+            ? `查找并勾选疑似原卡正则（已选 ${selectedForRule} 条）`
+            : `查找并勾选疑似原卡条目（已选 ${selectedForRule} 条）`}
       </summary>
       <div className="mt-2 flex flex-col gap-2">
         <div className="flex items-center gap-2">
@@ -127,7 +136,7 @@ function UnmatchedCandidatePicker({
               const target = toConflictSelection(candidate, item.ruleIndex);
               const key = conflictSelectionKey(target);
               const targetId = conflictTargetId(candidate);
-              const checked = isConflictTargetSelected(selection, candidate);
+              const checked = selectedIds.has(targetId);
               const isExactDuplicate = preferredKeys.has(targetId);
               const isAutoMatched = autoMatchedIds.has(targetId);
               const candidateKind: InstallConflictEntryKind = candidate.entryKind === "regex" ? "regex" : "worldbook";
@@ -166,13 +175,15 @@ export function InstallConflictPreviewSection({
   intent,
   preview,
   selection,
+  selectedIds,
   disabled = false,
   onToggle,
   onSetAllAuto,
 }: {
   intent: InstallIntent;
   preview: InstallPreview;
-  selection: ConflictSelectionMap;
+  selection: ConflictSelection;
+  selectedIds: ReadonlySet<string>;
   disabled?: boolean;
   onToggle: (target: InstallConflictSelection) => void;
   onSetAllAuto: (checked: boolean) => void;
@@ -200,10 +211,7 @@ export function InstallConflictPreviewSection({
   const candidates = preview.conflictCandidates ?? [];
 
   const distinctAutoTargetCount = autoMatchedIds.size;
-  const checkedAutoTargetCount = [...autoMatchedIds].filter((id) =>
-    Object.values(selection).some((entry) => conflictTargetId(entry) === id),
-  ).length;
-  const selectedTotalCount = countDistinctSelectedTargets(selection);
+  const checkedAutoTargetCount = [...autoMatchedIds].filter((id) => selectedIds.has(id)).length;
   const exceedsAutoSelectLimit = distinctAutoTargetCount > CONFLICT_AUTO_SELECT_LIMIT;
 
   return (
@@ -244,7 +252,7 @@ export function InstallConflictPreviewSection({
       {autoItems.length > 0 ? (
         <div className="flex flex-col gap-1.5">
           <p className="m-0 text-xs text-muted">
-            已精确匹配 {distinctAutoTargetCount} 条开启中的原卡条目（当前已勾选停用 {selectedTotalCount} 条）：
+            已精确匹配 {distinctAutoTargetCount} 条开启中的原卡条目（当前已勾选停用 {selectedIds.size} 条）：
           </p>
           {exceedsAutoSelectLimit ? (
             <p className="m-0 rounded-md border border-warning/45 bg-warning/10 px-2.5 py-1.5 text-xs text-amber-200">
@@ -257,7 +265,7 @@ export function InstallConflictPreviewSection({
               const match = item.matches![0]!;
               const target = toConflictSelection(match, item.ruleIndex);
               const key = conflictSelectionKey(target);
-              const checked = isConflictTargetSelected(selection, match);
+              const checked = selectedIds.has(conflictTargetId(match));
               const itemKind: InstallConflictEntryKind =
                 item.entryKind ?? (match.entryKind === "regex" ? "regex" : "worldbook");
               return (
@@ -288,38 +296,30 @@ export function InstallConflictPreviewSection({
             以下 {unmatchedItems.length} 条未能自动定位或存在重名，可展开搜索并手动勾选疑似原卡条目：
           </p>
           <ul className="m-0 flex list-none flex-col gap-2 p-0">
-            {unmatchedItems.map((item) => {
-              const scopedCandidates = candidates.filter(
-                (candidate) =>
-                  !item.entryKind || (candidate.entryKind === "regex" ? "regex" : "worldbook") === item.entryKind,
-              );
-              const hasPickerCandidates = scopedCandidates.length > 0 || (item.matches?.length ?? 0) > 0;
-              return (
-                <li
-                  key={`unmatched:${item.ruleIndex}`}
-                  className="rounded-md border border-warning/35 bg-warning/8 px-2.5 py-2 text-xs"
-                >
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <Badge tone="warning" size="xs">
-                      {item.matches && item.matches.length > 1 ? "多条同名" : "未找到"}
-                    </Badge>
-                    {entryKindBadge(item.entryKind)}
-                    <span className="font-medium text-ink [overflow-wrap:anywhere]">{item.label}</span>
-                  </div>
-                  {item.reason ? <p className="mt-1 mb-0 text-muted">{item.reason}</p> : null}
-                  {hasPickerCandidates ? (
-                    <UnmatchedCandidatePicker
-                      item={item}
-                      candidates={scopedCandidates}
-                      selection={selection}
-                      autoMatchedIds={autoMatchedIds}
-                      disabled={disabled}
-                      onToggle={onToggle}
-                    />
-                  ) : null}
-                </li>
-              );
-            })}
+            {unmatchedItems.map((item) => (
+              <li
+                key={`unmatched:${item.ruleIndex}`}
+                className="rounded-md border border-warning/35 bg-warning/8 px-2.5 py-2 text-xs"
+              >
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <Badge tone="warning" size="xs">
+                    {item.matches && item.matches.length > 1 ? "多条同名" : "未找到"}
+                  </Badge>
+                  {entryKindBadge(item.entryKind)}
+                  <span className="font-medium text-ink [overflow-wrap:anywhere]">{item.label}</span>
+                </div>
+                {item.reason ? <p className="mt-1 mb-0 text-muted">{item.reason}</p> : null}
+                <UnmatchedCandidatePicker
+                  item={item}
+                  candidates={candidates}
+                  selectedIds={selectedIds}
+                  selection={selection}
+                  autoMatchedIds={autoMatchedIds}
+                  disabled={disabled}
+                  onToggle={onToggle}
+                />
+              </li>
+            ))}
           </ul>
         </div>
       ) : null}
@@ -421,7 +421,7 @@ export function InstallConflictReportSection({ report }: { report: readonly Inst
                     </span>
                   ) : null}
                 </div>
-                {item.reason ? <div className="mt-0.5 text-muted">{item.reason}</div> : null}
+                {item.reason ? <div className="mt-0.5 text-muted">{formatConflictReason(item)}</div> : null}
               </li>
             ))}
           </ul>

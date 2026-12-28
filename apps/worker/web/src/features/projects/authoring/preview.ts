@@ -2,7 +2,7 @@ import {
   type ExtractedStartEntry,
   extractProjectEntries,
   extractStartPackEntries,
-  markWorldbookNames,
+  formatWorldbookEntryName,
   normalizeStartContentPack,
   START_ITEM_KIND_LABELS,
   validateProjectContent,
@@ -13,7 +13,6 @@ import { positionLabel } from "../positionLabel";
 export { positionLabel };
 
 type WorldbookEntryPreview = {
-  name: string;
   rawName: string;
   keys: string[];
   secondaryKeys: string[];
@@ -23,7 +22,6 @@ type WorldbookEntryPreview = {
   enabled: boolean;
   contentChars: number;
   hasEjs: boolean;
-  content: string;
 };
 
 type RegexEntryPreview = {
@@ -31,7 +29,6 @@ type RegexEntryPreview = {
   findRegex: string;
   replaceChars: number;
   disabled: boolean;
-  source: string;
 };
 
 export type WorldbookAsset = {
@@ -59,14 +56,12 @@ export type StartEntryPreview = {
   rarity: string | null;
   bindingSummary: string | null;
   contentChars: number;
-  content: string;
 };
 
 export type StartAsset = {
   kind: "start";
   file: File;
   text: string;
-  packId: string;
   packName: string;
   officialContentVersion: string;
   entries: StartEntryPreview[];
@@ -109,18 +104,16 @@ function readWorldbookEntryName(value: unknown): string {
   return comment || legacyName;
 }
 
-function normalizeWorldbookEntry(value: unknown, index: number, rawNameOverride?: string): WorldbookEntryPreview {
+function normalizeWorldbookEntry(value: unknown, index: number): WorldbookEntryPreview {
   const entry = asRecord(value) ?? {};
   const position = asRecord(entry.position);
   const contentCandidate = entry.content ?? entry.text;
   const rawContent = typeof contentCandidate === "string" ? contentCandidate : "";
   const inspectable = rawContent.replace(META_BLOCK, "");
-  const originalName = readWorldbookEntryName(entry);
   const order = position?.order ?? entry.order;
   const depth = position?.depth ?? entry.depth;
   return {
-    name: originalName || `条目 ${index + 1}`,
-    rawName: rawNameOverride ?? originalName,
+    rawName: readWorldbookEntryName(entry),
     keys: stringItems(Array.isArray(entry.key) ? entry.key : entry.keys),
     secondaryKeys: stringItems(Array.isArray(entry.keysecondary) ? entry.keysecondary : entry.key_secondary),
     position: positionLabel(entry),
@@ -129,7 +122,6 @@ function normalizeWorldbookEntry(value: unknown, index: number, rawNameOverride?
     enabled: entry.enabled === undefined ? entry.disable !== true : entry.enabled !== false,
     contentChars: countCodePoints(inspectable),
     hasEjs: /<%[\s\S]*?%>/.test(inspectable),
-    content: rawContent,
   };
 }
 
@@ -149,20 +141,47 @@ function normalizeRegexEntry(value: unknown, index: number): RegexEntryPreview {
     findRegex: regexSummary(typeof entry.findRegex === "string" ? entry.findRegex : ""),
     replaceChars: countCodePoints(source),
     disabled: entry.disabled === true || entry.disable === true,
-    source,
   };
 }
 
-function parseRegexText(
-  text: string,
-): ParseResult<{ raw: unknown[]; needsArraySerialization: boolean; entries: RegexEntryPreview[] }> {
-  let root: unknown;
+async function readJson(file: File, concise = false): Promise<ParseResult<{ root: unknown; text: string }>> {
+  let text: string;
   try {
-    root = JSON.parse(text);
-  } catch (reason) {
-    const message = reason instanceof Error ? reason.message : String(reason);
-    return { ok: false, error: `不是有效的 JSON：${message}` };
+    text = await file.text();
+  } catch {
+    return { ok: false, error: `无法读取 ${file.name}，请重新选择文件。` };
   }
+  try {
+    return { ok: true, value: { text, root: JSON.parse(text) } };
+  } catch (reason) {
+    const suffix = concise ? "。" : `：${reason instanceof Error ? reason.message : String(reason)}`;
+    return { ok: false, error: `${file.name}：不是有效的 JSON${suffix}` };
+  }
+}
+
+export function bookPreview(entries: readonly WorldbookEntryPreview[], context: WorldbookFormatContext) {
+  return entries.map((entry) => {
+    const formattedName = formatWorldbookEntryName({ comment: entry.rawName }, context);
+    return { entry, formattedName, changed: entry.rawName !== formattedName };
+  });
+}
+
+export async function loadWorldbookAsset(file: File): Promise<ParseResult<WorldbookAsset>> {
+  const result = await readJson(file);
+  if (!result.ok) return result;
+  const { text, root } = result.value;
+  const validation = validateProjectContent(root, "worldbook");
+  if (!validation.valid) return { ok: false, error: `${file.name}：${validation.error}` };
+  const entries = extractProjectEntries(root, "worldbook").map(({ entry, index }) =>
+    normalizeWorldbookEntry(entry, index),
+  );
+  return { ok: true, value: { kind: "worldbook", file, text, raw: root, entries } };
+}
+
+export async function loadRegexAsset(file: File): Promise<ParseResult<RegexAsset>> {
+  const result = await readJson(file);
+  if (!result.ok) return result;
+  const { text, root } = result.value;
   // Export containers are an import format. Storage and per-rule deletion expect a rule or a flat array.
   const record = asRecord(root);
   let wrapped: unknown[] | undefined;
@@ -171,87 +190,23 @@ function parseRegexText(
     if (lists.length) {
       const rules = record[lists[0]!];
       if (lists.length !== 1 || "entries" in record || !Array.isArray(rules)) {
-        return { ok: false, error: "无法确定正则文件中的规则列表" };
+        return { ok: false, error: `${file.name}：无法确定正则文件中的规则列表` };
       }
       wrapped = rules;
     }
   }
   const validation = validateProjectContent(wrapped ?? root, "regex");
-  if (!validation.valid) return { ok: false, error: validation.error };
+  if (!validation.valid) return { ok: false, error: `${file.name}：${validation.error}` };
   const raw = wrapped ?? (Array.isArray(root) ? root : [root]);
-  return {
-    ok: true,
-    value: {
-      raw,
-      needsArraySerialization: Boolean(wrapped),
-      entries: raw.map((entry, index) => normalizeRegexEntry(entry, index)),
-    },
-  };
-}
-
-export async function loadWorldbookAsset(
-  file: File,
-  context?: WorldbookFormatContext,
-): Promise<ParseResult<WorldbookAsset>> {
-  let text: string;
-  try {
-    text = await file.text();
-  } catch {
-    return { ok: false, error: `无法读取 ${file.name}，请重新选择文件。` };
-  }
-  let root: unknown;
-  try {
-    root = JSON.parse(text);
-  } catch (reason) {
-    const message = reason instanceof Error ? reason.message : String(reason);
-    return { ok: false, error: `${file.name}：不是有效的 JSON：${message}` };
-  }
-  const initialValidation = validateProjectContent(root, "worldbook");
-  if (!initialValidation.valid) return { ok: false, error: `${file.name}：${initialValidation.error}` };
-
-  const rawEntries = extractProjectEntries(root, "worldbook");
-  if (!context) {
-    return {
-      ok: true,
-      value: {
-        kind: "worldbook",
-        file,
-        text,
-        raw: root,
-        entries: rawEntries.map(({ entry, index }) => normalizeWorldbookEntry(entry, index)),
-      },
-    };
-  }
-
-  const rawNames = rawEntries.map(({ entry }) => readWorldbookEntryName(entry));
-  markWorldbookNames(root, context);
-  text = JSON.stringify(root);
-  const postValidation = validateProjectContent(root, "worldbook");
-  if (!postValidation.valid) return { ok: false, error: `${file.name}：${postValidation.error}` };
-  const entries = extractProjectEntries(root, "worldbook").map(({ entry, index }) =>
-    normalizeWorldbookEntry(entry, index, rawNames[index]),
-  );
-  return { ok: true, value: { kind: "worldbook", file, text, raw: root, entries } };
-}
-
-export async function loadRegexAsset(file: File): Promise<ParseResult<RegexAsset>> {
-  let text: string;
-  try {
-    text = await file.text();
-  } catch {
-    return { ok: false, error: `无法读取 ${file.name}，请重新选择文件。` };
-  }
-  const parsed = parseRegexText(text);
-  if (!parsed.ok) return { ok: false, error: `${file.name}：${parsed.error}` };
   return {
     ok: true,
     value: {
       kind: "regex",
       file,
-      text: parsed.value.needsArraySerialization ? JSON.stringify(parsed.value.raw) : text,
-      raw: parsed.value.raw,
-      needsArraySerialization: parsed.value.needsArraySerialization,
-      entries: parsed.value.entries,
+      raw,
+      text: wrapped ? JSON.stringify(raw) : text,
+      needsArraySerialization: !!wrapped,
+      entries: raw.map(normalizeRegexEntry),
     },
   };
 }
@@ -265,23 +220,13 @@ function toStartEntryPreview(item: ExtractedStartEntry): StartEntryPreview {
     rarity: item.rarity,
     bindingSummary: item.bindingSummary,
     contentChars: countCodePoints(item.content),
-    content: item.content,
   };
 }
 
 export async function loadStartAsset(file: File, projectId?: string | null): Promise<ParseResult<StartAsset>> {
-  let rawText: string;
-  try {
-    rawText = await file.text();
-  } catch {
-    return { ok: false, error: `无法读取 ${file.name}，请重新选择文件。` };
-  }
-  let root: unknown;
-  try {
-    root = JSON.parse(rawText);
-  } catch {
-    return { ok: false, error: `${file.name}：不是有效的 JSON。` };
-  }
+  const result = await readJson(file, true);
+  if (!result.ok) return result;
+  const { root } = result.value;
   const validation = validateProjectContent(root, "start");
   if (!validation.valid) return { ok: false, error: `${file.name}：${validation.error}` };
   const normalized = normalizeStartContentPack(root, projectId);
@@ -293,12 +238,19 @@ export async function loadStartAsset(file: File, projectId?: string | null): Pro
       kind: "start",
       file,
       text,
-      packId: normalized.id,
       packName: normalized.name,
       officialContentVersion: normalized.officialContentVersion,
       entries,
     },
   };
+}
+
+export function mergedRegexText(assets: readonly RegexAsset[]): string {
+  return JSON.stringify(
+    assets.flatMap((asset) => asset.raw),
+    null,
+    2,
+  );
 }
 
 /** Backend stores one regex asset per revision, so multiple files or wrapper containers become one JSON array. */
@@ -310,8 +262,7 @@ export function mergedRegexUpload(assets: readonly RegexAsset[]): File | null {
       ? new File([first.text], first.file.name, { type: "application/json" })
       : first.file;
   }
-  const raw = assets.flatMap((asset) => asset.raw);
-  return new File([JSON.stringify(raw, null, 2)], `merged-regex-${assets.length}-files.json`, {
+  return new File([mergedRegexText(assets)], `merged-regex-${assets.length}-files.json`, {
     type: "application/json",
   });
 }

@@ -1,31 +1,35 @@
-import type { InstallInstance, InstallIntent } from "@workshop/contracts";
-import type { ConflictProjectRequirements } from "@workshop/domain";
-import { useEffect, useRef, useState } from "react";
+import type { InstallConfirmOptions, InstallInstance, InstallIntent, InstallPreview } from "@workshop/contracts";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ApiError,
   api,
+  captureSession,
   formatUserErrorDetail,
   type MeResponse,
-  type ProjectDetail,
   type ProjectSummary,
+  subscribeSessionChange,
+  type UserFacingError,
 } from "../../api";
 import type { ToastInput } from "../../components/ui/toast";
-import type { InstallBridge, InstallCompletion } from "../../lib/install-bridge";
+import { type InstallBridge, type InstallCompletion, UncertainInstallError } from "../../lib/install-bridge";
 import { writeCachedAuthorTokenEstimate } from "./authorTokenEstimateCache";
 import {
+  type BatchEntry,
   type BatchInstallTarget,
-  type BatchOperationProgress,
   type BatchOperationSummary,
-  installJobs,
+  type BatchOptions,
+  type BatchUpdateOptions,
   runBatchQueue,
 } from "./batchQueue";
-import { updateBatchItem } from "./batchUpdate";
 import { formatConflictCompletionToast } from "./conflictSelection";
-import type { InstalledItem } from "./Installed";
+import { hasOverrideRelationInPreview } from "./installConflictHelper";
+import type { InstalledItem } from "./installedStats";
+import { matchesInstallIntent, previewOperations } from "./installReview";
 import { downloadRelease } from "./releaseFiles";
+import type { WorldbookTarget } from "./worldbookTarget";
 
 type HostMutationOptions = {
-  instances: InstallInstance[] | undefined;
+  copiesFor: (projectId: string) => readonly InstallInstance[];
   getInstallBlock: () => string | null;
   getClientAuth: () => { version: string; channel: "stable" | "staging" | "compatibility"; buildToken: string } | null;
   bridge: InstallBridge | null;
@@ -39,21 +43,6 @@ type HostMutationOptions = {
   onCompleted: (result: InstallCompletion) => void;
 };
 
-type ActiveHostRunner = {
-  getInstallBlock: () => string | null;
-  getClientAuth: () => { version: string; channel: "stable" | "staging" | "compatibility"; buildToken: string } | null;
-  getBridge: () => InstallBridge | null;
-  getUser: () => MeResponse["user"] | null;
-  login: () => void;
-  setError: (message: string | null, detail?: string | null) => void;
-  pushToast: (input: ToastInput) => void;
-  requestHostContext: (type?: "cw:ready" | "cw:request-context") => void;
-  invalidateCompatibility: () => void;
-  onCompleted: (result: InstallCompletion) => void;
-  isBusy: () => boolean;
-  setBusy: (busy: boolean) => void;
-};
-
 const COMPLETION_TOAST_KEY = "host-install-completion";
 
 const completionNotices: Record<InstallIntent["action"], string> = {
@@ -63,25 +52,14 @@ const completionNotices: Record<InstallIntent["action"], string> = {
   migrate: "迁移完成。",
 };
 
-let activeHostRunner: ActiveHostRunner | null = null;
-
 async function fetchProjectFiles(
   project: ProjectSummary,
   clientAuth: { version: string; channel: "stable" | "staging" | "compatibility"; buildToken: string },
-  invalidateCompatibility: () => void,
 ) {
   if (!project.publishedVersionId) throw new Error("未找到所选版本，请刷新后重试。");
-  let payload: Awaited<ReturnType<typeof api.acquisitions>>;
-  let files: Awaited<ReturnType<typeof downloadRelease>>;
-  try {
-    payload = await api.acquisitions(project.id, project.publishedVersionId, clientAuth);
-    files = await downloadRelease(project, payload, api.downloadFile);
-  } catch (reason) {
-    if (reason instanceof ApiError && (reason.status === 426 || reason.code === "upgrade_required")) {
-      invalidateCompatibility();
-    }
-    throw reason;
-  }
+  const session = captureSession();
+  const payload = await api.acquisitions(project.id, project.publishedVersionId, clientAuth);
+  const files = await downloadRelease(project, payload, (url) => api.downloadFile(url, session));
   const authorTokenEstimate =
     payload.project.authorTokenEstimate === undefined
       ? (project.authorTokenEstimate ?? null)
@@ -102,300 +80,363 @@ async function fetchProjectFiles(
   };
 }
 
-function acquireBatchRunner(actionLabel: string): {
-  runner: ActiveHostRunner;
-  bridge: InstallBridge;
-  user: MeResponse["user"];
-} {
-  const runner = activeHostRunner;
-  if (!runner) throw new Error(`未连接到 SillyTavern 酒馆，无法执行${actionLabel}。`);
-  if (runner.isBusy()) throw new Error("当前已有安装或更新任务在进行中，请稍候。");
-  const blocked = runner.getInstallBlock();
-  const bridge = runner.getBridge();
-  if (blocked || !bridge) throw new Error(blocked ?? "没有可信的 SillyTavern 连接，请从酒馆内重新打开。");
-  const user = runner.getUser();
-  if (!user) {
-    runner.login();
-    throw new Error(`请先登录后再执行${actionLabel}。`);
-  }
-  return { runner, bridge, user };
-}
-
-function finishBatchNotice(runner: ActiveHostRunner, actionLabel: string, summary: BatchOperationSummary): void {
-  if (summary.succeeded.length === 0) return;
-  runner.requestHostContext("cw:request-context");
+function finishBatchNotice(host: HostMutationOptions, actionLabel: string, summary: BatchOperationSummary): void {
   const skippedPart = summary.skipped.length ? `，跳过 ${summary.skipped.length} 项` : "";
   const failedPart = summary.failed.length ? `，失败 ${summary.failed.length} 项` : "";
-  runner.pushToast({
+  host.pushToast({
     tone: summary.failed.length > 0 ? "warning" : "success",
     message: `${actionLabel}结束：成功 ${summary.succeeded.length} 项${skippedPart}${failedPart}。`,
   });
 }
 
-type BatchOptions = { onProgress?: (progress: BatchOperationProgress) => void; signal?: AbortSignal };
-type BatchUpdateOptions = BatchOptions & { allowBaselineUnknown?: boolean; allowLocalChanged?: boolean };
+type Phase =
+  | { kind: "ready"; error?: UserFacingError }
+  | { kind: "previewing" }
+  | { kind: "held"; preview: InstallPreview; error?: UserFacingError }
+  | { kind: "releasing" | "confirming"; preview: InstallPreview }
+  | { kind: "stale"; preview: InstallPreview; error: UserFacingError }
+  | { kind: "uncertain"; preview: InstallPreview; reason: UncertainInstallError }
+  | { kind: "done"; preview: InstallPreview; result: InstallCompletion };
 
-export function ensureBatchLogin(): boolean {
-  const runner = activeHostRunner;
-  if (!runner) return true;
-  if (!runner.getUser()) {
-    runner.login();
-    return false;
-  }
-  return true;
+type Single = {
+  kind: "single";
+  intent: InstallIntent;
+  source: InstallInstance | null;
+  projectTitle: string;
+  sessionKey: number;
+  phase: Phase;
+  bridge: InstallBridge;
+  current: () => boolean;
+};
+type Operation = Single | { kind: "batch" | "fetch" | "converting" | "repairing" };
+
+// Claim synchronously, including two events before the next render. Only
+// the exact operation that acquired the slot can commit or relinquish it.
+export function useHostOperation() {
+  const [value, setValue] = useState<Operation | null>(null);
+  const current = useRef<Operation | null>(null);
+  const replace = useCallback((expected: Operation | null, next: Operation | null) => {
+    if (current.current !== expected) return false;
+    current.current = next;
+    setValue(next);
+    return true;
+  }, []);
+  return { value, current, replace };
 }
 
-function loadBatchProject(runner: ActiveHostRunner, project: ProjectSummary) {
-  const clientAuth = runner.getClientAuth();
-  if (!clientAuth) throw new Error(runner.getInstallBlock() ?? "未能通过官方客户端脚本校验，请从酒馆内重新打开工坊。");
-  return fetchProjectFiles(project, clientAuth, runner.invalidateCompatibility);
-}
-
-async function withBatchRunner(
-  actionLabel: string,
-  options: BatchOptions,
-  jobs: (
-    runner: ActiveHostRunner,
-    bridge: InstallBridge,
-    isCancelled: () => boolean,
-  ) => Parameters<typeof runBatchQueue>[0],
-): Promise<BatchOperationSummary> {
-  const { runner, bridge, user } = acquireBatchRunner(actionLabel);
-  const isCancelled = () =>
-    Boolean(options.signal?.aborted) || runner.getUser()?.id !== user.id || runner.getBridge() !== bridge;
-  runner.setBusy(true);
-  runner.setError(null);
-  try {
-    const summary = await runBatchQueue(jobs(runner, bridge, isCancelled), {
-      isCancelled,
-      getInstallBlock: runner.getInstallBlock,
-      onCompleted: runner.onCompleted,
-      onProgress: options.onProgress,
-    });
-    // A partial result has its own receipt, not a success toast.
-    if (!summary.uncertain) finishBatchNotice(runner, actionLabel, summary);
-    return summary;
-  } finally {
-    runner.setBusy(false);
-  }
-}
-
-export function runBatchUpdate(items: InstalledItem[], options: BatchUpdateOptions = {}) {
-  const allowBaselineUnknown = options.allowBaselineUnknown === true;
-  const allowLocalChanged = options.allowLocalChanged === true;
-  return withBatchRunner("批量更新", options, (runner, bridge, isCancelled) =>
-    items.map(({ instance, project }) => ({
-      id: instance.instanceId,
-      title: project?.title ?? "未知工坊项目",
-      run: async () =>
-        project
-          ? updateBatchItem(instance, () => loadBatchProject(runner, project), bridge, isCancelled, {
-              allowBaselineUnknown,
-              allowLocalChanged,
-            })
-          : { status: "skipped" as const, detail: "缺少项目信息，已跳过。" },
-    })),
-  );
-}
-
-export function runBatchInstall(projects: ProjectSummary[], options: BatchInstallTarget & BatchOptions) {
-  return withBatchRunner("批量安装", options, (runner, bridge, isCancelled) =>
-    installJobs(
-      projects.map((project) => ({
-        id: project.id,
-        title: project.title,
-        load: () => loadBatchProject(runner, project),
-      })),
-      options,
-      bridge,
-      isCancelled,
-    ),
-  );
-}
-
-export function useHostMutations({
-  instances,
-  getInstallBlock,
-  getClientAuth,
-  bridge,
-  me,
-  login,
-  setError,
-  pushToast,
-  dismissToastByKey,
-  requestHostContext,
-  invalidateCompatibility,
-  onCompleted,
-}: HostMutationOptions) {
-  const [installing, setInstalling] = useState(false);
-  const hostMutationPending = useRef(false);
-  const currentUser = useRef(me);
-  currentUser.current = me;
-  const currentBridge = useRef(bridge);
-  currentBridge.current = bridge;
-  const [installTarget, setInstallTarget] = useState<{
-    title: string;
-    intent: InstallIntent;
-    requirements?: ConflictProjectRequirements | null;
-  } | null>(null);
-  const currentInstallTarget = useRef(installTarget);
-  currentInstallTarget.current = installTarget;
+export function useHostMutations(
+  host: HostMutationOptions,
+  { value, current, replace }: ReturnType<typeof useHostOperation>,
+) {
+  const sequence = useRef(0);
   const [instanceChoice, setInstanceChoice] = useState<{
     project: ProjectSummary;
     action: "update" | "uninstall";
   } | null>(null);
-
-  const runnerRef = useRef<ActiveHostRunner | null>(null);
-  runnerRef.current = {
-    getInstallBlock,
-    getClientAuth,
-    getBridge: () => currentBridge.current,
-    getUser: () => currentUser.current,
-    login,
-    setError,
-    pushToast,
-    requestHostContext,
-    invalidateCompatibility,
-    onCompleted,
-    isBusy: () => hostMutationPending.current || currentInstallTarget.current !== null,
-    setBusy: (busy: boolean) => {
-      hostMutationPending.current = busy;
-      setInstalling(busy);
-    },
-  };
-  useEffect(() => {
-    const proxy: ActiveHostRunner = {
-      getInstallBlock: () => runnerRef.current?.getInstallBlock() ?? null,
-      getClientAuth: () => runnerRef.current?.getClientAuth() ?? null,
-      getBridge: () => runnerRef.current?.getBridge() ?? null,
-      getUser: () => runnerRef.current?.getUser() ?? null,
-      login: () => runnerRef.current?.login(),
-      setError: (message, detail) => runnerRef.current?.setError(message, detail),
-      pushToast: (input) => runnerRef.current?.pushToast(input),
-      requestHostContext: (type) => runnerRef.current?.requestHostContext(type),
-      invalidateCompatibility: () => runnerRef.current?.invalidateCompatibility(),
-      onCompleted: (result) => runnerRef.current?.onCompleted(result),
-      isBusy: () => runnerRef.current?.isBusy() ?? false,
-      setBusy: (busy) => runnerRef.current?.setBusy(busy),
-    };
-    activeHostRunner = proxy;
+  const latest = useRef<HostMutationOptions | null>(null);
+  useLayoutEffect(() => {
+    latest.current = host;
     return () => {
-      if (activeHostRunner === proxy) activeHostRunner = null;
+      latest.current = null;
     };
-  }, []);
+  }, [host]);
 
-  useEffect(() => {
-    if (!me) {
-      setInstallTarget(null);
+  const getInstallBlock = useCallback(() => latest.current?.getInstallBlock() ?? null, []);
+  const retire = useCallback(
+    (disconnect = false) => {
       setInstanceChoice(null);
-    }
-  }, [me]);
-  function operationUser(): MeResponse["user"] | null {
-    if (hostMutationPending.current || installTarget) return null;
-    const blocked = getInstallBlock();
-    if (blocked || !bridge) {
-      setError(blocked ?? "没有可信的 SillyTavern 连接，请从酒馆内重新打开。");
-      return null;
-    }
-    if (!me) {
-      login();
-      return null;
-    }
-    // Retire only the previous success toast before the next dialog opens.
-    // Otherwise it can intercept Cancel on a phone. Keep warnings and errors.
-    dismissToastByKey(COMPLETION_TOAST_KEY);
-    return me;
+      const op = current.current;
+      if (op?.kind !== "single") return;
+      const { phase } = op;
+      // A lost host context does not revoke an already dispatched confirmation.
+      if (phase.kind === "confirming" || (disconnect && (phase.kind === "done" || phase.kind === "uncertain"))) return;
+      replace(op, null);
+      if (phase.kind === "held")
+        void previewOperations(op.bridge, getInstallBlock).release(phase.preview.previewId, "discard");
+    },
+    [current, replace, getInstallBlock],
+  );
+  useLayoutEffect(() => {
+    if (!host.me?.id || !host.bridge) return;
+    const unsubscribe = subscribeSessionChange(() => retire());
+    return () => {
+      unsubscribe();
+      retire();
+    };
+  }, [retire, host.me?.id, host.bridge]);
+
+  function capture(userId: string, bridge: InstallBridge) {
+    const session = captureSession();
+    return () => session() && latest.current?.me?.id === userId && latest.current.bridge === bridge;
   }
-  async function prepareInstall(
-    project: ProjectSummary,
-    action: "install" | "update" = "install",
-    instanceId?: string,
-  ): Promise<void> {
-    const user = operationUser();
-    if (!user) return;
-    const activeBridge = bridge;
-    hostMutationPending.current = true;
-    setInstalling(true);
-    setError(null);
+  async function load(project: ProjectSummary) {
+    const active = latest.current;
+    const auth = active?.getClientAuth();
+    if (!active || !auth)
+      throw new Error(active?.getInstallBlock() ?? "未能通过官方客户端脚本校验，请从酒馆内重新打开工坊。");
     try {
-      const clientAuth = getClientAuth();
-      if (!clientAuth) {
-        setError(getInstallBlock() ?? "未能通过官方客户端脚本校验，请从酒馆内重新打开工坊。");
-        return;
+      return await fetchProjectFiles(project, auth);
+    } catch (reason) {
+      if (
+        reason instanceof ApiError &&
+        (reason.status === 426 || reason.code === "upgrade_required") &&
+        latest.current?.bridge === active.bridge
+      ) {
+        active.invalidateCompatibility();
       }
-      const { project: projectMeta, files } = await fetchProjectFiles(project, clientAuth, invalidateCompatibility);
-      if (currentUser.current?.id !== user.id || currentBridge.current !== activeBridge) return;
-      const blocked = getInstallBlock();
-      if (blocked) {
-        setError(blocked);
-        return;
-      }
-      const maybeDetail = project as ProjectSummary & Partial<Pick<ProjectDetail, "requirements">>;
-      setInstanceChoice(null);
-      setInstallTarget({
-        title: project.title,
-        intent: {
-          action,
-          instanceId,
-          project: projectMeta,
-          files,
+      throw reason;
+    }
+  }
+
+  async function runBatch(
+    actionLabel: string,
+    options: BatchUpdateOptions,
+    entries: BatchEntry<ProjectSummary>[],
+  ): Promise<BatchOperationSummary> {
+    const active = latest.current;
+    if (!active) throw new Error(`未连接到 SillyTavern 酒馆，无法执行${actionLabel}。`);
+    const { bridge, me } = active;
+    const blocked = active.getInstallBlock();
+    if (blocked || !bridge) throw new Error(blocked ?? "没有可信的 SillyTavern 连接，请从酒馆内重新打开。");
+    if (!me) {
+      active.login();
+      throw new Error(`请先登录后再执行${actionLabel}。`);
+    }
+    const isCurrent = capture(me.id, bridge);
+    const batch = { kind: "batch" } as const;
+    if (!replace(null, batch)) throw new Error("当前已有安装或更新任务在进行中，请稍候。");
+    try {
+      active.setError(null);
+      const summary = await runBatchQueue(
+        entries,
+        {
+          ...previewOperations(bridge, getInstallBlock),
+          load,
+          isCancelled: () => Boolean(options.signal?.aborted) || !isCurrent(),
+          onCompleted(result) {
+            if (latest.current?.bridge === bridge) latest.current.onCompleted(result);
+          },
+          onProgress: options.onProgress,
         },
-        ...(maybeDetail.requirements !== undefined ? { requirements: maybeDetail.requirements } : {}),
+        options,
+      );
+      if (!summary.uncertain && summary.succeeded.length && latest.current?.bridge === bridge) {
+        latest.current.requestHostContext();
+        if (isCurrent()) finishBatchNotice(latest.current, actionLabel, summary);
+      }
+      return summary;
+    } finally {
+      replace(batch, null);
+    }
+  }
+
+  async function begin(
+    action: InstallIntent["action"],
+    project: ProjectSummary | null | undefined,
+    source: InstallInstance | null = null,
+  ) {
+    const active = latest.current;
+    if (!active || current.current) return;
+    const { bridge, me, setError } = active;
+    const blocked = active.getInstallBlock();
+    if (blocked || !bridge) return setError(blocked ?? "没有可信的 SillyTavern 连接，请从酒馆内重新打开。");
+    if (!me) return active.login();
+    active.dismissToastByKey(COMPLETION_TOAST_KEY);
+    if (!source && project && (action === "update" || action === "uninstall")) {
+      const copies = active.copiesFor(project.id);
+      if (!copies.length) return setError("没有找到已安装的副本，请在「已安装」重新扫描。");
+      if (copies.length > 1) return setInstanceChoice({ project, action });
+      source = copies[0]!;
+    }
+    const isCurrent = capture(me.id, bridge);
+    const loading = { kind: "fetch" } as const;
+    replace(null, loading);
+    try {
+      setError(null);
+      const intent: InstallIntent = { action, instanceId: source?.instanceId };
+      if (action === "install" || action === "update") {
+        if (!project) return;
+        Object.assign(intent, await load(project));
+        if (!isCurrent()) return;
+        const reason = latest.current?.getInstallBlock();
+        if (reason) return setError(reason);
+      }
+      setInstanceChoice(null);
+      replace(loading, {
+        kind: "single",
+        phase: { kind: "ready" },
+        intent,
+        source,
+        bridge,
+        current: isCurrent,
+        sessionKey: ++sequence.current,
+        projectTitle: project?.title ?? "本地已装项目",
       });
     } catch (reason) {
-      if (currentUser.current?.id === user.id && currentBridge.current === activeBridge) {
+      if (isCurrent()) {
         const formatted = formatUserErrorDetail(reason);
         setError(formatted.message, formatted.detail);
       }
     } finally {
-      hostMutationPending.current = false;
-      setInstalling(false);
+      replace(loading, null);
     }
   }
-  function install(project: ProjectSummary): void {
-    void prepareInstall(project);
-  }
-  function chooseCopy(project: ProjectSummary, action: "update" | "uninstall"): void {
-    if (!operationUser()) return;
-    const copies = instances?.filter((item) => item.projectId === project.id) ?? [];
-    if (!copies.length) {
-      setError("没有找到已安装的副本，请在「已安装」重新扫描。");
+
+  async function change(op: Single, command: "close" | "revise" | "prepare", options?: WorldbookTarget["options"]) {
+    const { phase, intent, source, bridge } = op;
+    if (phase.kind === "uncertain" && command === "close") {
+      replace(op, null);
       return;
     }
-    if (copies.length > 1) setInstanceChoice({ project, action });
-    else if (action === "update") void prepareInstall(project, action, copies[0]!.instanceId);
-    else instanceOperation({ project, instance: copies[0]!, failed: false }, action);
+    if (phase.kind !== "held" && phase.kind !== "ready" && phase.kind !== "stale") return;
+    const ports = previewOperations(bridge, getInstallBlock);
+    if (phase.kind === "held") {
+      const releasing: Single = { ...op, phase: { kind: "releasing", preview: phase.preview } };
+      if (!replace(op, releasing)) return;
+      try {
+        await ports.release(phase.preview.previewId, "explicit");
+      } catch (reason) {
+        const error = formatUserErrorDetail(reason);
+        if (command === "close") error.message = `取消失败，本地内容尚未改动：${error.message}`;
+        replace(releasing, { ...op, phase: { ...phase, error } });
+        return;
+      }
+      op = releasing;
+    }
+    if (command !== "prepare") {
+      replace(op, command === "close" ? null : { ...op, phase: { kind: "ready" } });
+      return;
+    }
+    const pending: Single = { ...op, phase: { kind: "previewing" } };
+    if (!replace(op, pending)) return;
+    try {
+      const request = options ? { ...intent, ...options, bindWorldbook: false } : intent;
+      const preview = await ports.preview(request);
+      if (!matchesInstallIntent(request, preview, source)) {
+        await ports.release(preview.previewId, "explicit");
+        throw new Error("预览与所选操作不符，请重新扫描。");
+      }
+      if (!replace(pending, { ...op, phase: { kind: "held", preview } }))
+        await ports.release(preview.previewId, "discard");
+    } catch (reason) {
+      replace(pending, { ...op, phase: { kind: "ready", error: formatUserErrorDetail(reason) } });
+    }
   }
-  function instanceOperation(item: InstalledItem, action: "uninstall" | "migrate"): void {
-    if (!operationUser()) return;
-    setInstanceChoice(null);
-    setInstallTarget({
-      title: item.project?.title ?? "本地已装项目",
-      intent: { action, instanceId: item.instance.instanceId },
-    });
+
+  async function confirm(op: Single, options?: InstallConfirmOptions) {
+    if (op.phase.kind !== "held" || !op.current()) return;
+    const { preview } = op.phase;
+    const pending: Single = { ...op, phase: { kind: "confirming", preview } };
+    if (!replace(op, pending)) return;
+    let phase: Phase;
+    try {
+      const result = await previewOperations(op.bridge, getInstallBlock).confirm(preview, options);
+      phase = { kind: "done", preview, result };
+      if (latest.current?.bridge === op.bridge) {
+        latest.current.onCompleted(result);
+        latest.current.requestHostContext();
+      }
+    } catch (reason) {
+      if (reason instanceof UncertainInstallError) phase = { kind: "uncertain", preview, reason };
+      else {
+        const error = formatUserErrorDetail(reason);
+        error.message += `${/[。！？]$/.test(error.message) ? "" : "。"}此预览不可再次确认；请重新预览并核对当前状态。`;
+        phase = { kind: "stale", preview, error };
+      }
+    }
+    replace(pending, op.current() ? { ...op, phase } : null);
   }
-  function completeInstall(result: InstallCompletion): void {
-    onCompleted(result);
-    setInstallTarget(null);
-    const toast = formatConflictCompletionToast(completionNotices[result.action], result.conflictReport);
-    pushToast({
-      tone: toast.tone,
-      message: toast.message,
-      dedupeKey: COMPLETION_TOAST_KEY,
-    });
-    requestHostContext("cw:request-context");
+
+  const phase = value?.kind === "single" ? value.phase : null;
+  const preview = phase && "preview" in phase && phase.preview.action === "uninstall" ? phase.preview : null;
+  const showUninstallOverrideHint = useUninstallOverrideHint(preview);
+  function dialog(op: Single) {
+    const { intent, source, projectTitle, sessionKey, phase } = op;
+    return {
+      intent,
+      source,
+      projectTitle,
+      busy: phase.kind === "confirming" || phase.kind === "previewing" || phase.kind === "releasing",
+      showUninstallOverrideHint,
+      sessionKey,
+      phase,
+      onPrepare: (options?: WorldbookTarget["options"]) => change(op, "prepare", options),
+      onRevise: () => change(op, "revise"),
+      onConfirm: (options?: InstallConfirmOptions) => confirm(op, options),
+      onClose() {
+        if (phase.kind !== "done") return change(op, "close");
+        if (!replace(op, null) || !op.current()) return;
+        const reminder =
+          showUninstallOverrideHint === null ? "若曾停用原条目或正则，请按需在「已安装」中手动开启。" : "";
+        const toast = formatConflictCompletionToast(
+          completionNotices[phase.result.action],
+          phase.result.conflictReport,
+        );
+        host.pushToast({ tone: toast.tone, message: toast.message + reminder, dedupeKey: COMPLETION_TOAST_KEY });
+      },
+    };
   }
   return {
-    installing,
-    installTarget,
-    setInstallTarget,
+    installing: value !== null,
+    batchActions: {
+      ensureBatchLogin() {
+        if (latest.current?.me) return true;
+        latest.current?.login();
+        return false;
+      },
+      runBatchInstall: (projects: ProjectSummary[], options: BatchInstallTarget & BatchOptions) =>
+        runBatch(
+          "批量安装",
+          options,
+          projects.map((project) => ({ id: project.id, title: project.title, project, target: options })),
+        ),
+      runBatchUpdate: (
+        items: InstalledItem[],
+        options: BatchUpdateOptions,
+        receiptTitle: (title: string, name: string | null) => string,
+      ) =>
+        runBatch(
+          "批量更新",
+          options,
+          items.map(({ instance, project }) => ({
+            id: instance.instanceId,
+            title: project ? receiptTitle(project.title, instance.location.worldbook) : "未知工坊项目",
+            project: project ?? null,
+            target: instance,
+          })),
+        ),
+    },
+    installTarget: value?.kind === "single" && value.current() ? dialog(value) : null,
+    disconnect: () => retire(true),
     instanceChoice,
     setInstanceChoice,
-    prepareInstall,
-    install,
-    requestUpdate: (project: ProjectSummary) => chooseCopy(project, "update"),
-    requestUninstall: (project: ProjectSummary) => chooseCopy(project, "uninstall"),
-    instanceOperation,
-    completeInstall,
+    begin,
   };
+}
+
+// A late or unavailable project lookup must not reopen the dialog. The
+// original diff can establish an override even when the project is gone.
+function useUninstallOverrideHint(preview: InstallPreview | null) {
+  const [detail, setDetail] = useState<{ id: string; override: boolean }>();
+  const known = useMemo(() => preview && hasOverrideRelationInPreview(preview), [preview]);
+  useEffect(() => {
+    const projectId = preview?.instance?.projectId;
+    if (!preview || !projectId || known) return;
+    let cancelled = false;
+    void api
+      .project(projectId)
+      .then(({ requirements }) => {
+        if (!cancelled)
+          setDetail({
+            id: preview.previewId,
+            override: Boolean(requirements?.conflicts?.some((item) => item.mode === "override")),
+          });
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [preview, known]);
+  if (!preview) return false;
+  return known || (detail?.id === preview.previewId ? detail.override : null);
 }

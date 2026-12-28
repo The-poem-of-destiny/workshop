@@ -1,7 +1,6 @@
 import { Check, Copy, ExternalLink } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "../../components/ui/button";
-import { copyToClipboard } from "../../lib/clipboard";
+import { useCopyFeedback } from "../../hooks/useCopyFeedback";
 import { WorkshopLink } from "../../lib/WorkshopLink";
 
 function getAgentSubmissionUrls(origin: string) {
@@ -115,32 +114,12 @@ export function AgentSubmissionLinks({
   onCopyError?: (message: string | null) => void;
   showScriptLinks?: boolean;
 }) {
-  const [copiedKey, setCopiedKey] = useState<"skill" | "manifest" | "pack" | "submit" | null>(null);
-  const timerRef = useRef<number | null>(null);
+  const { copy, copiedKey } = useCopyFeedback(origin);
   const urls = getAgentSubmissionUrls(origin);
-
-  const clearTimer = useCallback(() => {
-    if (timerRef.current !== null) {
-      window.clearTimeout(timerRef.current);
-      timerRef.current = null;
-    }
-  }, []);
-
-  useEffect(() => () => clearTimer(), [clearTimer]);
 
   const handleCopy = async (key: "skill" | "manifest" | "pack" | "submit", value: string) => {
     onCopyError?.(null);
-    const ok = await copyToClipboard(value);
-    if (!ok) {
-      onCopyError?.("复制失败，请直接拖动选中下方完整地址复制。");
-      return;
-    }
-    clearTimer();
-    setCopiedKey(key);
-    timerRef.current = window.setTimeout(() => {
-      setCopiedKey((current) => (current === key ? null : current));
-      timerRef.current = null;
-    }, 2000);
+    if ((await copy(value, key)) === false) onCopyError?.("复制失败，请直接拖动选中下方完整地址复制。");
   };
 
   return (

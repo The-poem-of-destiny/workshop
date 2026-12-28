@@ -1,11 +1,11 @@
-import { formatWorldbookEntryName, type ProjectType } from "@workshop/domain";
+import type { ProjectEntryKind, ProjectType } from "@workshop/domain";
 import { clsx } from "clsx";
 import { ChevronRight } from "lucide-react";
 import { type ReactNode, useMemo, useReducer, useRef, useState } from "react";
 import { FieldError } from "../../../components/ui/field";
 import { Input } from "../../../components/ui/input";
 import { keyedItems } from "../../../lib/keyedItems";
-import { formatBytes, type RegexAsset, type StartAsset, type WorldbookAsset } from "./preview";
+import { bookPreview, formatBytes } from "./preview";
 import { fileKey, initialRegexView, matchingRegexFiles, regexReplacementNotice, regexView } from "./regexSelection";
 import type { useDraftAssetSelection } from "./useDraftAssetSelection";
 import type { useDraftSubmissionActions } from "./useDraftSubmissionActions";
@@ -179,43 +179,38 @@ function AssetRowShell({
   );
 }
 
+export type AssetRows = {
+  assets: Pick<
+    ReturnType<typeof useDraftAssetSelection>,
+    "slots" | "pick" | "clear" | "removeRegex" | "dismissRegexError"
+  >;
+  writes: Pick<ReturnType<typeof useDraftSubmissionActions>, "savingAsset" | "upload">;
+};
+type Row<K extends ProjectEntryKind> = {
+  slot: AssetRows["assets"]["slots"][K];
+  disabled: boolean;
+  saving: boolean;
+  onFiles: (files: FileList) => void;
+  onRemove: () => void;
+  onSave: () => void;
+};
+
 function WorldbookPickerRow({
-  worldbook,
-  worldbookError,
-  worldbookUploaded,
+  slot,
   projectTitle,
   projectType,
   metadataUnsaved,
-  busy,
-  saving,
-  onPickWorldbook,
-  onRemoveWorldbook,
-  onUploadWorldbook,
-}: {
-  worldbook: WorldbookAsset | null;
-  worldbookError: string | null;
-  worldbookUploaded: boolean;
+  ...actions
+}: Row<"worldbook"> & {
   projectTitle: string;
   projectType: ProjectType | "";
   metadataUnsaved: boolean;
-  busy: boolean;
-  saving: boolean;
-  onPickWorldbook: (files: FileList) => void;
-  onRemoveWorldbook: () => void;
-  onUploadWorldbook: () => void;
 }) {
+  const { value: worldbook, error: worldbookError, uploaded: worldbookUploaded } = slot;
   const [expanded, setExpanded] = useState(false);
 
   const formattedEntries = useMemo(
-    () =>
-      (worldbook?.entries ?? []).map((entry) => {
-        const formattedName = formatWorldbookEntryName({ comment: entry.rawName }, { projectType, projectTitle });
-        return {
-          entry,
-          formattedName,
-          changed: entry.rawName !== formattedName,
-        };
-      }),
+    () => bookPreview(worldbook?.entries ?? [], { projectType, projectTitle }),
     [worldbook, projectType, projectTitle],
   );
   const changedCount = formattedEntries.filter((item) => item.changed).length;
@@ -229,11 +224,9 @@ function WorldbookPickerRow({
       spec="单个 JSON 文件"
       hint="点击选择或将文件拖到此处 · 自动规范为 [工坊][DLC][分类][组名]"
       accept=".json,application/json,text/plain"
-      disabled={busy}
-      saving={saving}
+      {...actions}
       hasFile={Boolean(worldbook)}
       uploaded={worldbookUploaded}
-      onFiles={onPickWorldbook}
       summary={
         worldbook ? (
           <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
@@ -253,8 +246,6 @@ function WorldbookPickerRow({
           </div>
         ) : null
       }
-      onSave={onUploadWorldbook}
-      onRemove={onRemoveWorldbook}
       removeLabel={`${worldbookUploaded ? "清除" : "撤销"} ${worldbook?.file.name ?? ""}`}
       detailsToggle={
         worldbook && hasEntries
@@ -354,30 +345,18 @@ function WorldbookPickerRow({
 }
 
 function RegexPickerRow({
-  regexAssets,
-  regexError,
-  regexUploaded,
+  slot,
   savedRegexCount,
-  busy,
-  saving,
-  onPickRegex,
   onRemoveRegex,
-  onClearAllRegex,
   onDismissRegexError,
-  onUploadRegex,
-}: {
-  regexAssets: readonly RegexAsset[];
-  regexError: string | null;
-  regexUploaded: boolean;
+  ...actions
+}: Row<"regex"> & {
   savedRegexCount: number;
-  busy: boolean;
-  saving: boolean;
-  onPickRegex: (files: FileList) => void;
   onRemoveRegex: (index: number) => void;
-  onClearAllRegex: () => void;
   onDismissRegexError: () => void;
-  onUploadRegex: () => void;
 }) {
+  const { value: regexAssets, error: regexError, uploaded: regexUploaded } = slot;
+  const { disabled: busy, onRemove: onClearAllRegex } = actions;
   const [view, dispatch] = useReducer(regexView, initialRegexView);
   const { expanded, query, visibleLimit } = view;
   // Keep the file input mounted so clearing a selection does not remount the picker.
@@ -402,12 +381,10 @@ function RegexPickerRow({
       hint="点击选择或批量拖入多个 JSON 文件 · 保存时自动合并为一份 JSON 数组"
       accept=".json,application/json,text/plain"
       multiple
-      disabled={busy}
+      {...actions}
       saveDisabled={Boolean(regexError)}
-      saving={saving}
       hasFile={regexAssets.length > 0}
       uploaded={regexUploaded}
-      onFiles={onPickRegex}
       summary={
         regexAssets.length > 0 ? (
           <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
@@ -431,8 +408,6 @@ function RegexPickerRow({
           </div>
         ) : null
       }
-      onSave={onUploadRegex}
-      onRemove={onClearAllRegex}
       removeLabel={regexUploaded ? "清除已选正则预览" : "清空已选正则"}
       restoreTitle="清空已选正则，恢复当前草稿原内容"
       detailsToggle={{
@@ -568,25 +543,8 @@ function RegexPickerRow({
   );
 }
 
-function StartPickerRow({
-  startAsset,
-  startError,
-  startUploaded,
-  busy,
-  saving,
-  onPickStart,
-  onRemoveStart,
-  onUploadStart,
-}: {
-  startAsset: StartAsset | null;
-  startError: string | null;
-  startUploaded: boolean;
-  busy: boolean;
-  saving: boolean;
-  onPickStart: (files: FileList) => void;
-  onRemoveStart: () => void;
-  onUploadStart: () => void;
-}) {
+function StartPickerRow({ slot, ...actions }: Row<"start">) {
+  const { value: startAsset, error: startError, uploaded: startUploaded } = slot;
   const [expanded, setExpanded] = useState(false);
 
   if (!startAsset && expanded) setExpanded(false);
@@ -598,11 +556,9 @@ function StartPickerRow({
       spec="自定义开局 JSON 包"
       hint="点击选择或将开局包拖到此处 · 自动附上 [工坊] 包名前缀并绑定项目标识"
       accept=".json,application/json,text/plain"
-      disabled={busy}
-      saving={saving}
+      {...actions}
       hasFile={Boolean(startAsset)}
       uploaded={startUploaded}
-      onFiles={onPickStart}
       summary={
         startAsset ? (
           <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
@@ -620,8 +576,6 @@ function StartPickerRow({
           </div>
         ) : null
       }
-      onSave={onUploadStart}
-      onRemove={onRemoveStart}
       removeLabel={`${startUploaded ? "清除" : "撤销"} ${startAsset?.file.name ?? ""}`}
       detailsToggle={
         startAsset
@@ -673,88 +627,46 @@ function StartPickerRow({
   );
 }
 
-export type AssetPickerSelection = Pick<
-  ReturnType<typeof useDraftAssetSelection>,
-  | "worldbook"
-  | "regexAssets"
-  | "startAsset"
-  | "worldbookError"
-  | "regexError"
-  | "startError"
-  | "worldbookUploaded"
-  | "regexUploaded"
-  | "startUploaded"
-  | "pickWorldbook"
-  | "pickRegex"
-  | "pickStart"
-  | "removeWorldbook"
-  | "removeRegex"
-  | "clearAllRegex"
-  | "dismissRegexError"
-  | "removeStart"
->;
-
-export type AssetPickerWrites = Pick<
-  ReturnType<typeof useDraftSubmissionActions>,
-  "savingAsset" | "uploadWorldbook" | "uploadRegex" | "uploadStart"
->;
-
-/** Pick, preview and explicitly save (never silently write) the three file kinds. */
 export function AssetPicker({
   assets,
   writes,
   projectTitle,
   projectType,
   metadataUnsaved,
-  savedRegexCount = 0,
+  savedRegexCount,
   busy,
-}: {
-  assets: AssetPickerSelection;
-  writes: AssetPickerWrites;
+}: AssetRows & {
   projectTitle: string;
   projectType: ProjectType | "";
   metadataUnsaved: boolean;
-  savedRegexCount?: number;
+  savedRegexCount: number;
   busy: boolean;
 }) {
+  function bind<K extends ProjectEntryKind>(kind: K): Row<K> {
+    return {
+      slot: assets.slots[kind],
+      disabled: busy,
+      saving: writes.savingAsset === kind,
+      onFiles: (files) => assets.pick(kind, files),
+      onRemove: () => assets.clear(kind),
+      onSave: () => void writes.upload(kind),
+    };
+  }
   return (
     <div className="flex flex-col gap-3">
       <WorldbookPickerRow
-        worldbook={assets.worldbook}
-        worldbookError={assets.worldbookError}
-        worldbookUploaded={assets.worldbookUploaded}
+        {...bind("worldbook")}
         projectTitle={projectTitle}
         projectType={projectType}
         metadataUnsaved={metadataUnsaved}
-        busy={busy}
-        saving={writes.savingAsset === "worldbook"}
-        onPickWorldbook={assets.pickWorldbook}
-        onRemoveWorldbook={assets.removeWorldbook}
-        onUploadWorldbook={() => void writes.uploadWorldbook()}
       />
       <RegexPickerRow
-        regexAssets={assets.regexAssets}
-        regexError={assets.regexError}
-        regexUploaded={assets.regexUploaded}
+        {...bind("regex")}
         savedRegexCount={savedRegexCount}
-        busy={busy}
-        saving={writes.savingAsset === "regex"}
-        onPickRegex={assets.pickRegex}
         onRemoveRegex={assets.removeRegex}
-        onClearAllRegex={assets.clearAllRegex}
         onDismissRegexError={assets.dismissRegexError}
-        onUploadRegex={() => void writes.uploadRegex()}
       />
-      <StartPickerRow
-        startAsset={assets.startAsset}
-        startError={assets.startError}
-        startUploaded={assets.startUploaded}
-        busy={busy}
-        saving={writes.savingAsset === "start"}
-        onPickStart={assets.pickStart}
-        onRemoveStart={assets.removeStart}
-        onUploadStart={() => void writes.uploadStart()}
-      />
+      <StartPickerRow {...bind("start")} />
     </div>
   );
 }

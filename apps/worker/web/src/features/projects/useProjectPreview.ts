@@ -1,12 +1,9 @@
 import type { ProjectVariablePreview } from "@workshop/contracts";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { api, formatUserError, getSessionGeneration, type ProjectDetail, subscribeSessionChange } from "../../api";
-import {
-  type BuildExternalLinksAsyncOptions,
-  buildProjectExternalLinksSummaryAsync,
-  type ProjectExternalLinksInput,
-  type ProjectExternalLinksSummary,
-} from "./project-external-links";
+import { api, formatUserError, getSessionGeneration, type ProjectDetail } from "../../api";
+import { buildExternalLinksSummaryInWorker, isCheckerAbortError } from "../../lib/checkerWorkerClient";
+import type { ProjectExternalLinksSummary } from "../../lib/checkerWorkerProtocol";
+import { PREVIEW_KINDS } from "./projectKinds";
 import { type PreviewData, type PreviewKind, VERSION_DRIFT_ERROR } from "./worldbookPreview";
 
 export type PreviewTab = PreviewKind | "links" | "variables";
@@ -25,30 +22,21 @@ type LinksSnapshot = {
 };
 
 export interface PreviewLoaderDeps {
-  projectPreview: (projectId: string, kind: PreviewKind) => Promise<PreviewData>;
-  projectVariablePreview: (projectId: string) => Promise<ProjectVariablePreview>;
+  projectPreview: (projectId: string, kind: PreviewKind, signal?: AbortSignal) => Promise<PreviewData>;
+  projectVariablePreview: (projectId: string, signal?: AbortSignal) => Promise<ProjectVariablePreview>;
   getSessionGeneration: () => number;
   formatUserError: (reason: unknown) => string;
-  scanExternalLinks?: (
-    input: ProjectExternalLinksInput,
-    options?: BuildExternalLinksAsyncOptions,
-  ) => Promise<ProjectExternalLinksSummary>;
+  scanExternalLinks?: typeof buildExternalLinksSummaryInWorker;
 }
 
 const DEFAULT_PREVIEW_DEPS: PreviewLoaderDeps = {
-  projectPreview: (projectId, kind) => api.projectPreview(projectId, kind),
-  projectVariablePreview: (projectId) => api.projectVariablePreview(projectId),
+  projectPreview: api.projectPreview,
+  projectVariablePreview: api.projectVariablePreview,
   getSessionGeneration,
   formatUserError,
-  scanExternalLinks: buildProjectExternalLinksSummaryAsync,
 };
 
-const CONTENT_KINDS: readonly PreviewKind[] = ["worldbook", "regex", "start"];
-const PRELOAD_TABS: readonly PreloadablePreviewTab[] = ["worldbook", "regex", "start", "variables"];
-
-function isAbortError(reason: unknown): boolean {
-  return reason instanceof Error && reason.name === "AbortError";
-}
+const PRELOAD_TABS: readonly PreloadablePreviewTab[] = [...PREVIEW_KINDS, "variables"];
 
 export function previewPreloadOrder(
   entries: ProjectDetail["entries"],
@@ -68,218 +56,128 @@ export function createPreviewReader(
   generation: number,
   deps: PreviewLoaderDeps = DEFAULT_PREVIEW_DEPS,
 ) {
-  const cache = new Map<PreloadablePreviewTab, Promise<Result>>();
-  const completedContent = new Map<PreviewKind, PreviewData>();
-  const preloadFailed = new Set<PreloadablePreviewTab>();
+  type Slot = { ready: Result } | { reading: Promise<Result>; signal?: AbortSignal } | "blocked";
+  const slots = new Map<PreloadablePreviewTab, Slot>();
   const { id, publishedVersionId, entries, description, requirements, discordThreadUrl, variableSummary } = project;
-  const scanExternalLinks = deps.scanExternalLinks ?? buildProjectExternalLinksSummaryAsync;
-
-  let linksSummary: ProjectExternalLinksSummary | null = null;
-  let linksInFlight: { run: Promise<ProjectExternalLinksSummary>; signal?: AbortSignal } | null = null;
+  const metadata = { description, requirements, discordThreadUrl };
+  const scan = deps.scanExternalLinks ?? buildExternalLinksSummaryInWorker;
+  const live = (signal?: AbortSignal) => !signal?.aborted && generation === deps.getSessionGeneration();
   const linksListeners = new Set<(snapshot: LinksSnapshot) => void>();
-
-  function getLinksSnapshot(): LinksSnapshot {
-    return {
-      summary: linksSummary,
-      scanning: linksInFlight !== null && !linksInFlight.signal?.aborted,
-    };
+  const idle: LinksSnapshot = { summary: null, scanning: false };
+  const scanning: LinksSnapshot = { summary: null, scanning: true };
+  let summary: LinksSnapshot | undefined;
+  let flight: { run: Promise<ProjectExternalLinksSummary>; signal?: AbortSignal } | undefined;
+  const getLinksSnapshot = () => summary ?? (flight && !flight.signal?.aborted ? scanning : idle);
+  function notifyLinksListeners() {
+    for (const listener of linksListeners) listener(getLinksSnapshot());
   }
 
-  function notifyLinksListeners(): void {
-    const snapshot = getLinksSnapshot();
-    for (const listener of linksListeners) listener(snapshot);
+  function lookup(tab: PreloadablePreviewTab) {
+    const slot = slots.get(tab);
+    return slot && slot !== "blocked" && "reading" in slot && slot.signal?.aborted ? undefined : slot;
   }
 
-  function getReadyContentEntries(): {
-    worldbookEntries: PreviewData["entries"];
-    regexEntries: PreviewData["entries"];
-    startEntries: PreviewData["entries"];
-  } | null {
-    const byKind: Partial<Record<PreviewKind, PreviewData["entries"]>> = {};
-    for (const kind of CONTENT_KINDS) {
-      if (!entries[kind]) {
-        byKind[kind] = [];
-        continue;
-      }
-      const loaded = completedContent.get(kind);
-      if (!loaded) return null;
-      byKind[kind] = loaded.entries;
+  async function load(tab: PreloadablePreviewTab, signal?: AbortSignal): Promise<Result> {
+    if (tab !== "variables" && !entries[tab]) {
+      return { data: { kind: tab, versionId: publishedVersionId ?? "", entries: [] } };
     }
-    return {
-      worldbookEntries: byKind.worldbook ?? [],
-      regexEntries: byKind.regex ?? [],
-      startEntries: byKind.start ?? [],
-    };
+    const result =
+      tab === "variables"
+        ? { variables: await deps.projectVariablePreview(id, signal) }
+        : { data: await deps.projectPreview(id, tab, signal) };
+    if (!publishedVersionId || (result.variables ?? result.data).versionId !== publishedVersionId)
+      throw new Error(VERSION_DRIFT_ERROR);
+    return result;
   }
 
-  async function scanLinksIfReady(signal?: AbortSignal): Promise<ProjectExternalLinksSummary | null> {
-    while (!linksSummary) {
-      if (signal?.aborted || generation !== deps.getSessionGeneration()) return null;
-      const content = getReadyContentEntries();
-      if (!content) return null;
-
-      if (!linksInFlight || linksInFlight.signal?.aborted) {
-        const entry: { run: Promise<ProjectExternalLinksSummary>; signal?: AbortSignal } = {
-          signal,
-          run: scanExternalLinks(
-            {
-              description,
-              requirements,
-              discordThreadUrl,
-              worldbookEntries: content.worldbookEntries,
-              regexEntries: content.regexEntries,
-              startEntries: content.startEntries,
-            },
-            { signal },
-          ),
-        };
-        linksInFlight = entry;
-        notifyLinksListeners();
-        const clearInFlight = () => {
-          if (linksInFlight === entry) {
-            linksInFlight = null;
-            notifyLinksListeners();
-          }
-        };
-        void entry.run.then(clearInFlight, clearInFlight);
-      }
-
-      const current = linksInFlight;
-      try {
-        const summary = await current.run;
-        if (signal?.aborted || generation !== deps.getSessionGeneration()) return null;
-        if (!linksSummary) {
-          linksSummary = summary;
-          notifyLinksListeners();
-        }
-        return linksSummary;
-      } catch (reason) {
-        if (isAbortError(reason)) {
-          if (signal?.aborted || generation !== deps.getSessionGeneration()) return null;
-          if (linksInFlight === current) {
-            linksInFlight = null;
-            notifyLinksListeners();
-          }
-          continue;
-        }
-        throw reason;
-      }
-    }
-    return linksSummary;
-  }
-
-  async function loadPreloadable(tab: PreloadablePreviewTab): Promise<Result> {
-    if (generation !== deps.getSessionGeneration()) return {};
-    if (tab === "variables") {
-      const variables = await deps.projectVariablePreview(id);
-      if (!publishedVersionId || variables.versionId !== publishedVersionId) throw new Error(VERSION_DRIFT_ERROR);
-      return { variables };
-    }
-    if (!entries[tab]) {
-      const data: PreviewData = { kind: tab, versionId: publishedVersionId ?? "", entries: [] };
-      completedContent.set(tab, data);
-      return { data };
-    }
-    const data = await deps.projectPreview(id, tab);
-    if (!publishedVersionId || data.versionId !== publishedVersionId) throw new Error(VERSION_DRIFT_ERROR);
-    completedContent.set(tab, data);
-    return { data };
-  }
-
-  function readPreloadable(tab: PreloadablePreviewTab): Promise<Result> {
-    const cached = cache.get(tab);
-    if (cached) return cached;
-    const pending = loadPreloadable(tab)
-      .catch((reason): Result => ({ error: deps.formatUserError(reason) }))
-      .then((result) => {
-        if (result.error) {
-          cache.delete(tab);
-        } else {
-          preloadFailed.delete(tab);
-        }
+  // Only explicit reads retry a failed preload. A reopened dialog can take
+  // over a cancelled challenge, but keeps any completed, version-checked data.
+  function readTab(tab: PreloadablePreviewTab, signal?: AbortSignal, preload = false): Promise<Result> {
+    const slot = lookup(tab);
+    if (slot && slot !== "blocked") return "ready" in slot ? Promise.resolve(slot.ready) : slot.reading;
+    const reading = load(tab, signal).then(
+      (result) => {
+        if (slots.get(tab) === pending) slots.set(tab, { ready: result });
         return result;
-      });
-    cache.set(tab, pending);
-    return pending;
+      },
+      (reason) => {
+        if (slots.get(tab) === pending) {
+          if (!signal?.aborted && (preload || slot === "blocked")) slots.set(tab, "blocked");
+          else slots.delete(tab);
+        }
+        return { error: deps.formatUserError(reason) };
+      },
+    );
+    const pending: Slot = { reading, signal };
+    slots.set(tab, pending);
+    return reading;
   }
 
-  async function readLinks(signal?: AbortSignal): Promise<Result> {
-    if (generation !== deps.getSessionGeneration() || signal?.aborted) return {};
-    if (linksSummary) return { summary: linksSummary };
+  function content(kind: PreviewKind) {
+    if (!entries[kind]) return [];
+    const slot = slots.get(kind);
+    return slot && slot !== "blocked" && "ready" in slot ? slot.ready.data?.entries : undefined;
+  }
 
-    const contentErrors: string[] = [];
+  function scanIfReady(signal?: AbortSignal) {
+    if (summary) return Promise.resolve(summary.summary);
+    if (flight && !flight.signal?.aborted) return flight.run;
+    const worldbookEntries = content("worldbook"),
+      regexEntries = content("regex"),
+      startEntries = content("start");
+    if (!worldbookEntries || !regexEntries || !startEntries) return;
+    const run = scan({ ...metadata, worldbookEntries, regexEntries, startEntries }, signal);
+    flight = { run, signal };
+    notifyLinksListeners();
+    function settle(value?: ProjectExternalLinksSummary) {
+      if (flight?.run !== run) return;
+      flight = undefined;
+      if (value && live(signal)) summary = { summary: value, scanning: false };
+      notifyLinksListeners();
+    }
+    void run.then(settle, () => settle());
+    return run;
+  }
+
+  async function read(tab: PreviewTab, signal?: AbortSignal): Promise<Result> {
+    if (!live(signal)) return {};
+    if (tab !== "links") return readTab(tab, signal);
+    if (summary) return { summary: summary.summary! };
+    const errors: string[] = [];
     await Promise.all(
-      CONTENT_KINDS.map(async (kind) => {
-        const res = await readPreloadable(kind);
-        if (res.error) contentErrors.push(res.error);
+      PREVIEW_KINDS.map(async (kind) => {
+        const result = await readTab(kind, signal);
+        if (result.error) errors.push(result.error);
       }),
     );
-    if (signal?.aborted || generation !== deps.getSessionGeneration()) return {};
-
-    if (contentErrors.length > 0) {
-      const error = contentErrors.includes(VERSION_DRIFT_ERROR) ? VERSION_DRIFT_ERROR : contentErrors[0];
-      try {
-        const summary = await scanExternalLinks(
-          {
-            description,
-            requirements,
-            discordThreadUrl,
-          },
-          { signal },
-        );
-        if (signal?.aborted || generation !== deps.getSessionGeneration()) return {};
-        return { summary, error };
-      } catch (reason) {
-        if (isAbortError(reason)) return {};
-        return { error };
-      }
-    }
-
+    if (!live(signal)) return {};
+    const error = errors.includes(VERSION_DRIFT_ERROR) ? VERSION_DRIFT_ERROR : errors[0];
     try {
-      const summary = await scanLinksIfReady(signal);
-      if (!summary) return {};
-      return { summary };
+      // A partial metadata scan can be displayed, never cached as a full badge.
+      const value = await (error ? scan(metadata, signal) : scanIfReady(signal));
+      return value && live(signal) ? { summary: value, error } : {};
     } catch (reason) {
-      return { error: deps.formatUserError(reason) };
+      if (!live(signal) || isCheckerAbortError(reason)) return {};
+      return { error: error ?? deps.formatUserError(reason) };
     }
   }
 
-  function read(tab: PreviewTab, signal?: AbortSignal): Promise<Result> {
-    if (tab === "links") return readLinks(signal);
-    return readPreloadable(tab);
-  }
-
-  async function preloadRemaining(
-    activeTab: PreviewTab,
-    shouldContinue: () => boolean,
-    signal?: AbortSignal,
-  ): Promise<void> {
-    let backgroundLinksScan: Promise<ProjectExternalLinksSummary | null> | null = null;
-    const maybeStartLinksScan = () => {
-      if (backgroundLinksScan || linksSummary) return;
-      if (!shouldContinue() || signal?.aborted || generation !== deps.getSessionGeneration()) return;
-      if (!getReadyContentEntries()) return;
-      backgroundLinksScan = scanLinksIfReady(signal).catch(() => null);
+  async function preloadRemaining(activeTab: PreviewTab, shouldContinue: () => boolean, signal?: AbortSignal) {
+    let background: Promise<unknown> | undefined;
+    const maybeScan = () => {
+      if (!summary && !background && shouldContinue() && live(signal))
+        background = scanIfReady(signal)?.catch(() => null);
     };
-
-    maybeStartLinksScan();
-
-    for (const nextTab of previewPreloadOrder(entries, activeTab, variableSummary)) {
-      if (!shouldContinue() || signal?.aborted || generation !== deps.getSessionGeneration()) return;
-      if (cache.has(nextTab) || preloadFailed.has(nextTab)) continue;
-      const result = await readPreloadable(nextTab);
-      if (result.error) {
-        preloadFailed.add(nextTab);
-        if (result.error === VERSION_DRIFT_ERROR) return;
-      } else if (nextTab !== "variables") {
-        maybeStartLinksScan();
-      }
+    maybeScan();
+    for (const tab of previewPreloadOrder(entries, activeTab, variableSummary)) {
+      if (!shouldContinue() || !live(signal)) return;
+      if (lookup(tab)) continue;
+      const result = await readTab(tab, signal, true);
+      if (result.error === VERSION_DRIFT_ERROR) return;
+      if (!result.error && tab !== "variables") maybeScan();
     }
-
-    maybeStartLinksScan();
-    if (backgroundLinksScan) {
-      await backgroundLinksScan;
-    }
+    maybeScan();
+    await background;
   }
 
   function subscribeLinks(listener: (snapshot: LinksSnapshot) => void): () => void {
@@ -298,8 +196,8 @@ export function createPreviewReader(
 }
 
 export function useProjectPreview(project: ProjectDetail, tab: PreviewTab, open: boolean) {
-  const generation = useSyncExternalStore(subscribeSessionChange, getSessionGeneration);
-  // The detail component is keyed by project and publication. A new session must discard its reads.
+  // The preview is keyed by publication and viewer. Never reopen it on a session change.
+  const [generation] = useState(getSessionGeneration);
   const reader = useMemo(() => createPreviewReader(project, generation), [project, generation]);
   const [attempt, setAttempt] = useState(0);
   const [result, setResult] = useState<{
@@ -308,46 +206,25 @@ export function useProjectPreview(project: ProjectDetail, tab: PreviewTab, open:
     attempt: number;
     value: Result;
   } | null>(null);
-  const [linksState, setLinksState] = useState<{
-    reader: typeof reader;
-    summary: ProjectExternalLinksSummary | null;
-    scanning: boolean;
-  }>({ reader, summary: null, scanning: false });
-
-  // Ties the async external-links scan abort lifecycle to modal open state + project/version/session identity.
+  const links = useSyncExternalStore(reader.subscribeLinks, reader.getLinksSnapshot);
   const sessionAbortRef = useRef<AbortController | null>(null);
   useEffect(() => {
-    if (!open) {
-      sessionAbortRef.current?.abort();
-      sessionAbortRef.current = null;
-      return;
-    }
+    if (!open) return;
     const controller = new AbortController();
     sessionAbortRef.current = controller;
-    const initial = reader.getLinksSnapshot();
-    setLinksState({ reader, summary: initial.summary, scanning: initial.scanning });
-    const unsubscribe = reader.subscribeLinks((snapshot) => {
-      if (controller.signal.aborted) return;
-      setLinksState({ reader, summary: snapshot.summary, scanning: snapshot.scanning });
-    });
-    return () => {
-      unsubscribe();
-      controller.abort();
-      if (sessionAbortRef.current === controller) sessionAbortRef.current = null;
-    };
-  }, [open, reader]);
+    return () => controller.abort();
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
     let active = true;
     const signal = sessionAbortRef.current?.signal;
-    const shouldContinue = () => active && !signal?.aborted && generation === getSessionGeneration();
     void (async () => {
       const value = await reader.read(tab, signal);
-      if (!shouldContinue()) return;
+      if (!active || signal?.aborted || generation !== getSessionGeneration()) return;
       setResult({ reader, tab, attempt, value });
       if (value.error) return;
-      await reader.preloadRemaining(tab, shouldContinue, signal);
+      await reader.preloadRemaining(tab, () => active, signal);
     })();
     return () => {
       active = false;
@@ -356,8 +233,8 @@ export function useProjectPreview(project: ProjectDetail, tab: PreviewTab, open:
 
   const visible =
     open && result?.reader === reader && result.tab === tab && result.attempt === attempt ? result.value : null;
-  const linksSummary = open && linksState.reader === reader ? linksState.summary : null;
-  const linksScanning = open && linksState.reader === reader ? linksState.scanning : false;
+  const linksSummary = open ? links.summary : null;
+  const linksScanning = open && links.scanning;
   const resolvedSummary = tab === "links" ? (visible?.summary ?? linksSummary ?? undefined) : visible?.summary;
 
   return {

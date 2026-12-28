@@ -1,7 +1,6 @@
 import type { CheckerFile, CheckerReport, RouteGate } from "@workshop/content";
 import bundleManifest from "@workshop/content/bundle-manifest";
 import {
-  type CheckerFindingLike,
   computeFindingFingerprint,
   type IndexedProjectContent,
   indexProjectContent,
@@ -11,7 +10,7 @@ import {
   type ProjectEntryKind,
 } from "@workshop/domain";
 import type { AdminSubmissionDetail, SubmissionDiff } from "../../api";
-import { type CheckFinding, type CheckReport, isBlockingFinding, parseCheckReport } from "./check-report";
+import { type CheckFinding, type CheckReport, isBlockingFinding, parseCheckFinding } from "./check-report";
 
 export type LocalRecheckAssetKind = "worldbook" | "regex" | "start";
 
@@ -32,9 +31,10 @@ export interface LocalRecheckResult {
   binding: LocalRecheckBinding;
   tier: LocalRecheckTier;
   localGate: RouteGate;
-  report: CheckerReport;
-  parsedReport: CheckReport;
-  contentIndex: IndexedProjectContent | null;
+  engine: CheckerReport["engine"];
+  limited: boolean;
+  indexed: boolean;
+  findings: LocalFinding[];
   fileCount: number;
   checkedAllAssets: boolean;
   metadataGate: string | null;
@@ -83,11 +83,7 @@ export function isSameLocalRecheckBinding(a: LocalRecheckBinding | null, b: Loca
 /**
  * Offer local browser full check as Step 1 for every pending submission.
  */
-export function shouldOfferLocalRecheck(
-  detail: AdminSubmissionDetail | null,
-  _serverReport?: CheckReport | null,
-  _serverRouteGate?: string | null,
-): boolean {
+export function shouldOfferLocalRecheck(detail: AdminSubmissionDetail | null): boolean {
   return Boolean(detail && detail.submission.status === "pending");
 }
 
@@ -119,32 +115,28 @@ function buildQuickApproveReason(report: CheckerReport, manifestHash: string | n
   return `[本地完整复核通过] checker=${report.engine}/${report.policyVersion} manifest=${(manifestHash ?? "").slice(0, 8)} findings=0`;
 }
 
-function buildParsedLocalReport(
-  localReport: CheckerReport,
-  localGate: RouteGate,
-  serverReport: CheckReport | null,
-): CheckReport {
-  const parsed = parseCheckReport({
-    ...localReport,
-    routeGate: localGate,
-    metadata: serverReport?.metadata ?? null,
-  });
-  return (
-    parsed ?? {
-      gate: localReport.gate,
-      audit: localReport.audit,
-      certification: localReport.certification,
-      engine: localReport.engine,
-      parserCompatibility: localReport.parserCompatibility,
-      generatedAt: localReport.generatedAt,
-      routeGate: localGate,
-      metadata: serverReport?.metadata ?? null,
-      files: [],
-      findings: [],
-      removedFindings: [],
-      raw: localReport,
-    }
-  );
+type LocalFinding = CheckFinding & {
+  target: ReturnType<typeof mapFindingToDomainEntryKey>;
+  fingerprint: string | null;
+};
+
+// Resolve each occurrence against the frozen source once, then release the full index.
+export function localFindings(
+  findings: CheckerReport["findings"],
+  index: IndexedProjectContent | null,
+): LocalFinding[] {
+  const rows: LocalFinding[] = [];
+  for (const raw of findings) {
+    const finding = parseCheckFinding(raw);
+    if (!finding) continue;
+    const target = index && mapFindingToDomainEntryKey(raw, index);
+    const fingerprint =
+      target && !isDynamicExecOrIoFinding(raw) && !isRedVariableFinding(raw)
+        ? computeFindingFingerprint(raw, target)
+        : null;
+    rows.push({ ...finding, target, fingerprint });
+  }
+  return rows;
 }
 
 export function classifyLocalRecheck({
@@ -182,9 +174,10 @@ export function classifyLocalRecheck({
     binding,
     tier: isClean ? "clean" : "inspect",
     localGate,
-    report: localReport,
-    parsedReport: buildParsedLocalReport(localReport, localGate, serverReport),
-    contentIndex,
+    engine: localReport.engine,
+    limited: reportHasCheckerLimit(localReport),
+    indexed: contentIndex !== null,
+    findings: localFindings(localReport.findings, contentIndex),
     fileCount,
     checkedAllAssets,
     metadataGate,
@@ -295,15 +288,15 @@ export function canReuseServerBaselineFingerprints({
     diff &&
       diff.previousVersionId !== null &&
       !diffError &&
-      activeResult?.contentIndex &&
+      activeResult?.indexed &&
       diff.findingBaseline.available &&
       diff.findingBaseline.checkerVersionMatches &&
       detail.submission.checkerVersion === localCheckerRevision &&
       Array.isArray(diff.findingBaseline.baselineFingerprints) &&
       serverReport !== null &&
-      serverReport.engine === activeResult.report.engine &&
+      serverReport.engine === activeResult.engine &&
       !reportHasCheckerLimit(serverReport) &&
-      !reportHasCheckerLimit(activeResult.report),
+      !activeResult.limited,
   );
 }
 
@@ -316,17 +309,13 @@ export function canReuseServerBaselineFingerprints({
  * - high-risk capability findings (M1-M4, red-tier VAR1/VAR3) NEVER fold into baselineFindings even on unmodified entries
  */
 export function partitionIncrementalFindings({
-  parsedFindings,
-  rawFindings,
-  contentIndex,
+  findings,
   baselineFingerprints,
   regexSequenceChanged = false,
   changedEntryKeys,
   startPackHeaderChanged = false,
 }: {
-  parsedFindings: readonly CheckFinding[];
-  rawFindings?: readonly CheckerFindingLike[] | null;
-  contentIndex: IndexedProjectContent | null;
+  findings: readonly LocalFinding[];
   baselineFingerprints: ReadonlySet<string>;
   /** When regex scripts were added, deleted, or reordered, keep regex findings in incremental view (fail-open). */
   regexSequenceChanged?: boolean;
@@ -341,20 +330,14 @@ export function partitionIncrementalFindings({
   let baselineBlockingCount = 0;
   let unmappedCount = 0;
 
-  for (let i = 0; i < parsedFindings.length; i += 1) {
-    const parsed = parsedFindings[i]!;
-    const raw =
-      rawFindings && rawFindings.length === parsedFindings.length
-        ? rawFindings[i]!
-        : (parsed as unknown as CheckerFindingLike);
-    const resolved = contentIndex ? mapFindingToDomainEntryKey(raw, contentIndex) : null;
+  for (const parsed of findings) {
+    const { target: resolved, fingerprint } = parsed;
     if (!resolved) {
       unmappedCount += 1;
       incrementalFindings.push(parsed);
       if (isBlockingFinding(parsed)) incrementalBlockingCount += 1;
       continue;
     }
-    const isHighRiskCapability = isDynamicExecOrIoFinding(raw) || isRedVariableFinding(raw);
     const touchesChangedEntry = Boolean(
       changedEntryKeys &&
         (changedEntryKeys.has(`${resolved.carrierKind}:${resolved.entryKey}`) ||
@@ -363,9 +346,8 @@ export function partitionIncrementalFindings({
     const startHeaderAffected = resolved.carrierKind === "start" && startPackHeaderChanged;
     const unsafeRegexCarry =
       resolved.carrierKind === "regex" && (regexSequenceChanged || resolved.entryKey.startsWith("index:"));
-    const fingerprint = computeFindingFingerprint(raw, resolved);
     if (
-      !isHighRiskCapability &&
+      fingerprint !== null &&
       !touchesChangedEntry &&
       !startHeaderAffected &&
       !unsafeRegexCarry &&

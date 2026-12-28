@@ -237,7 +237,7 @@ curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "If-Match: $VERSION" -H '
 | GET `/submissions/:id/files/:kind` | worldbook、regex、start、cover 原始文件；无效 kind 400，文件不存在 404。 |
 | GET `/submissions/:id/diff` | 投稿 diff，不存在 404。 |
 | POST `/submissions/:id/recheck` | 重新排队检查，202；已解决或检查进行中 409。 |
-| POST `/submissions/:id/review` | `adminReviewRequestSchema`，approve 或 reject；拒绝必须有非空理由，客户端 gate 为 `block`、`missing` 或服务端 gate 为 `block` 时批准也必须有非空理由，否则 400。成功 201 `{id,status}`，不存在 404，状态冲突 409。审核界面对人工批准要求至少 8 字说明。 |
+| POST `/submissions/:id/review` | `adminReviewRequestSchema`，approve 或 reject；拒绝必须有非空理由，客户端 gate 为 `block`、`missing` 或服务端 gate 为 `block` 时批准也必须有非空理由，否则 400。成功 201 `{id,status}`，不存在 404，状态冲突 409。审核界面对人工批准要求非空说明，检查失败或无法取得有效服务端门禁时也适用。 |
 | GET `/projects` | `limit`、`cursor`、`search`、`projectType`、`includeDeleted=true`；管理项目列表。 |
 | POST `/projects/:id/restore` | reviewer 或 owner；需 `If-Match: <rowVersion>`；将软删除项目原子恢复为 `deleted_at = NULL` 且强制 `visibility = 'private'`，`row_version` 自增并写审计 `project.restore`。返回 `{ok:true,rowVersion,visibility:"private"}`；未删除 409，版本冲突 412，不存在 404。 |
 | GET `/members` | `limit`、`cursor`；成员列表（含 `bannedAt`、`banReason`）。 |
@@ -301,7 +301,8 @@ D1 与 R2 不跨服务原子：单次 SELECT 无引用不防止删除瞬间重�
 | GET `/assets/*` | ASSETS 绑定提供的前端静态文件，成功为一年 immutable；未配置或不存在 404。 |
 | GET `/api/v1/public-assets/*` | 仅当前公开发布的 cover/gallery；成功默认最多 60 秒，`stale-if-error=0`，CORS `*`；TTL 可配置，设为 0 或非法值时 no-store。权限不满足或对象缺失 404。 |
 | GET `/api/v1/assets/*` | 公开图片也可读取；私有 cover 对作者、owner 及符合待审条件的 reviewer/owner 可见，私有 gallery 对作者或 owner 可见。成功 `private, no-store`、`Vary: Authorization`，无权或不存在 404。 |
-| GET `/`、`/index.html` | `wrangler.jsonc` `run_worker_first` 显式包含 `"/"` 与 `"/index.html"`；Worker 从 `ASSETS` 获取 HTML 并在配置有效 HTTPS `PUBLIC_ASSETS_BASE_URL` 时将该源追加进 CSP `img-src`。维护屏障关闭时网关仍作为纯读返回首页 HTML，前端根据首页 API 的 `503 maintenance` 显示维护提示。 |
+| GET、HEAD `/`、`/index.html` | 首页由 Static Assets 提供。维护期间仍可加载入口，前端根据首页 API 的 `503 maintenance` 显示维护提示。 |
+| GET、HEAD `/projects/:id`、`/collections/:id` | 仅[匹配公开页面路径](../../packages/domain/src/public-page.ts)、明确接受 `text/html` 且 `Sec-Fetch-Dest` 缺省或为 `document` 的请求使用同一首页入口。HEAD 无正文。页面入口可加载不代表作品或合集存在，也不授予读取权限。数据仍由 API 校验。 |
 
 打开嵌入页面与本地安装门禁分离，见 [SillyTavern 宿主协议](host-protocol.md)。服务端 `/projects/:id/acquisitions` 独立校验当前频道、版本及构建令牌，不兼容或未通过客户端构建校验时拒绝且不记获取次数。
 

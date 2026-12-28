@@ -1,4 +1,5 @@
 import type { Requirements } from "@workshop/contracts";
+import { WORKSHOP_LIMITS } from "@workshop/domain";
 import { useEffect, useState } from "react";
 import { api } from "../../api";
 import { keyedItems } from "../../lib/keyedItems";
@@ -7,8 +8,6 @@ import { DETAIL_SECTION_CLASS } from "./detailStyles";
 
 type Target = Requirements["dependencies"][number];
 type Recommended = NonNullable<Requirements["recommended"]>[number];
-
-const MAX_RESOLVED = 50;
 
 /** Collected hard/soft targets, so the whole list resolves in one batch call. */
 function projectTargetIds(value: Requirements): string[] {
@@ -19,8 +18,8 @@ function projectTargetIds(value: Requirements): string[] {
   ]
     .filter((target): target is Extract<Target, { kind: "project" }> => target.kind === "project")
     .map((target) => target.projectId);
-  // The batch endpoint caps at 50; excess targets keep their raw ID.
-  return [...new Set(ids)].slice(0, MAX_RESOLVED);
+  // The batch endpoint caps the batch size; excess targets keep their raw ID.
+  return [...new Set(ids)].slice(0, WORKSHOP_LIMITS.projectBatchMaxIds);
 }
 
 function useProjectTitles(value: Requirements): Record<string, string> {

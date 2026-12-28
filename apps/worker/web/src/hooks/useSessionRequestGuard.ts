@@ -1,34 +1,33 @@
-import { useCallback, useEffect, useMemo, useRef } from "react";
-import { getSessionGeneration } from "../api";
+import { useLayoutEffect, useMemo, useRef } from "react";
+import { getSessionGeneration } from "../lib/session";
 
-export interface RequestGuardToken {
-  isCurrent: () => boolean;
-}
+type RequestToken = { isCurrent: () => boolean };
 
-/** Tracks request generations, unmount state, and auth session changes so stale responses are ignored. */
 export function useSessionRequestGuard() {
-  const generationRef = useRef(0);
-  const mountedRef = useRef(true);
-
-  useEffect(() => {
-    mountedRef.current = true;
+  // null is idle. After unmount even a retained callback cannot issue a valid token.
+  const slot = useRef<RequestToken | null | undefined>(null);
+  useLayoutEffect(() => {
+    if (slot.current === undefined) slot.current = null;
     return () => {
-      mountedRef.current = false;
-      generationRef.current += 1;
+      slot.current = undefined;
     };
   }, []);
 
-  const begin = useCallback((): RequestGuardToken => {
-    const generation = ++generationRef.current;
-    const session = getSessionGeneration();
-    return {
-      isCurrent: () => mountedRef.current && generation === generationRef.current && session === getSessionGeneration(),
-    };
-  }, []);
-
-  const invalidate = useCallback((): void => {
-    generationRef.current += 1;
-  }, []);
-
-  return useMemo(() => ({ begin, invalidate }), [begin, invalidate]);
+  return useMemo(
+    () => ({
+      begin() {
+        const session = getSessionGeneration();
+        const token: RequestToken = {
+          isCurrent: () => slot.current === token && session === getSessionGeneration(),
+        };
+        if (slot.current !== undefined) slot.current = token;
+        return token;
+      },
+      invalidate() {
+        if (slot.current !== undefined) slot.current = null;
+      },
+      active: () => !!slot.current?.isCurrent(),
+    }),
+    [],
+  );
 }

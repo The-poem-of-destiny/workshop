@@ -7,14 +7,30 @@ import type {
   WorldbookTokenEstimateContract,
 } from "@workshop/contracts";
 import type { ProjectSummary } from "../../api";
-import { hasUsableAuthorTokenEstimate } from "./authorTokenEstimateCache";
-import { hasPublishedUpdate } from "./version-match";
+import {
+  type AuthorTokenEstimateCacheMap,
+  hasUsableAuthorTokenEstimate,
+  resolveInstanceAuthorTokenEstimate,
+} from "./authorTokenEstimateCache";
+import { installedVersionState } from "./version-match";
 
-export interface InstalledItem {
-  instance: InstallInstance;
-  project: ProjectSummary | null | undefined;
-  failed: boolean;
-  authorTokenEstimate?: AuthorTokenEstimateContract | null;
+export type InstalledItem = ReturnType<typeof installedItem>;
+
+export function installedItem(
+  instance: InstallInstance,
+  project: ProjectSummary | null | undefined,
+  failed: boolean,
+  cache: AuthorTokenEstimateCacheMap,
+) {
+  const versionState = installedVersionState(instance, project);
+  const online = versionState === "current" ? project?.authorTokenEstimate : null;
+  return {
+    instance,
+    project,
+    failed,
+    versionState,
+    authorTokenEstimate: resolveInstanceAuthorTokenEstimate(instance, online, cache),
+  };
 }
 
 export type InstalledSortKey = "default" | "constant-desc" | "total-desc" | "entries-desc";
@@ -245,40 +261,24 @@ export function computeInstanceShare(
   return { percent: 0, basis: "active" };
 }
 
-export function matchesInstalledFilter(item: InstalledItem, filter: InstalledFilterKey): boolean {
-  switch (filter) {
-    case "all":
-      return true;
-    case "updates":
-      return hasPublishedUpdate(item.instance, item.project);
-    case "local-changed":
-      return item.instance.state === "localChanged";
-    case "legacy":
-      return item.instance.source === "legacy";
-    case "disabled":
-      return isInstanceAllDisabled(item.instance);
-  }
-}
+export const installedFilters: Record<InstalledFilterKey, (item: InstalledItem) => boolean> = {
+  all: () => true,
+  updates: (item) => item.versionState === "update",
+  "local-changed": ({ instance }) => instance.state === "localChanged",
+  legacy: ({ instance }) => instance.source === "legacy",
+  disabled: ({ instance }) => isInstanceAllDisabled(instance),
+};
 
-export function countInstalledFilters(items: readonly InstalledItem[]): Record<InstalledFilterKey, number> {
-  const counts: Record<InstalledFilterKey, number> = {
-    all: items.length,
-    updates: 0,
-    "local-changed": 0,
-    legacy: 0,
-    disabled: 0,
-  };
-  for (const item of items) {
-    if (hasPublishedUpdate(item.instance, item.project)) counts.updates += 1;
-    if (item.instance.state === "localChanged") counts["local-changed"] += 1;
-    if (item.instance.source === "legacy") counts.legacy += 1;
-    if (isInstanceAllDisabled(item.instance)) counts.disabled += 1;
-  }
+export function countInstalledFilters(items: readonly InstalledItem[]) {
+  const counts = { all: items.length, updates: 0, "local-changed": 0, legacy: 0, disabled: 0 };
+  for (const item of items)
+    for (const key of ["updates", "local-changed", "legacy", "disabled"] as const)
+      if (installedFilters[key](item)) counts[key]++;
   return counts;
 }
 
 function defaultPriority(item: InstalledItem): number {
-  if (hasPublishedUpdate(item.instance, item.project)) return 0;
+  if (installedFilters.updates(item)) return 0;
   if (item.failed || item.instance.state === "baselineUnknown") return 1;
   if (item.instance.state === "localChanged") return 2;
   return 3;
@@ -300,26 +300,16 @@ function totalSortScore(item: InstalledItem): number {
 }
 
 export function sortInstalledItems(items: readonly InstalledItem[], sort: InstalledSortKey): InstalledItem[] {
-  const indexed = items.map((item, index) => ({ item, index }));
-  indexed.sort((left, right) => {
-    if (sort === "default") {
-      const diff = defaultPriority(left.item) - defaultPriority(right.item);
-      return diff !== 0 ? diff : left.index - right.index;
+  return [...items].sort((a, b) => {
+    switch (sort) {
+      case "default":
+        return defaultPriority(a) - defaultPriority(b);
+      case "constant-desc":
+        return constantSortScore(b) - constantSortScore(a) || totalSortScore(b) - totalSortScore(a);
+      case "total-desc":
+        return totalSortScore(b) - totalSortScore(a) || constantSortScore(b) - constantSortScore(a);
+      default:
+        return b.instance.entryCount - a.instance.entryCount;
     }
-    if (sort === "constant-desc") {
-      const diff = constantSortScore(right.item) - constantSortScore(left.item);
-      if (diff !== 0) return diff;
-      const totalDiff = totalSortScore(right.item) - totalSortScore(left.item);
-      return totalDiff !== 0 ? totalDiff : left.index - right.index;
-    }
-    if (sort === "total-desc") {
-      const diff = totalSortScore(right.item) - totalSortScore(left.item);
-      if (diff !== 0) return diff;
-      const constDiff = constantSortScore(right.item) - constantSortScore(left.item);
-      return constDiff !== 0 ? constDiff : left.index - right.index;
-    }
-    const diff = right.item.instance.entryCount - left.item.instance.entryCount;
-    return diff !== 0 ? diff : left.index - right.index;
   });
-  return indexed.map(({ item }) => item);
 }

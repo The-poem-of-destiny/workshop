@@ -2,6 +2,7 @@ import { START_ITEM_KIND_LABELS } from "@workshop/domain";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import type { ProjectPreview } from "../../api";
 import { positionLabel } from "./positionLabel";
+import { worldbookStrategy } from "./worldbookPreview";
 
 type EntryBehavior = ProjectPreview["entries"][number]["behavior"];
 
@@ -40,8 +41,7 @@ function buildWorldbookBehavior(behavior: Extract<NonNullable<EntryBehavior>, { 
     typeof behavior.selectiveLogic === "number"
       ? (LEGACY_LOGIC[behavior.selectiveLogic] ?? String(behavior.selectiveLogic))
       : behavior.selectiveLogic;
-  const strategy =
-    behavior.strategy ?? (behavior.constant === true ? "constant" : behavior.constant === false ? "selective" : null);
+  const strategy = worldbookStrategy(behavior);
   const strategyText = strategy === null ? UNSPECIFIED : (STRATEGY_LABELS[strategy] ?? `未知（${strategy}）`);
   const logicText = logic === null ? UNSPECIFIED : (LOGIC_LABELS[logic] ?? `未知（${logic}）`);
   const roleText =

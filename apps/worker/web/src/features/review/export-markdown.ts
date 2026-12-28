@@ -1,4 +1,5 @@
 import type { AdminSubmissionDetail, SubmissionDiff } from "../../api";
+import { describeChanges, KIND_LABELS } from "./changes";
 import {
   bookLabel,
   type CheckFinding,
@@ -95,7 +96,7 @@ function appendReportLines(lines: string[], report: CheckReport, sources: Source
     if (!report.metadata.findings.length) lines.push("- 没有元数据检查项。");
     lines.push("");
   }
-  const links = summarizeExternalLinks(report);
+  const links = summarizeExternalLinks(report.findings);
   if (links.length) {
     lines.push("## 报告中的外部链接", "");
     for (const link of links) {
@@ -123,11 +124,10 @@ function appendDiffLines(lines: string[], diff: SubmissionDiff): void {
     `- finding 基线：${diff.findingBaseline.available ? `${diff.findingBaseline.versionId} / ${diff.findingBaseline.submissionId}` : "无可用基线报告；新增不代表新引入问题"}`,
     "",
   );
-  for (const kind of ["worldbook", "regex", "start"] as const) {
-    const change = diff[kind];
-    const kindTitle = kind === "worldbook" ? "世界书" : kind === "regex" ? "正则" : "开局设定";
+  for (const { kind, group: change, added, modified, deleted, reordered } of describeChanges(diff).groups) {
+    const kindTitle = KIND_LABELS[kind];
     lines.push(
-      `- ${kindTitle}：新增 ${change.added.length} · 修改 ${change.modified.length} · 删除 ${change.deleted.length}${change.reordered?.length ? ` · 调序 ${change.reordered.length}` : ""} · 未变 ${change.unchanged}`,
+      `- ${kindTitle}：新增 ${added} · 修改 ${modified} · 删除 ${deleted}${reordered ? ` · 调序 ${reordered}` : ""} · 未变 ${change.unchanged}`,
     );
     for (const entry of change.reordered ?? []) {
       lines.push(

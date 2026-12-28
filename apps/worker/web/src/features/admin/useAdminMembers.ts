@@ -1,16 +1,19 @@
-import { useEffect, useRef, useState } from "react";
-import { type AdminMember, ApiError, api, formatUserError, subscribeSessionChange } from "../../api";
-import { useAsyncAction } from "../../hooks/useAsyncAction";
-import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
-import { useAdminLoad } from "./useAdminLoad";
-
-type Role = "member" | "reviewer" | "owner";
+import type { Role } from "@workshop/contracts";
+import { useState } from "react";
+import { type AdminMember, ApiError, api, formatUserError } from "../../api";
+import { useLatestRead } from "../../hooks/useLatestRead";
+export type MemberAction =
+  { kind: "role"; member: AdminMember; role: Role } | { kind: "ban"; member: AdminMember; banned: boolean };
 
 const ROLE_LABELS: Record<Role, string> = {
   member: "成员",
   reviewer: "审核员",
   owner: "站长",
 };
+
+export function memberRoleLabel(role: string): string {
+  return ROLE_LABELS[role as Role] ?? role;
+}
 
 function roleErrorMessage(value: unknown): string {
   if (value instanceof ApiError) {
@@ -28,119 +31,56 @@ type AdminMembersOptions = { onError: (message: string) => void; onNotice: (mess
 export function useAdminMembers({ onError, onNotice }: AdminMembersOptions) {
   const [members, setMembers] = useState<AdminMember[]>([]);
   const [memberCursor, setMemberCursor] = useState<string | null>(null);
-  const [memberLoadingMore, setMemberLoadingMore] = useState(false);
   const [memberRoleFilter, setMemberRoleFilter] = useState<"all" | Role>("all");
   const [memberError, setMemberError] = useState<string | null>(null);
-  const [pendingRole, setPendingRole] = useState<{ member: AdminMember; role: Role } | null>(null);
-  const { busy: roleBusy, run: runRole } = useAsyncAction();
-  const [pendingBan, setPendingBan] = useState<{ member: AdminMember; banned: boolean } | null>(null);
-  const [banReason, setBanReason] = useState("");
-  const { busy: banBusy, run: runBan } = useAsyncAction();
-  const memberLoadingRef = useRef(false);
-  const { begin: beginMemberLoad, invalidate: invalidateMemberLoad } = useSessionRequestGuard();
-
-  useEffect(() => {
-    return subscribeSessionChange(() => {
-      invalidateMemberLoad();
-      memberLoadingRef.current = false;
-      setMemberLoadingMore(false);
-    });
-  }, [invalidateMemberLoad]);
-
-  const load = useAdminLoad(
-    () => {
-      invalidateMemberLoad();
-      memberLoadingRef.current = false;
-      setMemberLoadingMore(false);
-      return api.adminMembers();
-    },
-    (list) => {
-      setMembers(list.items);
+  const { load, state, run, active } = useLatestRead(
+    { input: undefined },
+    (cursor: string | undefined) => api.adminMembers(cursor),
+    (list, cursor) => {
+      setMembers((previous) => {
+        if (!cursor) return list.items;
+        const seen = new Set(previous.map((item) => item.id));
+        return [...previous, ...list.items.filter((item) => !seen.has(item.id))];
+      });
       setMemberCursor(list.nextCursor);
     },
+    (cause, cursor) => {
+      if (!cursor) return;
+      const message = `成员加载失败：${formatUserError(cause)}`;
+      setMemberError(message);
+      onError(message);
+    },
   );
-
-  async function loadMoreMembers(): Promise<void> {
-    if (!memberCursor || memberLoadingRef.current) return;
-    const req = beginMemberLoad();
-    memberLoadingRef.current = true;
-    setMemberLoadingMore(true);
+  function loadMoreMembers() {
+    if (!memberCursor || active()) return;
+    setMemberError(null);
+    return run(memberCursor);
+  }
+  async function commit(action: MemberAction, banReason: string, current: () => boolean) {
+    const { member } = action;
+    const name = member.globalName || member.username;
     try {
-      const result = await api.adminMembers(memberCursor);
-      if (!req.isCurrent()) return;
-      setMembers((previous) => {
-        const seen = new Set(previous.map((item) => item.id));
-        return [...previous, ...result.items.filter((item) => !seen.has(item.id))];
-      });
-      setMemberCursor(result.nextCursor);
-    } catch (value) {
-      if (!req.isCurrent()) return;
-      const msg = `成员加载失败：${formatUserError(value)}`;
-      onError(msg);
-      setMemberError(msg);
-    } finally {
-      if (req.isCurrent()) {
-        memberLoadingRef.current = false;
-        setMemberLoadingMore(false);
+      let patch: Partial<AdminMember>;
+      let message: string;
+      if (action.kind === "role") {
+        await api.adminSetRole(member.id, action.role);
+        patch = { role: action.role };
+        message = `已将 ${name} 的角色改为${ROLE_LABELS[action.role]}。`;
+      } else {
+        const { banned } = action;
+        const reason = banned && banReason.trim();
+        const result = await api.adminSetBan(member.id, { banned, ...(reason ? { reason } : {}) });
+        patch = { bannedAt: result.bannedAt, banReason: result.banReason };
+        message = banned ? `已封禁成员 ${name}。` : `已解封成员 ${name}。`;
       }
+      if (!current()) return;
+      setMembers((previous) => previous.map((item) => (item.id === member.id ? { ...item, ...patch } : item)));
+      setMemberError(null);
+      onNotice(message);
+    } catch (value) {
+      if (current()) setMemberError(action.kind === "role" ? roleErrorMessage(value) : formatUserError(value));
     }
   }
-  function requestRoleChange(member: AdminMember, role: Role): void {
-    if (role === member.role) return;
-    setMemberError(null);
-    setPendingRole({ member, role });
-  }
-
-  async function confirmRoleChange(): Promise<void> {
-    if (!pendingRole) return;
-    const { member, role } = pendingRole;
-    await runRole(async (isCurrent) => {
-      try {
-        await api.adminSetRole(member.id, role);
-        if (!isCurrent()) return;
-        setMembers((previous) => previous.map((item) => (item.id === member.id ? { ...item, role } : item)));
-        setMemberError(null);
-        setPendingRole(null);
-        onNotice(`已将 ${member.globalName || member.username} 的角色改为${ROLE_LABELS[role]}。`);
-      } catch (value) {
-        if (!isCurrent()) return;
-        setMemberError(roleErrorMessage(value));
-        setPendingRole(null);
-      }
-    });
-  }
-  function requestBanChange(member: AdminMember, banned: boolean): void {
-    setMemberError(null);
-    setBanReason("");
-    setPendingBan({ member, banned });
-  }
-
-  async function confirmBanChange(): Promise<void> {
-    if (!pendingBan) return;
-    const { member, banned } = pendingBan;
-    const reason = banned ? banReason.trim() || undefined : undefined;
-    await runBan(async (isCurrent) => {
-      try {
-        const result = await api.adminSetBan(member.id, { banned, ...(reason ? { reason } : {}) });
-        if (!isCurrent()) return;
-        setMembers((previous) =>
-          previous.map((item) =>
-            item.id === member.id ? { ...item, bannedAt: result.bannedAt, banReason: result.banReason } : item,
-          ),
-        );
-        setMemberError(null);
-        setPendingBan(null);
-        setBanReason("");
-        const name = member.globalName || member.username;
-        onNotice(banned ? `已封禁成员 ${name}。` : `已解封成员 ${name}。`);
-      } catch (value) {
-        if (!isCurrent()) return;
-        setMemberError(formatUserError(value));
-        setPendingBan(null);
-      }
-    });
-  }
-
   const visibleMembers =
     memberRoleFilter === "all" ? members : members.filter((member) => member.role === memberRoleFilter);
   return {
@@ -148,21 +88,11 @@ export function useAdminMembers({ onError, onNotice }: AdminMembersOptions) {
     memberRoleFilter,
     setMemberRoleFilter,
     memberError,
-    requestRoleChange,
-    requestBanChange,
     memberCursor,
-    memberLoadingMore,
+    memberLoadingMore: state.stage === "busy" && !state.initial,
     loadMoreMembers,
-    pendingRole,
-    roleBusy,
-    confirmRoleChange,
-    setPendingRole,
-    pendingBan,
-    banReason,
-    setBanReason,
-    banBusy,
-    confirmBanChange,
-    setPendingBan,
+    clearError: () => setMemberError(null),
+    commit,
     load,
   };
 }

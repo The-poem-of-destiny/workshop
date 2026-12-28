@@ -1,4 +1,3 @@
-import type { AdminProject } from "../../api";
 import { Alert } from "../../components/ui/alert";
 import { Badge, projectTypeBadgeClass } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
@@ -14,7 +13,7 @@ import {
   ADMIN_ROW_DANGER_BTN_CLASS,
   ADMIN_SECTION_TITLE_CLASS,
 } from "./adminStyles";
-import type { useAdminProjects } from "./useAdminProjects";
+import type { ProjectAction, useAdminProjects } from "./useAdminProjects";
 
 export function AdminProjects({
   projects,
@@ -26,24 +25,10 @@ export function AdminProjects({
   projectBusy,
   projectError,
   onOpenProject,
-  onToggleVisibility,
-  onToggleArchive,
-  onDeleteProject,
-  onRestoreProject,
-}: {
-  projects: ReturnType<typeof useAdminProjects>["projects"];
-  projectSearch: ReturnType<typeof useAdminProjects>["projectSearch"];
-  setProjectSearch: ReturnType<typeof useAdminProjects>["setProjectSearch"];
-  includeDeleted: boolean;
-  reloadAfterDelete: () => Promise<void>;
-  searchProjects: (includeDeleted?: boolean) => Promise<void>;
-  projectBusy: boolean;
-  projectError: ReturnType<typeof useAdminProjects>["projectError"];
+  onAction,
+}: ReturnType<typeof useAdminProjects> & {
   onOpenProject?: (projectId: string) => void;
-  onToggleVisibility: (project: AdminProject) => void;
-  onToggleArchive: (project: AdminProject) => void;
-  onDeleteProject: (project: AdminProject) => void;
-  onRestoreProject: (project: AdminProject) => void;
+  onAction: (action: ProjectAction) => void;
 }) {
   return (
     <Card className={ADMIN_CARD_CLASS}>
@@ -121,59 +106,46 @@ export function AdminProjects({
                     </Badge>
                   ))}
                 </span>
-                {project.deletedAt ? (
-                  <div className="flex flex-wrap items-center gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {canOpen ? (
                     <Button
                       type="button"
                       size="sm"
                       className={ADMIN_ROW_BTN_CLASS}
-                      onClick={() => onRestoreProject(project)}
+                      onClick={() => onOpenProject?.(project.id)}
                     >
-                      恢复项目
+                      查看详情
                     </Button>
-                  </div>
-                ) : (
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    {canOpen ? (
+                  ) : null}
+                  {!project.deletedAt && project.publishedVersionId ? (
+                    <>
                       <Button
                         type="button"
                         size="sm"
                         className={ADMIN_ROW_BTN_CLASS}
-                        onClick={() => onOpenProject?.(project.id)}
+                        onClick={() => onAction({ kind: "visibility", project })}
                       >
-                        查看详情
+                        {project.visibility === "public" ? "设为私有" : "恢复公开"}
                       </Button>
-                    ) : null}
-                    {project.publishedVersionId ? (
-                      <>
-                        <Button
-                          type="button"
-                          size="sm"
-                          className={ADMIN_ROW_BTN_CLASS}
-                          onClick={() => onToggleVisibility(project)}
-                        >
-                          {project.visibility === "public" ? "设为私有" : "恢复公开"}
-                        </Button>
-                        <Button
-                          type="button"
-                          size="sm"
-                          className={ADMIN_ROW_BTN_CLASS}
-                          onClick={() => onToggleArchive(project)}
-                        >
-                          {project.archivedAt ? "取消归档" : "归档"}
-                        </Button>
-                      </>
-                    ) : null}
-                    <Button
-                      type="button"
-                      size="sm"
-                      className={ADMIN_ROW_DANGER_BTN_CLASS}
-                      onClick={() => onDeleteProject(project)}
-                    >
-                      删除
-                    </Button>
-                  </div>
-                )}
+                      <Button
+                        type="button"
+                        size="sm"
+                        className={ADMIN_ROW_BTN_CLASS}
+                        onClick={() => onAction({ kind: "archive", project })}
+                      >
+                        {project.archivedAt ? "取消归档" : "归档"}
+                      </Button>
+                    </>
+                  ) : null}
+                  <Button
+                    type="button"
+                    size="sm"
+                    className={project.deletedAt ? ADMIN_ROW_BTN_CLASS : ADMIN_ROW_DANGER_BTN_CLASS}
+                    onClick={() => onAction({ kind: project.deletedAt ? "restore" : "delete", project })}
+                  >
+                    {project.deletedAt ? "恢复项目" : "删除"}
+                  </Button>
+                </div>
               </div>
             </div>
           );

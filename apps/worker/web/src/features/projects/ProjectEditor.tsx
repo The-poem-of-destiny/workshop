@@ -28,10 +28,8 @@ export function ProjectEditor(props: ProjectEditorProps) {
     badges,
     onBack,
     onPreview,
-    onWithdrawAndEdit,
-    onWithdrawOnly,
     visibilityRecovery,
-    onNewVersion,
+    confirmNewVersion,
   } = props;
   const wrapperRef = useRef<HTMLDivElement | null>(null);
   const topBarRef = useSyncStickyTopBarHeight(wrapperRef);
@@ -46,27 +44,29 @@ export function ProjectEditor(props: ProjectEditorProps) {
       <EditorTopBar
         headerRef={topBarRef}
         title={state.form.title.trim() || entry.project.title}
-        badges={badges}
-        statusTone={state.status.tone}
-        statusText={state.status.text}
+        badges={state.refreshReason ? null : badges}
+        statusTone={state.refreshReason ? "bg-warning" : state.status.tone}
+        statusText={state.refreshReason?.title ?? state.status.text}
         hasError={state.metadataInvalid}
         onLocateError={state.feedback.locate}
         readiness={state.readiness}
         onOpenReadiness={() => state.setReadinessOpen(true)}
-        subtitle={state.subtitle}
+        subtitle={state.refreshReason ? "核对项目资料后即可查看最新版本和发布状态" : state.subtitle}
         activeTab={state.activeTab}
         dirtyTabs={state.dirtyTabs.all}
         tabBadge={state.tabBadge}
         readOnly={state.readOnly}
-        anyBusy={state.anyBusy}
+        anyBusy={state.writeState.disabled}
         actions={state.topActions}
         hasUnsavedDraftChanges={state.hasUnsavedDraftChanges}
-        showPreview={Boolean(entry.project.visibility === "public" && entry.project.publishedVersionId)}
+        showPreview={
+          !state.refreshReason && Boolean(entry.project.visibility === "public" && entry.project.publishedVersionId)
+        }
         onBack={onBack}
         onPreview={onPreview}
-        onSave={() => void state.save()}
-        onNewVersion={onNewVersion}
-        onCreateFirstVersion={() => void state.actions.createFirstVersion()}
+        onSave={() => void state.actions.save()}
+        onNewVersion={() => void state.actions.createVersion(confirmNewVersion)}
+        onCreateFirstVersion={() => void state.actions.createVersion()}
         onSubmit={state.actions.submit}
         onSelectTab={state.selectTab}
       />
@@ -76,7 +76,7 @@ export function ProjectEditor(props: ProjectEditorProps) {
           activeTab={state.activeTab}
           dirtyTabs={state.dirtyTabs.all}
           tabBadge={state.tabBadge}
-          publicStatusLabel={resolvePublicStatusLabel(entry.project)}
+          publicStatusLabel={state.refreshReason ? null : resolvePublicStatusLabel(entry.project)}
           isPublicLive={Boolean(entry.project.publishedVersionId && entry.project.visibility === "public")}
           draftVersionLabel={state.draftVersionLabel}
           onSelectTab={state.selectTab}
@@ -85,7 +85,12 @@ export function ProjectEditor(props: ProjectEditorProps) {
           {!canAuthor ? <AuthorGuildNotice communityInviteUrl={communityInviteUrl} /> : null}
           <ProjectStatusBanner
             entry={entry}
-            busy={state.anyBusy}
+            projectRefresh={
+              state.refreshReason
+                ? { ...state.refreshReason, loading: Boolean(props.refreshing), refresh: props.onRefresh }
+                : undefined
+            }
+            busy={state.writeState.disabled}
             canAuthor={canAuthor}
             visibilityStale={visibilityRecovery.stale}
             onPublish={() => {
@@ -93,8 +98,8 @@ export function ProjectEditor(props: ProjectEditorProps) {
               state.setVisibilityOpen(true);
             }}
             onOpenArchiveManage={openArchiveManage}
-            onWithdrawAndEdit={onWithdrawAndEdit}
-            onWithdrawOnly={onWithdrawOnly}
+            onWithdrawAndEdit={canAuthor ? () => state.actions.requestWithdrawal("edit") : undefined}
+            onWithdrawOnly={() => state.actions.requestWithdrawal("only")}
           />
           <EditorTabContent state={state} inputs={props} />
         </div>
@@ -137,14 +142,18 @@ function EditorOverlays({ state, inputs }: { state: ProjectEditorState; inputs: 
   return (
     <>
       {state.recovery ? (
-        <RecoveryFooter recovery={state.recovery} writing={state.writing} retryAllowed={canAuthor && !state.readOnly} />
+        <RecoveryFooter
+          recovery={state.recovery}
+          writing={state.writing}
+          retryAllowed={canAuthor && (!state.readOnly || state.recovery.resumeOnly)}
+        />
       ) : canAuthor ? (
         <>
           {state.readiness ? (
             <SubmissionReadinessDialog
               open={state.readinessOpen}
               readiness={state.readiness}
-              busy={state.anyBusy}
+              busy={state.writeState.disabled}
               onAction={handleReadinessAction}
               onRefreshCheck={() => state.refreshCheck()}
               onOpenSubmit={actions.submit}
@@ -155,7 +164,7 @@ function EditorOverlays({ state, inputs }: { state: ProjectEditorState; inputs: 
             isFirstPublication={!entry.project.publishedVersionId}
             check={state.check}
             readiness={state.readiness}
-            busy={state.anyBusy}
+            writeState={state.writeState}
             metadataDirty={state.metadataDirty}
             metadataInvalid={state.metadataInvalid}
             metadataIssue={state.metadataIssue}
@@ -165,13 +174,10 @@ function EditorOverlays({ state, inputs }: { state: ProjectEditorState; inputs: 
             inventory={state.inventory}
             projectTitle={form.title}
             versionLabel={form.versionLabel}
-            checking={state.checkingFiles || state.checkPending}
             pendingCover={Boolean(state.cover.pending)}
             pendingGallery={state.galleryPending}
             pendingFileLabels={state.pendingFileLabels}
-            fileError={Boolean(assets.worldbookError || assets.regexError || assets.startError)}
-            frozen={state.readOnly}
-            hasWorkingVersion={Boolean(state.workingVersionId)}
+            fileError={assets.fileError}
             replacementWarning={state.confirm ? replacementWarning(entry, form.versionLabel) : null}
             confirm={state.confirm}
             onJumpToMetadataIssue={issueFocus.jumpToMetadataIssue}
@@ -179,36 +185,21 @@ function EditorOverlays({ state, inputs }: { state: ProjectEditorState; inputs: 
             onJumpToCheck={() => issueFocus.focusTabField("release", "editor-sec-check")}
             onJumpToVariables={() => issueFocus.focusTabField("advanced", "editor-sec-variables")}
             onJumpToVisuals={() => selectTab("visuals")}
-            onConfirm={() => void actions.sendSubmission()}
+            onConfirm={() => {
+              if (state.confirm) void actions.sendSubmission();
+            }}
             onCancel={() => state.setConfirm(false)}
           />
         </>
       ) : null}
 
-      <EditorWithdrawalDialog
-        open={state.pendingWithdraw !== null}
-        busy={state.busy}
+      <WithdrawalDialog
+        action={actions.pendingWithdraw?.action}
+        writeState={state.writeState}
         onReload={visibilityRecovery.reload}
         onConfirm={actions.confirmWithdrawSubmission}
-        onCancel={() => state.setPendingWithdraw(null)}
+        onCancel={actions.cancelWithdrawal}
       />
     </>
-  );
-}
-
-function EditorWithdrawalDialog(props: {
-  open: boolean;
-  busy: boolean;
-  onReload: () => Promise<boolean>;
-  onConfirm: () => Promise<void>;
-  onCancel: () => void;
-}) {
-  return (
-    <WithdrawalDialog
-      {...props}
-      title="撤回审核提交"
-      description="确定撤回本次提交吗？撤回后该版本不会发布，线上已发布版本保持不变。"
-      confirmLabel="确认撤回"
-    />
   );
 }

@@ -1,5 +1,4 @@
 import type { InstallPreview } from "@workshop/contracts";
-import type { ConflictProjectRequirements } from "@workshop/domain/conflict-detection";
 import { extractLegacyTitleRelations, hasDestinedMetaOverride } from "@workshop/domain/destined-meta";
 import { stripWorkshopEntryWrapper } from "@workshop/domain/worldbook-format";
 
@@ -15,13 +14,7 @@ function firstNonEmptyString(...values: unknown[]): string {
  * Determine whether an uninstalling project declared any `override` relations
  * (so we can show a gentle reminder to re-enable overridden base items in Worldbook Manager).
  */
-export function hasOverrideRelationInPreview(
-  preview: InstallPreview,
-  requirements?: ConflictProjectRequirements | null,
-): boolean {
-  if (requirements?.conflicts?.some((item) => item.mode === "override")) {
-    return true;
-  }
+export function hasOverrideRelationInPreview(preview: InstallPreview): boolean {
   for (let i = 0; i < preview.changes.length; i += 1) {
     const change = preview.changes[i]!;
     if (change.kind !== "worldbook" || !change.before) continue;

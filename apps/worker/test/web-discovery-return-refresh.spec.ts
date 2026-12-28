@@ -1,21 +1,19 @@
 import { describe, expect, it } from "vitest";
 import {
-  canRefreshDiscoveryOnReturn,
-  canRefreshDiscoveryPeriodically,
-  DISCOVERY_PERIODIC_REFRESH_MS,
+  canRefreshDiscovery,
   discoveryFreshUntil,
   discoveryNextPeriodicRefreshAt,
   needsFreshDiscovery,
-} from "../web/src/shell/discoveryReturnRefresh";
+} from "../web/src/features/catalogue/discoveryReturnRefresh";
 
 describe("Discovery refresh on return", () => {
   it("honors the response deadline and coalesces focus/visibility while a read is pending", () => {
     const read = { pending: false, freshUntil: discoveryFreshUntil(0, 61_000) };
-    expect(canRefreshDiscoveryOnReturn(read, 60_999, "visible")).toBe(false);
-    expect(canRefreshDiscoveryOnReturn(read, 61_000, "hidden")).toBe(false);
-    expect(canRefreshDiscoveryOnReturn(read, 61_000, "visible")).toBe(true);
+    expect(canRefreshDiscovery(read.pending, read.freshUntil, 60_999, "visible")).toBe(false);
+    expect(canRefreshDiscovery(read.pending, read.freshUntil, 61_000, "hidden")).toBe(false);
+    expect(canRefreshDiscovery(read.pending, read.freshUntil, 61_000, "visible")).toBe(true);
     read.pending = true;
-    expect(canRefreshDiscoveryOnReturn(read, 61_000, "visible")).toBe(false);
+    expect(canRefreshDiscovery(read.pending, read.freshUntil, 61_000, "visible")).toBe(false);
   });
 
   it("keeps discovery confirmation required when publication and return reads coincide or overlap", () => {
@@ -33,16 +31,9 @@ describe("Discovery refresh on return", () => {
     const settledAt = 10_000;
     const freshUntil = discoveryFreshUntil(settledAt, settledAt + 181_000);
     const nextPeriodicRefreshAt = discoveryNextPeriodicRefreshAt(settledAt, freshUntil);
-    expect(nextPeriodicRefreshAt).toBe(settledAt + DISCOVERY_PERIODIC_REFRESH_MS);
+    expect(nextPeriodicRefreshAt).toBe(settledAt + 3_600_000);
 
-    const read = { pending: false, nextPeriodicRefreshAt };
-    expect(canRefreshDiscoveryPeriodically(read, nextPeriodicRefreshAt - 1, "visible")).toBe(false);
-    expect(canRefreshDiscoveryPeriodically(read, nextPeriodicRefreshAt, "hidden")).toBe(false);
-    expect(canRefreshDiscoveryPeriodically(read, nextPeriodicRefreshAt, "visible")).toBe(true);
-    read.pending = true;
-    expect(canRefreshDiscoveryPeriodically(read, nextPeriodicRefreshAt, "visible")).toBe(false);
-
-    const longerCache = settledAt + DISCOVERY_PERIODIC_REFRESH_MS + 30_000;
+    const longerCache = settledAt + 3_600_000 + 30_000;
     expect(discoveryNextPeriodicRefreshAt(settledAt, longerCache)).toBe(longerCache);
   });
 });

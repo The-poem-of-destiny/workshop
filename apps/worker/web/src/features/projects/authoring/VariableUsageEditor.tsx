@@ -11,9 +11,10 @@ import {
   type VariableAccess,
   type VariableScope,
   type VariableUsageEntry,
+  type VariableWriteRisk,
   variableEntryKey,
 } from "@workshop/domain";
-import { clsx } from "clsx";
+
 import { ChevronRight } from "lucide-react";
 import { useRef, useState } from "react";
 import { Badge } from "../../../components/ui/badge";
@@ -21,30 +22,28 @@ import { Button } from "../../../components/ui/button";
 import { FieldError, FieldHint } from "../../../components/ui/field";
 import { Input } from "../../../components/ui/input";
 import { Select } from "../../../components/ui/select";
-import { variableRiskBadgeLabel, variableRiskBadgeTone } from "../variableRiskLabels";
+import { SCOPE_LABELS, VariableFacts } from "../ProjectVariableUsage";
 import { VariableDeclarationSuggestions } from "./VariableDeclarationSuggestions";
 import type { VariableDeclarationPreview } from "./variableDeclarationPreview";
 
-const SCOPE_LABELS: Record<VariableScope, string> = {
-  stat_data: "角色状态",
-  chat: "对话变量",
-  message: "消息变量",
-  global: "全局变量",
-};
 const CONTROL_CHAR_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/;
-
-const displayPath = (entry: Pick<VariableUsageEntry, "scope" | "path">) =>
-  entry.path !== "*"
-    ? entry.path
-    : entry.scope === "stat_data"
-      ? "全部游戏状态（*）"
-      : `${SCOPE_LABELS[entry.scope]}（*）`;
 
 const cleanEntry = ({ note, clearContainer, ...rest }: VariableUsageEntry): VariableUsageEntry => ({
   ...rest,
   ...(note ? { note } : {}),
   ...(clearContainer ? { clearContainer: true } : {}),
 });
+
+function combinedRisk(entry: VariableUsageEntry, match?: VariableUsageEntry) {
+  return classifyVariableWriteRisk({
+    ...entry,
+    clearContainer: Boolean(entry.clearContainer || match?.clearContainer),
+  });
+}
+
+function isConfirmedWide(risk: VariableWriteRisk | null) {
+  return risk?.tier === "high_yellow" || risk?.tier === "yellow";
+}
 
 function upsertEntries(current: VariableUsageContract, targets: readonly VariableUsageEntry[]) {
   const byKey = new Map<string, VariableUsageEntry>();
@@ -145,15 +144,6 @@ export function VariableUsageEditor({
   const savedByKey = new Map(value.entries.map((e) => [variableEntryKey(e), e]));
   const pendingConfirms = ready ? preview.highYellowConfirmations.length + preview.yellowConfirmations.length : 0;
 
-  const isConfirmedWide = (entry: VariableUsageEntry) => {
-    if (entry.source !== "manual") return false;
-    const risk = classifyVariableWriteRisk({
-      ...entry,
-      clearContainer: Boolean(entry.clearContainer || extractedByKey.get(variableEntryKey(entry))?.clearContainer),
-    });
-    return risk?.tier === "high_yellow" || risk?.tier === "yellow";
-  };
-
   // Single unified list of author-managed entries: confirmed Yellow/High-Yellow + manual supplements
   // (legacy noted auto entries only surface once preview is ready so unconfirmed auto writes can't be promoted).
   const authorEntries = value.entries.filter(
@@ -246,36 +236,15 @@ export function VariableUsageEditor({
           </div>
           <ul className="m-0 divide-y divide-border/70 overflow-hidden rounded-lg border border-border bg-surface p-0 list-none">
             {authorEntries.map((entry) => {
-              const confirmed = isConfirmedWide(entry);
               const extractedMatch = extractedByKey.get(variableEntryKey(entry));
-              const risk = classifyVariableWriteRisk({
-                ...entry,
-                clearContainer: Boolean(entry.clearContainer || extractedMatch?.clearContainer),
-              });
+              const risk = combinedRisk(entry, extractedMatch);
+              const confirmed = entry.source === "manual" && isConfirmedWide(risk);
               const canToggleAccess = !confirmed && entry.source === "manual" && extractedMatch?.access !== "write";
               return (
                 <li key={variableEntryKey(entry)} className="grid gap-1.5 px-3.5 py-2.5 text-xs">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex min-w-0 flex-wrap items-center gap-2">
-                      <span
-                        className={clsx(
-                          "w-7 shrink-0 text-[11px] font-medium",
-                          entry.access === "write" ? "text-warning" : "text-dim",
-                        )}
-                      >
-                        {entry.access === "write" ? "修改" : "读取"}
-                      </span>
-                      <code className="rounded bg-surface-muted px-1.5 py-0.5 font-mono text-xs text-ink [overflow-wrap:anywhere]">
-                        {displayPath(entry)}
-                      </code>
-                      {entry.scope !== "stat_data" ? (
-                        <span className="text-[11px] text-dim">{SCOPE_LABELS[entry.scope]}</span>
-                      ) : null}
-                      {risk ? (
-                        <Badge tone={variableRiskBadgeTone(risk)} size="xs">
-                          {variableRiskBadgeLabel(risk)}
-                        </Badge>
-                      ) : null}
+                      <VariableFacts entry={entry} risk={risk} showScope />
                     </div>
                     <div className="flex shrink-0 items-center gap-1">
                       {canToggleAccess ? (
@@ -356,29 +325,12 @@ export function VariableUsageEditor({
                     {group.entries.map((entry) => {
                       const key = variableEntryKey(entry);
                       const saved = savedByKey.get(key);
-                      const risk = classifyVariableWriteRisk({
-                        ...entry,
-                        clearContainer: Boolean(entry.clearContainer || saved?.clearContainer),
-                      });
-                      const confirmed = Boolean(saved && isConfirmedWide(saved));
+                      const risk = combinedRisk(entry, saved);
+                      const confirmed =
+                        saved?.source === "manual" && isConfirmedWide(combinedRisk(saved, extractedByKey.get(key)));
                       return (
                         <li key={key} className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
-                          <span
-                            className={clsx(
-                              "w-7 shrink-0 text-[11px] font-medium",
-                              entry.access === "write" ? "text-warning" : "text-dim",
-                            )}
-                          >
-                            {entry.access === "write" ? "修改" : "读取"}
-                          </span>
-                          <code className="rounded bg-surface-muted px-1.5 py-0.5 font-mono text-xs text-ink [overflow-wrap:anywhere]">
-                            {displayPath(entry)}
-                          </code>
-                          {risk ? (
-                            <Badge tone={variableRiskBadgeTone(risk)} size="xs">
-                              {variableRiskBadgeLabel(risk)}
-                            </Badge>
-                          ) : null}
+                          <VariableFacts entry={entry} risk={risk} />
                           {risk?.tier === "red" ? <span className="text-[11px] text-danger">转人工审核</span> : null}
                           {confirmed ? (
                             <Badge tone="accent" size="xs">

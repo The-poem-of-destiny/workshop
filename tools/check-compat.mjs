@@ -98,7 +98,7 @@ function collectFilesByExt(dir, ext) {
     .map((name) => join(dir, name));
 }
 
-// These views have their own DeferredView error boundary in WorkshopWorkspaces.
+// These views have their own DeferredView error boundary.
 // New dynamic entries stay strict until their recovery path has been verified.
 const DEFERRED_VIEWS = new Set([
   "src/features/projects/CreateProject.tsx",

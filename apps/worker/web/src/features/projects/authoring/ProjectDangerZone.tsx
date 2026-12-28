@@ -1,11 +1,14 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { ApiError, type AuthorProject, api, formatUserError, getSessionGeneration } from "../../../api";
 import { Button } from "../../../components/ui/button";
 import { ConfirmDialog } from "../../../components/ui/confirm-dialog";
 import { Input } from "../../../components/ui/input";
-import { type EditorRefresh, noteWrite, outcomeUnknown, readDraft } from "./draftWrite";
+import { outcomeUnknown } from "../../../lib/api-errors";
+import { type EditorRefresh, noteWrite, readDraft, sendDraftWrite } from "./draftWrite";
+import type { EditorWriteState } from "./editorState";
 
 import { useActionConflict } from "./useActionConflict";
+import { useRowConfirmation } from "./useEditorSync";
 
 export type VisibilityRecovery = {
   stale: boolean;
@@ -73,6 +76,36 @@ function archivePrompt(conflict: string | null, archived: boolean, isPublic: boo
   };
 }
 
+// The exact title and publication warning belong to the list snapshot.
+// Saving a draft alone cannot refresh those details.
+function guardProjectActions(
+  listed: number,
+  rowVersion: number,
+  { disabled: writeDisabled, inFlight }: EditorWriteState,
+  onRefresh: () => Promise<void>,
+) {
+  const needsSnapshot = listed !== rowVersion;
+  return {
+    inFlight,
+    disabled: writeDisabled || needsSnapshot,
+    snapshotNotice:
+      needsSnapshot && !inFlight ? (
+        <div role="status" className="text-compact text-muted">
+          {listed < rowVersion ? (
+            <>
+              项目状态还未同步，请先核对最新标题和发布状态。
+              <Button type="button" variant="secondary" disabled={writeDisabled} onClick={() => void onRefresh()}>
+                刷新项目状态
+              </Button>
+            </>
+          ) : (
+            "项目已有更新。请保留未保存的内容，返回「我的项目」重新打开后核对。"
+          )}
+        </div>
+      ) : null,
+  };
+}
+
 export function ProjectDangerZone({
   canAuthor = true,
   entry,
@@ -82,7 +115,7 @@ export function ProjectDangerZone({
   setVisibilityOpen,
   open,
   onOpenChange,
-  busy,
+  writeState,
   setBusy,
   onRowVersionChange,
   onRefresh,
@@ -97,7 +130,7 @@ export function ProjectDangerZone({
   setVisibilityOpen: (open: boolean) => void;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
-  busy: boolean;
+  writeState: EditorWriteState;
   setBusy: (busy: boolean) => void;
   onRowVersionChange: (version: number) => void;
   onRefresh: (change?: EditorRefresh) => Promise<void>;
@@ -105,7 +138,7 @@ export function ProjectDangerZone({
   onError: (message: string) => void;
 }) {
   const [visibilityError, setVisibilityError] = useState<{ message: string; retryable: boolean } | null>(null);
-  const [archiveOpen, setArchiveOpen] = useState(false);
+  const [archiveOpen, setArchiveOpen] = useRowConfirmation(rowVersion, entry, onNotice);
   const [archiveMinimumVersion, setArchiveMinimumVersion] = useState(rowVersion);
   const archiveConflict = useActionConflict(
     async () => {
@@ -115,11 +148,21 @@ export function ProjectDangerZone({
     },
     () => setArchiveOpen(false),
   );
-  const [deleteOpen, setDeleteOpen] = useState(false);
   const [confirmTitle, setConfirmTitle] = useState("");
+  const [deleteOpen, setDeleteOpen] = useRowConfirmation(rowVersion, entry, onNotice);
   const [deleteIssue, setDeleteIssue] = useState<string | null>(null);
   const confirmInputId = useId();
+  useEffect(() => {
+    if (!visibilityOpen) setVisibilityError(null);
+    if (!deleteOpen) setConfirmTitle("");
+  }, [visibilityOpen, deleteOpen]);
 
+  const { disabled, inFlight, snapshotNotice } = guardProjectActions(
+    entry.rowVersion,
+    rowVersion,
+    writeState,
+    onRefresh,
+  );
   const isPublic = entry.project.visibility === "public";
   const isArchived = Boolean(entry.project.archivedAt);
   const hasPublished = Boolean(entry.project.publishedVersionId);
@@ -140,11 +183,13 @@ export function ProjectDangerZone({
   );
 
   async function toggleArchive(): Promise<void> {
-    if (busy) return;
+    if (!archiveOpen || disabled) return;
     if (archiveConflict.message) return archiveConflict.reload();
     setBusy(true);
     try {
-      const result = await api.setArchive(entry.project.id, rowVersion, nextArchived);
+      const result = await sendDraftWrite(entry.project.id, rowVersion, () =>
+        api.setArchive(entry.project.id, rowVersion, nextArchived),
+      );
       onRowVersionChange(result.rowVersion);
       setArchiveOpen(false);
       onNotice(nextArchived ? "作品已归档。" : "已取消归档。");
@@ -168,7 +213,7 @@ export function ProjectDangerZone({
   }
 
   async function toggleVisibility(): Promise<void> {
-    if (busy || !canAuthor || !hasPublished || blocked) return;
+    if (!visibilityOpen || disabled || !canAuthor || !hasPublished || blocked) return;
     setBusy(true);
     setVisibilityError(null);
     try {
@@ -179,7 +224,9 @@ export function ProjectDangerZone({
         }
         return;
       }
-      const result = await api.setVisibility(entry.project.id, rowVersion, nextVisibility);
+      const result = await sendDraftWrite(entry.project.id, rowVersion, () =>
+        api.setVisibility(entry.project.id, rowVersion, nextVisibility),
+      );
       onRowVersionChange(result.rowVersion);
       closeVisibility();
       onNotice(nextVisibility === "private" ? "已设为仅自己可见（已从公开列表隐藏）。" : "已公开展示。");
@@ -203,7 +250,7 @@ export function ProjectDangerZone({
   }
 
   async function confirmDeleteProject(): Promise<void> {
-    if (busy || (!deleteIssue && confirmTitle.trim() !== entry.project.title)) return;
+    if (!deleteOpen || disabled || (!deleteIssue && confirmTitle.trim() !== entry.project.title)) return;
     const session = getSessionGeneration();
     setBusy(true);
     try {
@@ -223,7 +270,11 @@ export function ProjectDangerZone({
         );
         return;
       }
-      await api.deleteProject(entry.project.id, rowVersion);
+      const settle = noteWrite(entry.project.id, rowVersion);
+      await api.deleteProject(entry.project.id, rowVersion).catch((reason: unknown) => {
+        if (!outcomeUnknown(reason)) settle();
+        throw reason;
+      });
       if (session !== getSessionGeneration()) return;
       setDeleteOpen(false);
       setConfirmTitle("");
@@ -236,7 +287,6 @@ export function ProjectDangerZone({
         setDeleteIssue("暂时无法核对。请稍后再试，核对不会删除项目。");
         return;
       }
-      noteWrite(entry.project.id, rowVersion);
       setDeleteIssue(
         outcomeUnknown(reason)
           ? "未收到删除结果。请先核对项目，不要重复删除。"
@@ -259,6 +309,7 @@ export function ProjectDangerZone({
         项目可见性与危险操作
       </summary>
       <div className="mt-3.5 grid gap-3.5">
+        {snapshotNotice}
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-border bg-surface p-3.5">
           <div className="min-w-0 flex-1">
             <strong className="text-sm font-semibold text-ink">
@@ -273,7 +324,7 @@ export function ProjectDangerZone({
             </p>
           </div>
           {hasPublished && canAuthor ? (
-            <Button type="button" variant="secondary" disabled={busy} onClick={() => setVisibilityOpen(true)}>
+            <Button type="button" variant="secondary" disabled={disabled} onClick={() => setVisibilityOpen(true)}>
               {stale ? "刷新项目" : isPublic ? "设为仅自己可见" : "公开展示"}
             </Button>
           ) : null}
@@ -300,7 +351,7 @@ export function ProjectDangerZone({
             <Button
               type="button"
               variant="secondary"
-              disabled={busy || (!isArchived && hasPendingSubmission)}
+              disabled={disabled || (!isArchived && hasPendingSubmission)}
               onClick={() => setArchiveOpen(true)}
             >
               {archiveLabel}
@@ -318,7 +369,7 @@ export function ProjectDangerZone({
           <Button
             type="button"
             variant="destructive"
-            disabled={busy}
+            disabled={disabled}
             onClick={() => {
               setConfirmTitle("");
               setDeleteOpen(true);
@@ -342,9 +393,9 @@ export function ProjectDangerZone({
         confirmLabel={
           stale ? "刷新项目" : `${visibilityError?.retryable ? "重试" : "确认"}${isPublic ? "隐藏" : "公开"}`
         }
-        confirmDisabled={blocked}
-        busy={busy}
-        onConfirm={() => void toggleVisibility()}
+        confirmDisabled={disabled || blocked}
+        busy={inFlight}
+        onConfirm={() => void writeState.begin(toggleVisibility)}
         onCancel={closeVisibility}
       >
         {message ? (
@@ -357,8 +408,9 @@ export function ProjectDangerZone({
       <ConfirmDialog
         open={archiveOpen}
         {...archiveDialog}
-        busy={busy || archiveConflict.loading}
-        onConfirm={() => void toggleArchive()}
+        busy={inFlight || archiveConflict.loading}
+        confirmDisabled={disabled}
+        onConfirm={() => void writeState.begin(toggleArchive)}
         // Closing the modal keeps the known conflict. Reopening is still read-only.
         onCancel={() => setArchiveOpen(false)}
       >
@@ -379,9 +431,9 @@ export function ProjectDangerZone({
         open={deleteOpen}
         {...deletePrompt(!!deleteIssue, hasPublished, canAuthor && isPublic, deleteScope)}
         danger={!deleteIssue}
-        busy={busy}
-        confirmDisabled={!deleteIssue && confirmTitle.trim() !== entry.project.title}
-        onConfirm={() => void confirmDeleteProject()}
+        busy={inFlight}
+        confirmDisabled={disabled || (!deleteIssue && confirmTitle.trim() !== entry.project.title)}
+        onConfirm={() => void writeState.begin(confirmDeleteProject)}
         onCancel={() => {
           setDeleteOpen(false);
           setConfirmTitle("");
@@ -401,7 +453,7 @@ export function ProjectDangerZone({
               type="text"
               value={confirmTitle}
               placeholder={entry.project.title}
-              disabled={busy}
+              disabled={disabled}
               onChange={(event) => setConfirmTitle(event.target.value)}
             />
           </label>

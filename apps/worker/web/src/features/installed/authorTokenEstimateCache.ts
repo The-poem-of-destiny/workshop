@@ -1,7 +1,6 @@
 import type { AuthorTokenEstimateContract, InstallInstance, TokenRangeContract } from "@workshop/contracts";
 import { parseAuthorTokenEstimate, projectAuthorTokenEstimateSummary } from "@workshop/domain";
-import type { ProjectSummary } from "../../api";
-import { isInstalledVersionCurrent } from "./version-match";
+import { isRecord } from "../../lib/isRecord";
 
 const CACHE_STORAGE_KEY = "cw_author_token_estimates_v1";
 const MAX_CACHE_ENTRIES = 500;
@@ -12,10 +11,6 @@ interface StoredCachePayload {
 }
 
 export type AuthorTokenEstimateCacheMap = Record<string, AuthorTokenEstimateContract>;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 
 // Installed-list stats and localStorage cache only consume top-level `constant`/`peak` summary
 // ranges; validate with the authoritative parser first and explicitly drop per-entry `entries`.
@@ -80,16 +75,6 @@ function writeCacheStore(items: AuthorTokenEstimateCacheMap, storage?: Pick<Stor
   }
 }
 
-export function readCachedAuthorTokenEstimate(
-  projectId: string,
-  version: string,
-  storage?: Pick<Storage, "getItem"> | null,
-): AuthorTokenEstimateContract | null {
-  if (!projectId || !version || version === "unknown") return null;
-  const store = readAuthorTokenEstimateCache(storage);
-  return store[cacheKey(projectId, version)] ?? null;
-}
-
 export function writeCachedAuthorTokenEstimates(
   updates: ReadonlyArray<{
     projectId: string;
@@ -128,12 +113,6 @@ export function writeCachedAuthorTokenEstimate(
   writeCachedAuthorTokenEstimates([{ projectId, version, estimate }], storage);
 }
 
-function isStorageReader(
-  value: Pick<Storage, "getItem"> | AuthorTokenEstimateCacheMap | null | undefined,
-): value is Pick<Storage, "getItem"> {
-  return Boolean(value && typeof (value as Pick<Storage, "getItem">).getItem === "function");
-}
-
 /**
  * Resolves the author-provided token estimate for a specific installed version:
  * 1. Host-persisted estimate on the installed instance record (exact version).
@@ -142,21 +121,14 @@ function isStorageReader(
  */
 export function resolveInstanceAuthorTokenEstimate(
   instance: InstallInstance,
-  project: ProjectSummary | null | undefined,
-  storageOrCache?: Pick<Storage, "getItem"> | AuthorTokenEstimateCacheMap | null,
+  sameVersionEstimate: AuthorTokenEstimateContract | null | undefined,
+  cache: AuthorTokenEstimateCacheMap,
 ): AuthorTokenEstimateContract | null {
   const fromHost = normalizeAuthorTokenEstimate(instance.authorTokenEstimate);
   if (fromHost) return fromHost;
   const cached =
-    storageOrCache && !isStorageReader(storageOrCache)
-      ? instance.projectId && instance.version && instance.version !== "unknown"
-        ? (storageOrCache[cacheKey(instance.projectId, instance.version)] ?? null)
-        : null
-      : readCachedAuthorTokenEstimate(instance.projectId, instance.version, storageOrCache);
-  if (cached) return cached;
-  if (project && isInstalledVersionCurrent(instance, project)) {
-    const fromProject = normalizeAuthorTokenEstimate(project.authorTokenEstimate);
-    if (fromProject) return fromProject;
-  }
-  return null;
+    instance.projectId && instance.version && instance.version !== "unknown"
+      ? cache[cacheKey(instance.projectId, instance.version)]
+      : null;
+  return cached ?? normalizeAuthorTokenEstimate(sameVersionEstimate);
 }

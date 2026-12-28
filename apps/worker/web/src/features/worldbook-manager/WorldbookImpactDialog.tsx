@@ -10,6 +10,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "../../components/ui/dialog";
+import type { NameLabels } from "../../lib/worldbookNames";
 import { formatRelationModeLabel, type LinkedToggleSuggestion, worldbookEntryKey } from "./worldbookManagerModel";
 
 export interface PendingImpactModalState {
@@ -20,6 +21,7 @@ export interface PendingImpactModalState {
 
 export function WorldbookImpactDialog({
   impactModal,
+  bookLabels,
   checkedSuggestions,
   saving,
   onToggleSuggestion,
@@ -27,6 +29,7 @@ export function WorldbookImpactDialog({
   onConfirm,
 }: {
   impactModal: PendingImpactModalState | null;
+  bookLabels: NameLabels;
   checkedSuggestions: ReadonlySet<string>;
   saving: boolean;
   onToggleSuggestion: (key: string, checked: boolean) => void;
@@ -42,7 +45,7 @@ export function WorldbookImpactDialog({
               <DialogTitle>保存前安全确认</DialogTitle>
               <DialogDescription>本次开关调整涉及核心保护或关联条目，请核对后再保存。</DialogDescription>
             </DialogHeader>
-            <DialogBody className="flex flex-col gap-3 px-5 py-4 text-compact">
+            <DialogBody className="flex flex-col gap-3 px-5 py-4 text-compact [overflow-wrap:anywhere]">
               {impactModal.impact.protectedCoreDisabled.length > 0 ? (
                 <div className="rounded-lg border border-danger-border bg-danger-soft p-3 text-xs text-danger">
                   <strong>即将关闭 {impactModal.impact.protectedCoreDisabled.length} 条本体核心保护条目</strong>
@@ -52,7 +55,7 @@ export function WorldbookImpactDialog({
                   <ul className="m-0 list-disc pl-4 text-ink">
                     {impactModal.impact.protectedCoreDisabled.map((item) => (
                       <li key={worldbookEntryKey(item.bookName, item.uid)}>
-                        {item.name}（{item.bookName}）
+                        {item.name}（{bookLabels.display(item.bookName)}）
                       </li>
                     ))}
                   </ul>
@@ -65,7 +68,7 @@ export function WorldbookImpactDialog({
                   <ul className="mt-1 mb-0 list-disc pl-4 text-ink">
                     {impactModal.impact.multiCoreEnabled.map((item) => (
                       <li key={worldbookEntryKey(item.bookName, item.uid)}>
-                        {item.name}（{item.bookName}）
+                        {item.name}（{bookLabels.display(item.bookName)}）
                       </li>
                     ))}
                   </ul>
@@ -142,7 +145,7 @@ export function WorldbookImpactDialog({
                         onChange={(event) => onToggleSuggestion(item.key, event.target.checked)}
                       />
                       <span>
-                        {item.label}（{item.bookName}）
+                        {item.label}（{bookLabels.display(item.bookName)}）
                       </span>
                     </label>
                   ))}

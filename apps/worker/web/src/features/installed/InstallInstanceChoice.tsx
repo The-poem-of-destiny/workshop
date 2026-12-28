@@ -1,3 +1,4 @@
+import type { InstallInstance } from "@workshop/contracts";
 import type { ProjectSummary } from "../../api";
 import { Button } from "../../components/ui/button";
 import {
@@ -9,32 +10,25 @@ import {
   DialogHeader,
   DialogTitle,
 } from "../../components/ui/dialog";
-import type { InstalledItem } from "./Installed";
 import { installedCopyChoices } from "./installReview";
-import { isInstalledVersionUnknown } from "./version-match";
 
 export function InstallInstanceChoice({
   instanceChoice,
   setInstanceChoice,
   installing,
   installBlock,
-  prepareInstall,
-  instanceOperation,
-  installedItems,
+  begin,
+  copiesFor,
 }: {
   instanceChoice: { project: ProjectSummary; action: "update" | "uninstall" } | null;
   setInstanceChoice: (value: { project: ProjectSummary; action: "update" | "uninstall" } | null) => void;
   installing: boolean;
   installBlock: string | null;
-  prepareInstall: (project: ProjectSummary, action?: "install" | "update", instanceId?: string) => Promise<void>;
-  instanceOperation: (item: InstalledItem, action: "uninstall" | "migrate") => void;
-  installedItems: InstalledItem[];
+  begin: (action: "uninstall" | "update", project: ProjectSummary, source: InstallInstance) => Promise<void>;
+  copiesFor: (projectId: string) => readonly InstallInstance[];
 }) {
   const choices = instanceChoice
-    ? installedCopyChoices(
-        installedItems.filter((item) => item.instance.projectId === instanceChoice.project.id),
-        instanceChoice.project,
-      )
+    ? installedCopyChoices(copiesFor(instanceChoice.project.id), instanceChoice.project)
     : [];
   return (
     <Dialog
@@ -54,25 +48,20 @@ export function InstallInstanceChoice({
         </DialogHeader>
         <DialogBody className="flex flex-col gap-2 px-5 py-3">
           {installBlock ? <p role="status">{installBlock}</p> : null}
-          {choices.map(({ item, label }) => (
+          {choices.map(({ instance, versionState, label }) => (
             <Button
-              key={item.instance.instanceId}
+              key={instance.instanceId}
               variant="secondary"
               className="h-auto! min-h-10 shrink-0 justify-start! py-2 text-left"
               disabled={installing || Boolean(installBlock)}
               onClick={() => {
                 if (!instanceChoice) return;
-                if (instanceChoice.action === "uninstall") instanceOperation(item, "uninstall");
-                else void prepareInstall(instanceChoice.project, "update", item.instance.instanceId);
+                void begin(instanceChoice.action, instanceChoice.project, instance);
               }}
             >
               <span className="min-w-0 whitespace-normal [overflow-wrap:anywhere]">
-                {instanceChoice?.action === "uninstall"
-                  ? "卸载"
-                  : isInstalledVersionUnknown(item.instance)
-                    ? "应用当前版"
-                    : "更新"}
-                ：{label}
+                {instanceChoice?.action === "uninstall" ? "卸载" : versionState === "unknown" ? "应用当前版" : "更新"}：
+                {label}
               </span>
             </Button>
           ))}

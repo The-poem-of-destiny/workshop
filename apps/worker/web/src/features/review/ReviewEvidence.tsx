@@ -1,9 +1,10 @@
-import { memo } from "react";
+import { memo, useMemo } from "react";
 import type { AdminSubmissionDetail, SubmissionDiff } from "../../api";
+import { formatDateTime } from "../../lib/formatDateTime";
 import { keyedItems } from "../../lib/keyedItems";
 import { Markdown } from "../../lib/markdown";
 import { CheckReportSection } from "./CheckReportView";
-import { countChangedFields } from "./ContentComparison";
+import { type Changes, describeChanges, KIND_LABELS } from "./changes";
 import { type CheckReport, gateLabels } from "./check-report";
 import { LazyDetails } from "./LazyDetails";
 import { LocalRecheckPanel } from "./LocalRecheckPanel";
@@ -30,13 +31,6 @@ const kindLabels: Record<EvidenceKind, string> = {
 const FACT_CELL = "min-w-0 py-2.5 pr-3.5";
 const FACT_DT = "text-xs text-muted";
 const FACT_DD = "mt-0.5 ml-0 text-compact text-ink [overflow-wrap:anywhere]";
-
-function formatDate(value: string): string {
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime())
-    ? value
-    : parsed.toLocaleString("zh-CN", { dateStyle: "medium", timeStyle: "short" });
-}
 
 function SubmissionMetadataDetails({ detail, routeGate }: { detail: AdminSubmissionDetail; routeGate: string | null }) {
   return (
@@ -77,7 +71,7 @@ function SubmissionMetadataDetails({ detail, routeGate }: { detail: AdminSubmiss
           </div>
           <div className={FACT_CELL}>
             <dt className={FACT_DT}>提交时间</dt>
-            <dd className={FACT_DD}>{formatDate(detail.submission.submittedAt)}</dd>
+            <dd className={FACT_DD}>{formatDateTime(detail.submission.submittedAt)}</dd>
           </div>
           <div className={FACT_CELL}>
             <dt className={FACT_DT}>提交版本</dt>
@@ -188,24 +182,18 @@ function SubmissionFilesDetails({
   );
 }
 
-function buildIncrementalChangeChips(diff: SubmissionDiff): string[] {
+function buildIncrementalChangeChips({ diff, metadata, groups }: Changes): string[] {
   const chips: string[] = [];
-  const metaCount = countChangedFields(diff.metadata.before, diff.metadata.after);
+  const metaCount = metadata.changedFields.length;
   if (metaCount > 0) chips.push(`基本资料 ${metaCount} 项变更`);
   if (diff.cover.changed) chips.push("封面已变更");
-  const kindLabelsShort: Record<"worldbook" | "regex" | "start", string> = {
-    worldbook: "世界书",
-    regex: "正则",
-    start: "开局设定",
-  };
-  for (const kind of ["worldbook", "regex", "start"] as const) {
-    const group = diff[kind];
+  for (const { kind, added, modified, deleted, reordered } of groups) {
     const parts: string[] = [];
-    if (group.added.length > 0) parts.push(`+${group.added.length}`);
-    if (group.modified.length > 0) parts.push(`~${group.modified.length}`);
-    if (group.deleted.length > 0) parts.push(`-${group.deleted.length}`);
-    if ((group.reordered?.length ?? 0) > 0) parts.push(`调序 ${group.reordered!.length}`);
-    if (parts.length > 0) chips.push(`${kindLabelsShort[kind]} ${parts.join(" ")}`);
+    if (added > 0) parts.push(`+${added}`);
+    if (modified > 0) parts.push(`~${modified}`);
+    if (deleted > 0) parts.push(`-${deleted}`);
+    if (reordered > 0) parts.push(`调序 ${reordered}`);
+    if (parts.length > 0) chips.push(`${KIND_LABELS[kind]} ${parts.join(" ")}`);
   }
   if (chips.length === 0) chips.push("内容与资料均与公开基线一致");
   return chips;
@@ -249,8 +237,9 @@ export const ReviewEvidence = memo(function ReviewEvidence({
   onNotice: (message: string) => void;
 }) {
   const metadataFindings = report?.metadata?.findings ?? [];
-  const isIncremental = Boolean(diff && diff.previousVersionId !== null);
-  const changeChips = diff && isIncremental ? buildIncrementalChangeChips(diff) : [];
+  const changes = useMemo(() => (diff ? describeChanges(diff) : null), [diff]);
+  const isIncremental = changes?.incremental;
+  const changeChips = changes && isIncremental ? buildIncrementalChangeChips(changes) : [];
 
   if (loadingDetail) {
     return (
@@ -337,7 +326,7 @@ export const ReviewEvidence = memo(function ReviewEvidence({
           <p className="mb-0 mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-0.5 text-xs text-muted">
             <span>作者：{detail.project.author.name}</span>
             <span>·</span>
-            <span>{formatDate(detail.submission.submittedAt)}</span>
+            <span>{formatDateTime(detail.submission.submittedAt)}</span>
             <span>·</span>
             <span>{detail.project.visibility === "public" ? "已公开" : "未公开"}</span>
             <span>·</span>
@@ -401,7 +390,6 @@ export const ReviewEvidence = memo(function ReviewEvidence({
         diff={diff}
         diffError={diffError}
         serverReport={report}
-        serverRouteGate={routeGate}
         checking={checking}
         busy={busy}
         onOpenDecision={onOpenDecision}
@@ -409,7 +397,7 @@ export const ReviewEvidence = memo(function ReviewEvidence({
         onNotice={onNotice}
       />
 
-      <ReviewDiff diff={diff} diffError={diffError} />
+      <ReviewDiff changes={changes} diffError={diffError} />
 
       <div className="mt-4 grid gap-2.5">
         <SubmissionMetadataDetails detail={detail} routeGate={routeGate} />
@@ -437,7 +425,7 @@ export const ReviewEvidence = memo(function ReviewEvidence({
               routeGate={routeGate}
               checkError={detail.submission.checkError}
               reportCleanedAt={detail.submission.reportCleanedAt}
-              checkedAt={detail.submission.checkedAt ? formatDate(detail.submission.checkedAt) : null}
+              checkedAt={detail.submission.checkedAt ? formatDateTime(detail.submission.checkedAt) : null}
               checkerVersion={detail.submission.checkerVersion}
             />
           )}

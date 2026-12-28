@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  migrateLocalJson,
   migrateParsedJson,
   parseMigrationSource,
   serializeMigrationOutput,
@@ -26,7 +25,7 @@ describe("official toolbox format migrator", () => {
       },
     };
 
-    const result = migrateLocalJson(JSON.stringify(input), {
+    const result = migrateParsedJson(input, {
       kind: "worldbook",
       direction: "to-new",
       prefixMode: "strip",
@@ -39,7 +38,9 @@ describe("official toolbox format migrator", () => {
     expect(result.suggestedFileName).toBe("ice-song-新版格式.json");
     expect(result.warnings).toEqual([]);
 
-    const out = JSON.parse(result.outputJson) as { entries: Record<string, Record<string, unknown>> };
+    const out = JSON.parse(serializeMigrationOutput(result.output)) as {
+      entries: Record<string, Record<string, unknown>>;
+    };
     expect(Object.keys(out.entries)).toEqual(["0"]);
     expect(out.entries["0"]?.comment).toBe("[DLC][世界与事件][冰之歌]序章");
     expect(out.entries["0"]?.content).toBe("正文内容");
@@ -68,7 +69,7 @@ describe("official toolbox format migrator", () => {
       ],
     };
 
-    const result = migrateLocalJson(JSON.stringify(input), {
+    const result = migrateParsedJson(input, {
       kind: "worldbook",
       direction: "to-legacy",
       prefixMode: "workshop",
@@ -79,7 +80,7 @@ describe("official toolbox format migrator", () => {
     expect(result.suggestedFileName).toBe("pack-旧版兼容.json");
     expect(result.changedEntries).toBe(3);
 
-    const out = JSON.parse(result.outputJson) as { entries: Array<Record<string, unknown>> };
+    const out = JSON.parse(serializeMigrationOutput(result.output)) as { entries: Array<Record<string, unknown>> };
     expect(out.entries[0]?.name).toBe("[WS][DLC][扩展][命运抽卡]主规则");
     expect(out.entries[0]?.content).toBe("规则正文");
     expect(out.entries[1]?.name).toBe("[WS][DLC][角色][薇薇拉]角色档案");
@@ -108,13 +109,13 @@ describe("official toolbox format migrator", () => {
       },
     ];
 
-    const result = migrateLocalJson(JSON.stringify(input), {
+    const result = migrateParsedJson(input, {
       kind: "worldbook",
       direction: "to-legacy",
       prefixMode: "strip",
     });
 
-    const out = JSON.parse(result.outputJson) as Array<{ content: string }>;
+    const out = JSON.parse(serializeMigrationOutput(result.output)) as Array<{ content: string }>;
     expect(out[0]?.content).toBe("正文A");
     expect(out[1]?.content).not.toContain("workshop_entry");
     expect(out[1]?.content).toContain("custom_meta");
@@ -138,33 +139,31 @@ describe("official toolbox format migrator", () => {
       },
     ];
 
-    const toNew = migrateLocalJson(JSON.stringify(input), {
+    const toNew = migrateParsedJson(input, {
       kind: "regex",
       direction: "to-new",
       prefixMode: "workshop",
     });
     expect(toNew.removedInternalEntries).toEqual(["内部记录"]);
-    const newOut = JSON.parse(toNew.outputJson) as Array<Record<string, unknown>>;
+    const newOut = JSON.parse(serializeMigrationOutput(toNew.output)) as Array<Record<string, unknown>>;
     expect(newOut).toHaveLength(1);
     expect(newOut[0]?.scriptName).toBe("[工坊]状态栏美化");
     expect("id" in newOut[0]!).toBe(false);
     expect(newOut[0]?.extensions).toEqual({ custom: 1 });
 
-    const toLegacy = migrateLocalJson(toNew.outputJson, {
+    const toLegacy = migrateParsedJson(parseMigrationSource(serializeMigrationOutput(toNew.output)), {
       kind: "regex",
       direction: "to-legacy",
       prefixMode: "strip",
     });
-    const legacyOut = JSON.parse(toLegacy.outputJson) as Array<Record<string, unknown>>;
+    const legacyOut = JSON.parse(serializeMigrationOutput(toLegacy.output)) as Array<Record<string, unknown>>;
     expect(legacyOut[0]?.scriptName).toBe("状态栏美化");
   });
 
   it("throws a clear error on invalid JSON or unsupported structure", () => {
+    expect(() => parseMigrationSource("{bad json")).toThrow(/JSON 解析失败/);
     expect(() =>
-      migrateLocalJson("{bad json", { kind: "worldbook", direction: "to-new", prefixMode: "workshop" }),
-    ).toThrow(/JSON 解析失败/);
-    expect(() =>
-      migrateLocalJson('{"hello":"world"}', { kind: "worldbook", direction: "to-new", prefixMode: "workshop" }),
+      migrateParsedJson({ hello: "world" }, { kind: "worldbook", direction: "to-new", prefixMode: "workshop" }),
     ).toThrow(/无法识别世界书 JSON 结构/);
   });
 });
@@ -176,9 +175,9 @@ it("preserves namesake private notes and text between separate comments", () => 
       { name: "B", content: "<%# poem-workshop-meta:v1-start\n{} %>KEEP\n<%# note\npoem-workshop-meta:v1-end %>" },
     ],
   };
-  const out = migrateLocalJson(JSON.stringify(input), { kind: "worldbook", direction: "to-new", prefixMode: "strip" });
+  const out = migrateParsedJson(input, { kind: "worldbook", direction: "to-new", prefixMode: "strip" });
   expect(out.removedInternalEntries).toEqual([]);
-  const entries = JSON.parse(out.outputJson).entries;
+  const entries = JSON.parse(serializeMigrationOutput(out.output)).entries;
   expect(entries[0].content).toBe("my note");
   expect(entries[1].content).toContain("KEEP");
 });
@@ -201,7 +200,21 @@ it("reuses a single parsed source across option changes without mutating it and 
   expect(asWorkshop.diffs[0]?.afterName).toBe("[工坊][DLC][角色][甲]档案");
   expect(asStripped.diffs[0]?.afterName).toBe("[DLC][角色][甲]档案");
   expect(asLegacy.diffs[0]?.afterName).toBe("[WS][DLC][角色][甲]档案");
-  expect(serializeMigrationOutput(asStripped.output)).toBe(
-    migrateLocalJson(sourceText, { kind: "worldbook", direction: "to-new", prefixMode: "strip" }).outputJson,
-  );
+  const expected = {
+    entries: [
+      { uid: 0, comment: "[DLC][角色][甲]档案", content: "正文" },
+      { uid: 1, comment: "[DLC][世界与事件][乙]说明", content: "内容" },
+    ],
+  };
+  expect(serializeMigrationOutput(asStripped.output)).toBe(JSON.stringify(expected, null, 2) + "\n");
+});
+
+it("caps table rows without truncating the download or its warnings", () => {
+  const tail = { comment: "[WS]尾部", content: "poem-workshop-meta:" };
+  const source = [null, ...Array.from({ length: 80 }, () => ({ comment: "普通" })), tail];
+  const result = migrateParsedJson(source, { kind: "worldbook", direction: "to-new", prefixMode: "strip" });
+  expect(result.diffs).toHaveLength(80);
+  expect(result.totalEntries).toBe(81);
+  expect(result.warnings[0]).toContain("尾部");
+  expect(JSON.parse(serializeMigrationOutput(result.output))[80].content).toBe(tail.content);
 });

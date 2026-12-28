@@ -380,7 +380,7 @@ export function EditorTopBar({
           {actions.kind === "draft" ? (
             <button
               type="button"
-              disabled={actions.saveDisabled}
+              disabled={!hasUnsavedDraftChanges || actions.saveDisabled}
               onClick={onSave}
               className={clsx(
                 "inline-flex h-8 shrink-0 items-center rounded-[7px] border px-3 text-compact font-medium transition-colors disabled:opacity-50 sm:h-9 sm:px-3.5",
@@ -393,10 +393,10 @@ export function EditorTopBar({
             </button>
           ) : null}
 
-          {actions.kind === "new" ? (
+          {actions.kind === "new" || actions.kind === "fork" ? (
             <button
               type="button"
-              disabled={actions.disabled}
+              disabled={actions.kind === "new" ? actions.disabled : actions.saveDisabled}
               onClick={onNewVersion}
               className={EDITOR_PRIMARY_BTN_CLASS}
             >
@@ -412,7 +412,8 @@ export function EditorTopBar({
             >
               创建首个版本
             </button>
-          ) : actions.kind === "draft" ? (
+          ) : null}
+          {actions.kind === "draft" || actions.kind === "fork" ? (
             <button
               type="button"
               disabled={actions.reviewDisabled}
@@ -453,7 +454,7 @@ export function EditorSidebar({
   activeTab: EditorTabId;
   dirtyTabs: ReadonlySet<EditorTabId>;
   tabBadge: (id: EditorTabId) => string | null;
-  publicStatusLabel: string;
+  publicStatusLabel: string | null;
   isPublicLive: boolean;
   draftVersionLabel: string;
   onSelectTab: (id: EditorTabId) => void;
@@ -497,7 +498,13 @@ export function EditorSidebar({
         </div>
       </nav>
 
-      <div className="flex flex-col gap-2.5 rounded-[10px] border border-white/[0.09] bg-surface p-4 text-xs">
+      <div
+        className={
+          publicStatusLabel === null
+            ? "hidden"
+            : "flex flex-col gap-2.5 rounded-[10px] border border-white/[0.09] bg-surface p-4 text-xs"
+        }
+      >
         <div className="font-semibold text-ink">版本状态对照</div>
         <div className="flex items-center justify-between gap-2 text-muted">
           <span>线上公开</span>
@@ -549,7 +556,7 @@ export function RecoveryFooter({
             onClick={() => void recovery.verify()}
             disabled={writing}
           >
-            {recovery.submit ? "核对送审结果" : "核对上传结果"}
+            {recovery.verifyLabel}
           </button>
           {recovery.retry && retryAllowed ? (
             <button
@@ -558,7 +565,7 @@ export function RecoveryFooter({
               disabled={writing}
               className="inline-flex h-9 items-center rounded-[7px] border border-white/[0.16] bg-surface-raised px-3.5 text-compact font-medium text-ink transition-colors hover:border-white/[0.26] hover:bg-[#2a303f] disabled:opacity-50"
             >
-              {recovery.submit ? "重试送审" : "重试上传"}
+              {recovery.retryLabel}
             </button>
           ) : null}
         </div>

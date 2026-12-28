@@ -1,50 +1,37 @@
 import { clsx } from "clsx";
 import { Bot, Plus, RefreshCcw } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  type AuthorProject,
-  api,
-  formatUserErrorDetail,
-  type ProjectSummary,
-  type ReportRequiredError,
-  withErrorPrefix,
-} from "../../api";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { ProjectSummary, ReportRequiredError } from "../../api";
 import { useConfirm } from "../../components/ui/confirm-dialog";
 import { InlineErrorBanner, LoadErrorPanel } from "../../components/ui/error-state";
-import { AuthorProjectRow, PROGRESS_LABELS, ProjectBadges, usePrivateCoverUrls } from "./AuthorProjectRow";
-import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
-import type { EditorTabId } from "./authoring/editorState";
-import type { useCoverWrites } from "./authoring/useCoverWrites";
-import { WithdrawalDialog } from "./authoring/WithdrawalDialog";
-import { CollectionsManager } from "./CollectionsManager";
-import { ProjectEditor } from "./ProjectEditor";
-import { countProjects, filterProjects, type Progress, projectState, type Visibility } from "./projectList";
-import { metadataPayload, projectForm } from "./projectMetadata";
-import { useProjectList } from "./useProjectList";
 import {
-  WS_ACTIONS,
+  WorkspaceActions,
+  WorkspaceHeading,
   WS_BTN,
   WS_EMPTY,
-  WS_HEADING,
   WS_INPUT,
-  WS_KICKER,
   WS_PRIMARY_BTN,
   WS_STATE,
-  WS_TITLE,
-} from "./workspaceStyles";
+} from "../../components/ui/workspace-styles";
+import { CollectionsManager } from "../collections/CollectionsManager";
+import { AuthorProjectRow, PROGRESS_LABELS, ProjectBadges, usePrivateCoverUrls } from "./AuthorProjectRow";
+import { AuthorGuildNotice } from "./authoring/AuthorGuildNotice";
+import type { useCoverWrites } from "./authoring/useCoverWrites";
+import { ProjectEditor } from "./ProjectEditor";
+import { countProjects, filterProjects, type Progress, type Visibility } from "./projectList";
+import { type EditorRequest, useProjectList } from "./useProjectList";
 
 export function MyProjects({
   coverWrites,
   canAuthor = true,
   communityInviteUrl,
   onCreate,
+  accountIsCurrent,
   onOpenAgentSkill,
   onPreview,
   onError,
   onNotice,
-  initialSelectedId,
-  initialSelectedTab = "profile",
-  initialSelectedNonce,
+  initialSelection,
   onDirtyChange,
   onPublication,
   onInitialSelectionConsumed,
@@ -54,27 +41,27 @@ export function MyProjects({
   canAuthor?: boolean;
   communityInviteUrl?: string | null;
   onCreate: () => void;
-  onOpenAgentSkill?: () => void;
+  accountIsCurrent: () => boolean;
+  onOpenAgentSkill: () => void;
   onPreview?: (project: ProjectSummary, opener: HTMLElement) => void;
   onError: ReportRequiredError;
   onNotice: (message: string) => void;
-  initialSelectedId?: string | null;
-  initialSelectedTab?: EditorTabId;
-  initialSelectedNonce?: number;
-  onDirtyChange?: (dirty: boolean) => void;
+  initialSelection: EditorRequest | null;
+  onDirtyChange: (dirty: boolean) => void;
   onPublication: () => void;
-  onInitialSelectionConsumed?: () => void;
+  onInitialSelectionConsumed: (request: EditorRequest) => void;
   onPendingSubmissionResolved?: () => void;
 }) {
   const confirm = useConfirm();
   const {
     items,
     selected,
+    projectMissing,
     selectedId,
-    initialTab,
-    initialTabNonce,
+    editorRequest,
     checkCover,
     coverControls,
+    setCollectionDialogOpen,
     dirty,
     setDirty,
     returnedId,
@@ -89,16 +76,14 @@ export function MyProjects({
     removeDraft,
     heading,
     reloadedEditor,
-    reloadProject,
     reloadProjectCollections,
     updateCheckedDraft,
     visibilityRecovery,
     recordWithdrawal,
   } = useProjectList({
+    accountIsCurrent,
     coverWrites,
-    initialSelectedId,
-    initialSelectedTab,
-    initialSelectedNonce,
+    initialSelection,
     onError,
     onNotice,
     onPublication,
@@ -109,25 +94,18 @@ export function MyProjects({
   const [statusFilter, setStatusFilter] = useState<"all" | Progress>("all");
   const [visibilityFilter, setVisibilityFilter] = useState<"all" | Visibility>("all");
   const [collectionDirty, setCollectionDirty] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const busyRef = useRef(busy);
-  busyRef.current = busy;
   const [failedCovers, setFailedCovers] = useState<Record<string, boolean>>({});
   const privateCoverUrls = usePrivateCoverUrls(items);
-  const [withdrawPrompt, setWithdrawPrompt] = useState<{
-    entry: AuthorProject;
-    action: "only" | "reuse" | "create";
-  } | null>(null);
-  const [acknowledgedWrite, setAcknowledgedWrite] = useState<{
-    projectId: string;
-    versionId: string | null;
-    rowVersion: number;
-  } | null>(null);
   const returnedRow = useRef<HTMLButtonElement | null>(null);
-  useEffect(() => {
-    onDirtyChange?.(dirty || collectionDirty);
-    return () => onDirtyChange?.(false);
-  }, [dirty, collectionDirty, onDirtyChange]);
+  // Only one editor is mounted. Keep its local flag, but forward every revision to navigation.
+  const setActiveDirty = selected ? setDirty : setCollectionDirty;
+  const reportDirty = useCallback(
+    (value: boolean) => {
+      setActiveDirty(value);
+      onDirtyChange(value);
+    },
+    [setActiveDirty, onDirtyChange],
+  );
 
   async function closeEditor(): Promise<void> {
     if (dirty) {
@@ -148,78 +126,20 @@ export function MyProjects({
     returnToList();
   }
 
-  async function createVersion(entry: AuthorProject): Promise<void> {
-    if (busy) return;
+  async function confirmNewVersion(): Promise<boolean> {
     if (dirty) {
-      const ok = await confirm({
+      return confirm({
         title: "放弃未保存的内容并新建版本？",
         description: "有尚未保存的资料或未上传的文件，新建版本后这些内容不会保留。",
         confirmLabel: "放弃并新建版本",
         tone: "danger",
         dedupeKey: "projects-create-version",
       });
-      if (!ok || busyRef.current) return;
     }
-    setBusy(true);
-    try {
-      await api.createVersion(entry.project.id, entry.rowVersion, metadataPayload(projectForm(entry.project, entry)));
-      onNotice("已创建新版本，现在可以修改资料与上传文件。");
-      await refresh();
-    } catch (reason) {
-      onError(formatUserErrorDetail(reason));
-    } finally {
-      setBusy(false);
-    }
+    return true;
   }
 
-  async function confirmBannerWithdraw(): Promise<void> {
-    if (!withdrawPrompt || busy) return;
-    const { entry, action } = withdrawPrompt;
-    const submission = entry.latestSubmission;
-    if (!submission) {
-      setWithdrawPrompt(null);
-      return;
-    }
-    if (
-      selected?.project.id !== entry.project.id ||
-      selected.rowVersion !== entry.rowVersion ||
-      selected.latestSubmission?.id !== submission.id ||
-      selected.workingVersionId !== entry.workingVersionId
-    ) {
-      throw new Error("项目状态已变化，请取消后重新核对。");
-    }
-    setBusy(true);
-    try {
-      const withdrawn = await api.withdrawSubmission(entry.project.id, submission.id, entry.rowVersion);
-      setWithdrawPrompt(null);
-      recordWithdrawal(entry, submission, withdrawn);
-      setAcknowledgedWrite({
-        projectId: entry.project.id,
-        versionId: entry.workingVersionId,
-        rowVersion: withdrawn.rowVersion,
-      });
-      if (action === "create") {
-        try {
-          await api.createVersion(
-            entry.project.id,
-            withdrawn.rowVersion,
-            metadataPayload(projectForm(entry.project, entry)),
-          );
-          onNotice("已撤回审核并创建新版本，可直接继续修改。");
-        } catch (versionError) {
-          onError(withErrorPrefix("审核已撤回，请点击「新建版本」继续修改：", versionError));
-        }
-      } else if (action === "reuse") {
-        onNotice("已撤回上次提交，可继续编辑现有草稿。");
-      } else {
-        onNotice("本次提交已撤回，线上公开版本不受影响。");
-      }
-      await refresh();
-    } finally {
-      setBusy(false);
-    }
-  }
-
+  const listReady = hasLoaded && !loading && !loadError;
   const statusCounts = useMemo(() => countProjects(items, visibilityFilter), [items, visibilityFilter]);
   const visibleItems = useMemo(
     () => filterProjects(items, search, statusFilter, visibilityFilter),
@@ -249,75 +169,52 @@ export function MyProjects({
           data-editor-workspace="true"
         >
           <ProjectEditor
+            accountIsCurrent={accountIsCurrent}
             key={`${selected.project.id}:${reloadedEditor?.projectId === selected.project.id ? reloadedEditor.serial : 0}`}
             canAuthor={canAuthor}
             communityInviteUrl={communityInviteUrl}
             entry={selected}
-            initialTab={initialTab}
-            initialTabNonce={initialTabNonce}
+            projectMissing={projectMissing}
+            editorRequest={editorRequest}
             badges={<ProjectBadges entry={selected} />}
             collections={collections}
             collectionsError={collectionsError}
-            collectionsLoading={loading}
+            refreshing={loading}
             onBack={() => void closeEditor()}
             onPreview={onPreview ? (opener) => onPreview(selected.project, opener) : undefined}
-            onWithdrawAndEdit={
-              canAuthor
-                ? () =>
-                    setWithdrawPrompt({
-                      entry: selected,
-                      action: projectState(selected).draft ? "reuse" : "create",
-                    })
-                : undefined
-            }
-            onWithdrawOnly={() => setWithdrawPrompt({ entry: selected, action: "only" })}
+            onWithdrawn={recordWithdrawal}
             visibilityRecovery={visibilityRecovery}
-            versionBusy={busy}
-            acknowledgedRowVersion={
-              acknowledgedWrite?.projectId === selected.project.id &&
-              acknowledgedWrite.versionId === selected.workingVersionId
-                ? acknowledgedWrite.rowVersion
-                : null
-            }
-            onNewVersion={() => void createVersion(selected)}
+            confirmNewVersion={confirmNewVersion}
             onRefresh={refresh}
             uploadCoverFile={coverWrites.upload}
             checkCover={checkCover}
             onReloadMemberships={() => reloadProjectCollections(selected.project.id)}
             onError={onError}
             onNotice={onNotice}
-            onDirtyChange={setDirty}
+            onDirtyChange={reportDirty}
           />
         </section>
       ) : (
         <>
           <section className="min-w-0 text-sm text-ink">
-            <div className={WS_HEADING}>
-              <div>
-                <p className={WS_KICKER}>创作者工作台</p>
-                <h2 ref={heading} tabIndex={-1} className={WS_TITLE}>
-                  我的项目
-                </h2>
-              </div>
-              <div className={WS_ACTIONS}>
+            <WorkspaceHeading ref={heading} tabIndex={-1} kicker="创作者工作台" title="我的项目">
+              <WorkspaceActions>
                 {canAuthor ? (
                   <button type="button" onClick={onCreate} className={WS_PRIMARY_BTN}>
                     <Plus aria-hidden="true" />
                     新建项目
                   </button>
                 ) : null}
-                {onOpenAgentSkill ? (
-                  <button type="button" className={WS_BTN} onClick={onOpenAgentSkill}>
-                    <Bot aria-hidden="true" />
-                    AI 创作助手
-                  </button>
-                ) : null}
+                <button type="button" className={WS_BTN} onClick={onOpenAgentSkill}>
+                  <Bot aria-hidden="true" />
+                  AI 创作助手
+                </button>
                 <button type="button" className={WS_BTN} onClick={() => void refresh()} disabled={loading}>
                   <RefreshCcw aria-hidden="true" />
                   {loading ? "刷新中…" : "刷新"}
                 </button>
-              </div>
-            </div>
+              </WorkspaceActions>
+            </WorkspaceHeading>
 
             {!canAuthor ? <AuthorGuildNotice communityInviteUrl={communityInviteUrl} /> : null}
 
@@ -350,11 +247,10 @@ export function MyProjects({
                 title="无法加载我的项目"
                 description="这只是暂时读取失败，您已创建的作品与草稿不会因此丢失。"
                 error={loadError}
-                retrying={loading}
                 onRetry={() => void refresh()}
               />
             ) : null}
-            {!loading && !loadError && hasLoaded && items.length === 0 ? (
+            {listReady && items.length === 0 ? (
               <div className={WS_EMPTY}>
                 <strong className="text-base text-ink">还没有发布或草稿项目</strong>
                 <span>
@@ -369,7 +265,7 @@ export function MyProjects({
                 ) : null}
               </div>
             ) : null}
-            {!loading && items.length > 0 && visibleItems.length === 0 ? (
+            {listReady && items.length > 0 && visibleItems.length === 0 ? (
               <p className={WS_STATE}>没有匹配当前筛选条件的项目。</p>
             ) : null}
             {visibleItems.length > 0 ? (
@@ -393,7 +289,7 @@ export function MyProjects({
                         dedupeKey: "projects-discard-collection-open",
                       }).then((ok) => {
                         if (!ok) return;
-                        setCollectionDirty(false);
+                        reportDirty(false);
                         baseCover.activate();
                       });
                     },
@@ -407,7 +303,6 @@ export function MyProjects({
                       cover={cover}
                       coverUrl={hasCover ? resolvedCoverUrl : null}
                       rowRef={p.id === returnedId ? returnedRow : undefined}
-                      selected={p.id === selectedId}
                       onCoverError={() => setFailedCovers((prev) => ({ ...prev, [p.coverUrl ?? ""]: true }))}
                       onRemoved={removeDraft}
                       onRefreshed={updateCheckedDraft}
@@ -419,7 +314,9 @@ export function MyProjects({
           </section>
 
           <CollectionsManager
-            onDirtyChange={setCollectionDirty}
+            accountIsCurrent={accountIsCurrent}
+            onDialogOpenChange={setCollectionDialogOpen}
+            onDirtyChange={reportDirty}
             canAuthor={canAuthor}
             projects={items}
             projectsError={loadError}
@@ -433,29 +330,6 @@ export function MyProjects({
           />
         </>
       )}
-
-      <WithdrawalDialog
-        open={withdrawPrompt !== null}
-        title={
-          withdrawPrompt?.action === "reuse"
-            ? "撤回并继续编辑现有草稿"
-            : withdrawPrompt?.action === "create"
-              ? "撤回审核并继续修改"
-              : "撤回本次审核"
-        }
-        description={
-          withdrawPrompt?.action === "reuse"
-            ? "只撤回上次提交。当前草稿、未保存的修改和已选文件都会保留，线上公开版本不受影响。"
-            : withdrawPrompt?.action === "create"
-              ? "撤回后系统将立即为你创建可编辑的新草稿版本，线上公开版本不受影响。"
-              : "撤回后本次提交不再发布，线上公开版本不受影响。"
-        }
-        confirmLabel={withdrawPrompt?.action === "only" ? "确认撤回" : "确认撤回并修改"}
-        busy={busy}
-        onReload={reloadProject}
-        onConfirm={confirmBannerWithdraw}
-        onCancel={() => setWithdrawPrompt(null)}
-      />
     </div>
   );
 }

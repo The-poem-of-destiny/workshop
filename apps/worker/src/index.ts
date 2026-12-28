@@ -1,3 +1,4 @@
+import { parseWorkshopPagePath } from "@workshop/domain";
 import { app, applicationRequestSettled } from "./app";
 import { canonicalPublicRequest, isClientChannelRouteSuffix } from "./cache/public-cache";
 import { fetchPublic } from "./data-client";
@@ -217,6 +218,20 @@ function handleGatewayRead(
   ) {
     if (!env.ASSETS) return new Response("Not found", { status: 404 });
     return env.ASSETS.fetch(request);
+  }
+  // Only standalone document navigations may enter the SPA. Never rewrite
+  // arbitrary assets, API requests or client distribution paths to HTML.
+  if (
+    (request.method === "GET" || request.method === "HEAD") &&
+    parseWorkshopPagePath(pathname) &&
+    request.headers
+      .get("accept")
+      ?.split(",")
+      .some((type) => /^\s*text\/html\s*(?:;|$)/i.test(type) && !/;\s*q\s*=\s*0(?:\.0*)?\s*(?:;|$)/i.test(type)) &&
+    (!request.headers.has("sec-fetch-dest") || request.headers.get("sec-fetch-dest") === "document") &&
+    env.ASSETS
+  ) {
+    return env.ASSETS.fetch(new Request(new URL("/", incoming), request));
   }
   const publicRequest = canonicalPublicRequest(request.method, incoming);
   if (publicRequest.kind === "invalid") {

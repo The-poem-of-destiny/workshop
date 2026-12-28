@@ -1,19 +1,34 @@
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
-import type {
-  AuthorCollection,
-  AuthorProject,
-  AuthorSubmission,
-  ReportRequiredError,
-  UserFacingError,
+import type { CoverCrop } from "@workshop/contracts";
+import { CONTENT_CARRIER_LABELS } from "@workshop/domain";
+import {
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
+import {
+  type AuthorCollection,
+  type AuthorProject,
+  api,
+  type ReportRequiredError,
+  type UserFacingError,
 } from "../../../api";
-import { useBeforeUnload } from "../../../hooks/useBeforeUnload";
-import { findEditorMetadataIssue, type ProjectForm, projectForm } from "../projectMetadata";
-import { useSavedEntries } from "./CurrentVersionEntries";
-import { hasPendingDraftFiles } from "./draftFlush";
-import type { EditorRefresh, Recovery } from "./draftWrite";
+import { useDirtyRevision, useReportDirtyState } from "../../../hooks/useReportDirtyState";
+import {
+  findEditorMetadataIssue,
+  inspectTokenEstimate,
+  type ProjectForm,
+  projectForm,
+  requirementStatus,
+} from "../projectMetadata";
+import { hasPendingDraftChanges } from "./draftFlush";
+import { confirmedDraftVersion, type EditorRefresh, type Recovery, subscribeDraftWrites } from "./draftWrite";
 import type { EditorTabId } from "./editorState";
 import {
-  collectPendingFileLabels,
   editorActions,
   formatVersionBadge,
   hasAdvancedContent,
@@ -23,68 +38,66 @@ import {
   resolveEditorStatus,
   resolveEditorSubtitle,
   resolveReadOnlyReason,
+  resolveRefreshReason,
   resolveTabBadge,
 } from "./editorState";
+import { useEditorVersion } from "./lazyVersionFork";
 import type { VisibilityRecovery } from "./ProjectDangerZone";
-import { evaluateSubmissionReadiness } from "./submissionReadiness";
-import type { useCoverWrites } from "./useCoverWrites";
+import { evaluateSubmissionReadiness, submissionCheck } from "./submissionReadiness";
+import { type useCoverWrites, useEditorCoverWrite } from "./useCoverWrites";
 import { useDraftAssetSelection } from "./useDraftAssetSelection";
 import { useDraftChecks } from "./useDraftChecks";
-import { useDraftCoverAndHistory } from "./useDraftCoverAndHistory";
 import { useDraftCoverRecovery } from "./useDraftCoverRecovery";
-import { useDraftMetadataActions } from "./useDraftMetadataActions";
-import { useDraftSubmissionActions } from "./useDraftSubmissionActions";
+import { type RecordWithdrawal, useDraftSubmissionActions } from "./useDraftSubmissionActions";
 import { beforeLocateEditorField, useEditorNavigation } from "./useEditorNavigation";
 import {
-  applyRecoveredCover,
   applyUploadedCover,
   applyWorldbookEstimate,
   readSavedMetadata,
+  useDraftConfirmation,
   useEditorProjectSync,
-  useEditorWriteVersion,
   useInvalidateAssetsOnClose,
+  useRowConfirmation,
   useWorldbookTokenPreview,
 } from "./useEditorSync";
-import { useLazyVersionFork } from "./useLazyVersionFork";
+import { useMetadataFeedback } from "./useMetadataFeedback";
 import { usePendingCover } from "./usePendingImage";
 import { usePublishedBaseline } from "./usePublishedBaseline";
+import { type SavedEntries, useSavedEntries } from "./useSavedEntries";
+import { useSavedImage } from "./useSavedImage";
+import { useSubmissionHistory } from "./useSubmissionHistory";
 
 export interface ProjectEditorProps {
+  accountIsCurrent: () => boolean;
   canAuthor?: boolean;
   communityInviteUrl?: string | null;
   entry: AuthorProject;
-  initialTab?: EditorTabId;
-  initialTabNonce?: number;
+  projectMissing: boolean;
+  editorRequest: { tab: EditorTabId } | null;
   badges?: ReactNode;
   collections?: AuthorCollection[];
   collectionsError?: UserFacingError | null;
-  collectionsLoading?: boolean;
+  refreshing?: boolean;
   onBack: () => void;
   onPreview?: (opener: HTMLElement) => void;
-  onWithdrawAndEdit?: () => void;
-  onWithdrawOnly?: () => void;
+  onWithdrawn: RecordWithdrawal;
   visibilityRecovery: VisibilityRecovery;
-  versionBusy?: boolean;
-  acknowledgedRowVersion?: number | null;
-  onNewVersion?: () => void;
+  confirmNewVersion?: () => Promise<boolean>;
   onRefresh: (change?: EditorRefresh) => Promise<void>;
   uploadCoverFile: ReturnType<typeof useCoverWrites>["upload"];
   checkCover: boolean;
   onReloadMemberships: () => Promise<void>;
   onError: ReportRequiredError;
   onNotice: (message: string) => void;
-  onDirtyChange?: (dirty: boolean) => void;
+  onDirtyChange: (dirty: boolean) => void;
 }
 
 /** Transient authoring presentations do not own the editable draft or write receipts. */
-function useEditorInteractions() {
-  const [visibilityOpen, setVisibilityOpen] = useState(false);
+function useEditorInteractions(rowVersion: number, { entry, onNotice }: ProjectEditorProps) {
+  const [visibilityOpen, setVisibilityOpen] = useRowConfirmation(rowVersion, entry, onNotice);
   const [dangerOpen, setDangerOpen] = useState(false);
-  const [confirm, setConfirm] = useState(false);
+  const [confirm, setConfirm] = useRowConfirmation(rowVersion, entry, onNotice);
   const [readinessOpen, setReadinessOpen] = useState(false);
-  const [pendingWithdraw, setPendingWithdraw] = useState<AuthorSubmission | null>(null);
-  const [membershipDirty, setMembershipDirty] = useState(false);
-  const [galleryPending, setGalleryPending] = useState(false);
   return {
     visibilityOpen,
     setVisibilityOpen,
@@ -94,95 +107,6 @@ function useEditorInteractions() {
     setConfirm,
     readinessOpen,
     setReadinessOpen,
-    pendingWithdraw,
-    setPendingWithdraw,
-    membershipDirty,
-    setMembershipDirty,
-    galleryPending,
-    setGalleryPending,
-  };
-}
-
-function buildEditorPresentation(input: {
-  activeTab: EditorTabId;
-  lock: ReturnType<typeof resolveEditorLockContext>;
-  readOnly: boolean;
-  allowNewVersion: boolean;
-  workingVersionId: string | null;
-  form: ProjectForm;
-  anyBusy: boolean;
-  checkingFiles: boolean;
-  recovering: boolean;
-  metadataDirty: boolean;
-  metadataInvalid: boolean;
-  metadataError: string | null;
-  metadataIssue: ReturnType<typeof findEditorMetadataIssue>;
-  dirtyTabs: ReturnType<typeof resolveEditorDirtyState>["dirtyTabs"];
-  inventory: ReturnType<typeof useSavedEntries>;
-  assets: ReturnType<typeof useDraftAssetSelection>;
-  coverPending: boolean;
-  galleryPending: boolean;
-  pendingFileLabels: readonly string[];
-  check: ReturnType<typeof useDraftChecks>["check"];
-  checkPending: boolean;
-  remoteCheckerEnabled: boolean;
-  baseline: ReturnType<typeof usePublishedBaseline>;
-}) {
-  const advancedFilled = hasAdvancedContent(input.form);
-  const draftVersionLabel = formatVersionBadge(input.form.versionLabel, input.workingVersionId ? "编辑中" : "未建版本");
-  const readiness =
-    !input.readOnly && input.workingVersionId
-      ? evaluateSubmissionReadiness({
-          hasWorkingVersion: true,
-          frozen: input.readOnly,
-          checkingFiles: input.checkingFiles || input.checkPending,
-          inventoryLoading: input.inventory.loading,
-          inventoryError: input.inventory.error,
-          inventoryProvenance: input.inventory.provenance,
-          savedEntryCount: input.inventory.entries.length,
-          pendingFileLabels: input.pendingFileLabels,
-          fileError: Boolean(input.assets.worldbookError || input.assets.regexError || input.assets.startError),
-          pendingCover: input.coverPending,
-          pendingGallery: input.galleryPending,
-          metadataDirty: input.metadataDirty,
-          metadataInvalid: input.metadataInvalid,
-          metadataError: input.metadataError,
-          metadataIssue: input.metadataIssue,
-          form: input.form,
-          check: input.check,
-          remoteCheckerEnabled: input.remoteCheckerEnabled,
-          baselineLoading: input.baseline.loading,
-          baselineError: input.baseline.error,
-          baselineExemption: input.baseline.exemption,
-        })
-      : null;
-  return {
-    draftVersionLabel,
-    readiness,
-    topActions: editorActions({
-      lock: input.lock,
-      readOnly: input.readOnly,
-      allowNewVersion: input.allowNewVersion,
-      workingVersionId: input.workingVersionId,
-      hasProjectType: Boolean(input.form.projectType),
-      busy: input.anyBusy,
-      checkingFiles: input.checkingFiles,
-      checkPending: input.checkPending,
-      metadataInvalid: input.metadataInvalid,
-    }),
-    status: resolveEditorStatus({
-      anyBusy: input.anyBusy,
-      recovering: input.recovering,
-      readOnly: input.readOnly,
-      lock: input.lock,
-      metadataError: input.metadataError,
-      metadataInvalid: input.metadataInvalid,
-      draftDirtyCount: input.dirtyTabs.draft.size,
-      livePending: input.dirtyTabs.livePending,
-    }),
-    subtitle: resolveEditorSubtitle({ activeTab: input.activeTab, lock: input.lock, draftVersionLabel }),
-    tabBadge: (id: EditorTabId) =>
-      resolveTabBadge(id, input.inventory.loading, input.inventory.entries.length, advancedFilled, input.check),
   };
 }
 
@@ -190,7 +114,7 @@ function useEditorChecksAndBaseline(
   entry: AuthorProject,
   ctx: { workingVersionId: string | null; rowVersion: number; readOnly: boolean; syncing?: boolean },
   assets: ReturnType<typeof useDraftAssetSelection>,
-  inventory: ReturnType<typeof useSavedEntries>,
+  inventory: SavedEntries,
   form: ProjectForm,
 ) {
   const { check, variablePreview } = useDraftChecks(entry, ctx, assets, inventory, form.variableUsage);
@@ -198,20 +122,19 @@ function useEditorChecksAndBaseline(
   const publishedBaseline = inventory.publishedBaseline ?? entry.publishedBaseline ?? null;
   const remoteCheckerEnabled =
     inventory.provenance === "confirmed" ? inventory.remoteCheckerEnabled : Boolean(entry.remoteCheckerEnabled);
-  const hasPendingContentFiles = Boolean(
-    (assets.worldbook && !assets.worldbookUploaded) ||
-      (assets.regexAssets.length > 0 && !assets.regexUploaded) ||
-      (assets.startAsset && !assets.startUploaded),
+  const currentCheck = useMemo(
+    () => submissionCheck(checkPending ? null : check, remoteCheckerEnabled),
+    [checkPending, check, remoteCheckerEnabled],
   );
   const baseline = usePublishedBaseline({
     projectId: entry.project.id,
     workingVersionId: ctx.workingVersionId,
     readOnly: ctx.readOnly,
     publishedBaseline,
-    remoteCheckerEnabled,
+    ...currentCheck,
     form,
-    check: checkPending ? null : check,
-    hasPendingContentFiles,
+    hasPendingContentFiles: assets.pendingKinds.length > 0,
+    pendingRegex: assets.pending.regex,
   });
   const refreshCheck = () => {
     inventory.refresh();
@@ -221,8 +144,17 @@ function useEditorChecksAndBaseline(
     check,
     variablePreview,
     checkPending,
-    remoteCheckerEnabled,
-    baseline,
+    evidence: {
+      inventoryLoading: inventory.loading,
+      inventoryError: inventory.error,
+      inventoryProvenance: inventory.provenance,
+      savedEntryCount: inventory.entries.length,
+      ...currentCheck,
+      fileError: assets.fileError,
+      baselineLoading: baseline.loading,
+      baselineError: baseline.error,
+      baselineExemption: baseline.exemption,
+    },
     refreshCheck,
   };
 }
@@ -233,131 +165,192 @@ function useCloseReadinessWhenLocked(locked: boolean, setReadinessOpen: (open: b
   }, [locked, setReadinessOpen]);
 }
 
-export function useProjectEditorState(props: ProjectEditorProps) {
-  const { canAuthor = true, entry, onRefresh, uploadCoverFile, onError, onNotice, onDirtyChange } = props;
-  const navigation = useEditorNavigation(props.initialTab, props.initialTabNonce);
-  const { activeTab, setActiveTab, issueFocus } = navigation;
-  const [form, setForm] = useState<ProjectForm>(() => projectForm(entry.project, entry));
-  const [savedForm, setSavedForm] = useState(() => JSON.stringify(projectForm(entry.project, entry)));
-  const [workingVersionId, setWorkingVersionId] = useState(entry.workingVersionId);
-  const [coverSource, setCoverSource] = useState<{ url: string | null; file?: File }>({ url: entry.project.coverUrl });
+function useEditorWrites(entry: AuthorProject, canAuthor: boolean) {
+  const [form, setForm] = useState<ProjectForm>(() => projectForm(entry));
+  // User edits invalidate a suspended queue. Updating the saved estimate
+  // or cover crop from our own receipt must not invalidate the next file.
+  const edits = useRef(0);
+  const editForm = useCallback((update: Parameters<typeof setForm>[0]) => {
+    edits.current++;
+    setForm(update);
+  }, []);
+  const original = edits.current;
+  const latest = useRef({ canAuthor, row: entry.rowVersion });
+  useLayoutEffect(() => {
+    latest.current = { canAuthor: canAuthor, row: entry.rowVersion };
+  }, [canAuthor, entry.rowVersion]);
+
   const [writing, setBusy] = useState(false);
   const [recovery, setRecovery] = useState<Recovery | null>(null);
-  const busy = writing || Boolean(recovery);
-  const interactions = useEditorInteractions();
-  const [submittedVersionId, setSubmittedVersionId] = useState<string | null>(null);
-  const cover = usePendingCover();
-  const clearCover = cover.clear;
-  const localDeletion = useRef<string | null>(null);
-  const archived = Boolean(entry.project.archivedAt);
   const [rowVersion, setRowVersion] = useState(entry.rowVersion);
-  const access = useLazyVersionFork({
-    entry,
-    workingVersionId,
-    rowVersion,
-    archived,
-    canAuthor,
-    submittedVersionId,
-    localDeletion,
-    setWorkingVersionId,
-    setRowVersion,
-  });
-  const { readOnly, ensureEditableVersion } = access;
-  const lock = resolveEditorLockContext(entry, workingVersionId, access, canAuthor);
-  const assets = useDraftAssetSelection(readOnly || busy, onNotice, entry.project.id);
-  const { reset: resetAssets, worldbook, parsingAssets, assetGeneration } = assets;
-  const hasPendingFiles = hasPendingDraftFiles({ cover, assets });
-  const { openedCoverUrl, openedTokenEstimate } = useEditorWriteVersion(
-    entry,
-    workingVersionId,
-    savedForm,
-    hasPendingFiles,
-    Boolean(recovery),
-    props.acknowledgedRowVersion ?? null,
-    setRowVersion,
+  const pending = writing || Boolean(recovery);
+  // Reopening can read the old version before a previous editor's request
+  // commits. Its receipt cannot replace this form or give it a newer lock.
+  const staleWrite = useSyncExternalStore(
+    subscribeDraftWrites,
+    () => confirmedDraftVersion(entry.project.id) > Math.max(rowVersion, entry.rowVersion),
   );
-  const { coverUrl, submissions, submissionsLoading, submissionError, setHistoryNonce, retrySubmissions } =
-    useDraftCoverAndHistory(entry.project.id, coverSource);
-  const withdrawn = entry.latestSubmission?.withdrawnAt ? entry.latestSubmission : null;
+  return {
+    form,
+    setForm,
+    editForm,
+    editRevision: original,
+    mayWrite: (before: number) =>
+      original === edits.current &&
+      latest.current.canAuthor &&
+      latest.current.row <= before &&
+      confirmedDraftVersion(entry.project.id) <= before,
+    writing,
+    setBusy,
+    recovery,
+    setRecovery,
+    rowVersion,
+    setRowVersion,
+    pending,
+    staleWrite,
+  };
+}
+
+function useEditorDirtyState(
+  writes: ReturnType<typeof useEditorWrites>,
+  cover: ReturnType<typeof usePendingCover>,
+  assets: ReturnType<typeof useDraftAssetSelection>,
+  saved: ProjectForm,
+  metadataDirty: boolean,
+  onDirtyChange: ProjectEditorProps["onDirtyChange"],
+) {
+  const [membershipRevision, setMembershipDirty] = useDirtyRevision();
+  const [galleryRevision, setGalleryPending] = useDirtyRevision();
+  const membershipDirty = !!membershipRevision;
+  const galleryPending = !!galleryRevision;
+  const pendingFileLabels = assets.pendingKinds.map((kind) => CONTENT_CARRIER_LABELS[kind]);
+  const { dirty, dirtyTabs } = resolveEditorDirtyState({
+    form: writes.form,
+    saved,
+    metadataDirty,
+    parsingAssets: assets.parsingAssets,
+    coverChecking: cover.checking,
+    coverPending: Boolean(cover.pending),
+    galleryPending,
+    pendingFileLabels,
+    membershipDirty,
+  });
+
+  useReportDirtyState(dirty || membershipDirty || writes.pending, onDirtyChange, [
+    writes.editRevision,
+    cover.pending,
+    cover.checkingVersion,
+    cover.crop,
+    assets.pending.worldbook,
+    assets.pending.regex,
+    assets.pending.start,
+    assets.parsingAssets,
+    writes.writing,
+    writes.recovery,
+    membershipRevision,
+    galleryRevision,
+  ]);
+  return {
+    dirty,
+    dirtyTabs,
+    pendingFileLabels,
+    membershipDirty,
+    setMembershipDirty,
+    galleryPending,
+    setGalleryPending,
+  };
+}
+
+export function useProjectEditorState(props: ProjectEditorProps) {
+  const { canAuthor = true, entry, onRefresh, onError, onNotice, onDirtyChange } = props;
+  const navigation = useEditorNavigation(props.editorRequest);
+  const { activeTab, setActiveTab, issueFocus } = navigation;
+  const history = useSubmissionHistory(entry, onRefresh, props.refreshing);
+  const refreshReason = resolveRefreshReason(props.projectMissing, history.reviewOutdated);
+  const writes = useEditorWrites(entry, canAuthor && !refreshReason);
+  const { form, setForm, writing, recovery, rowVersion, setRowVersion, pending, staleWrite } = writes;
+  const [savedForm, setSavedForm] = useState(() => JSON.stringify(form));
+  const [coverSource, setCoverSource] = useState<{ url: string | null; file?: File }>({ url: entry.project.coverUrl });
+  const interactions = useEditorInteractions(rowVersion, props);
+  const cover = usePendingCover();
+  const { verifyingCover, confirmCover, uploadCoverFile } = useEditorCoverWrite(props);
+  const access = useEditorVersion(entry, rowVersion, setRowVersion, canAuthor);
+  const { workingVersionId, setWorkingVersionId, setSubmittedVersionId, archived, ensureEditableVersion } = access;
+  const readOnly = access.readOnly || !!refreshReason;
+  const lock = resolveEditorLockContext(entry, workingVersionId, access, canAuthor);
+  const assets = useDraftAssetSelection(readOnly || pending || staleWrite, onNotice, entry.project.id);
+  const { reset: resetAssets, parsingAssets, assetGeneration } = assets;
+  const coverUrl = useSavedImage(coverSource, api.authorCover);
   const inventory = useSavedEntries(entry.project.id, workingVersionId, rowVersion, !readOnly);
   const { liveWorldbookEntries, liveTokenEstimate } = useWorldbookTokenPreview(
-    worldbook?.raw,
+    assets.pending.worldbook?.raw,
     inventory.rawAssets.worldbook,
     inventory.verifiedFiles?.worldbook,
     readOnly && workingVersionId === entry.workingVersionId ? entry.tokenEstimate : null,
   );
   const metadataDirty = JSON.stringify(form) !== savedForm;
+  const hasUnsavedDraftChanges = hasPendingDraftChanges({ metadataDirty, cover, assets });
+  const offerFork = access.lazyForkEligible && !readOnly && !hasUnsavedDraftChanges;
   const { savedFormObj, savedEstimateForm, previousEstimate } = useMemo(
     () => readSavedMetadata(savedForm),
     [savedForm],
   );
-  const { check, variablePreview, checkPending, remoteCheckerEnabled, baseline, refreshCheck } =
-    useEditorChecksAndBaseline(
-      entry,
-      { workingVersionId, rowVersion, readOnly, syncing: writing },
-      assets,
-      inventory,
-      form,
-    );
-  const metadataIssue = findEditorMetadataIssue(form, previousEstimate, liveWorldbookEntries);
-  const pendingFileLabels = collectPendingFileLabels(assets);
-  const { dirty, dirtyTabs } = resolveEditorDirtyState({
+  const { check, variablePreview, checkPending, evidence, refreshCheck } = useEditorChecksAndBaseline(
+    entry,
+    { workingVersionId, rowVersion, readOnly, syncing: writing },
+    assets,
+    inventory,
     form,
-    saved: savedFormObj,
-    metadataDirty,
-    parsingAssets,
-    coverChecking: cover.checking,
-    coverPending: Boolean(cover.pending),
-    galleryPending: interactions.galleryPending,
-    pendingFileLabels,
-    membershipDirty: interactions.membershipDirty,
-  });
-
-  useBeforeUnload(dirty || interactions.membershipDirty || busy, onDirtyChange);
-  useEditorProjectSync({
+  );
+  const relations = requirementStatus(form.requirements);
+  const estimate = inspectTokenEstimate(form.authorTokenEstimate, previousEstimate, liveWorldbookEntries);
+  const metadataIssue = findEditorMetadataIssue(form, relations, estimate.issue);
+  const changes = useEditorDirtyState(writes, cover, assets, savedFormObj, metadataDirty, onDirtyChange);
+  const { dirty, dirtyTabs, pendingFileLabels, galleryPending } = changes;
+  const { openedCoverUrl, conflict, rejectCover, applyRecoveredCover } = useEditorProjectSync({
+    busy: pending || staleWrite || verifyingCover,
     entry,
     workingVersionId,
     rowVersion,
-    localDeletion,
-    openedCoverUrl,
-    openedTokenEstimate,
+    savedForm,
+    draftDirty: hasUnsavedDraftChanges || cover.checking || parsingAssets > 0,
+    verifyingCover,
+    confirmedReplacement: access.confirmedReplacement,
+    setRowVersion,
     resetAssets,
-    clearCover,
+    discardSavedPreviews: assets.discardSavedPreviews,
+    clearCover: cover.clear,
     setCoverSource,
     setForm,
     setSavedForm,
     setWorkingVersionId,
   });
+  const outdated = staleWrite || conflict;
+  const blocked = pending || outdated || !!refreshReason;
+  const writeDisabled = blocked || verifyingCover;
   useCloseReadinessWhenLocked(readOnly || !workingVersionId || Boolean(recovery), interactions.setReadinessOpen);
   useInvalidateAssetsOnClose(assetGeneration);
 
-  const onCoverUploaded = (
-    file: File,
-    key: string,
-    crop: { coverPositionX: number; coverPositionY: number; coverZoom: number },
-  ) => applyUploadedCover({ file, key, crop, openedCoverUrl, setCoverSource, setForm, setSavedForm });
+  const onCoverUploaded = (file: File, key: string, crop: CoverCrop) =>
+    applyUploadedCover({ file, key, crop, openedCoverUrl, setCoverSource, setForm, setSavedForm });
   const worldbookEstimateDirty =
     metadataDirty && JSON.stringify(form.authorTokenEstimate) !== JSON.stringify(savedEstimateForm);
-  const sharedDraftWrite = {
+  const draftWrite = {
+    ...writes,
+    accountIsCurrent: props.accountIsCurrent,
     entry,
-    form,
     saved: savedFormObj,
+    verifiedFiles: inventory.verifiedFiles,
     coverUrl: openedCoverUrl.current,
     metadataDirty,
     savedEstimateForm,
-    previousEstimate,
     worldbookEstimateDirty,
     onWorldbookEstimate: (estimate: Exclude<AuthorProject["authorTokenEstimate"], undefined>) =>
       applyWorldbookEstimate(estimate, form.authorTokenEstimate, setForm, setSavedForm),
     workingVersionId,
-    busy,
+    busy: writeDisabled,
     readOnly,
-    ensureEditableVersion: () => ensureEditableVersion(savedFormObj),
-    setBusy,
-    rowVersion,
-    setRowVersion,
     setSavedForm,
-    setRecovery,
     cover,
     assets,
     uploadCoverFile,
@@ -366,124 +359,136 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     onNotice,
     onError,
   };
-  const { save, feedback } = useDraftMetadataActions({
-    ...sharedDraftWrite,
-    onBeforeLocate: (field) =>
-      beforeLocateEditorField(field, activeTab, metadataIssue, setActiveTab, issueFocus.jumpToMetadataIssue),
-  });
-  const actions = useDraftSubmissionActions({
-    ...sharedDraftWrite,
-    metadataFeedback: feedback,
-    setWorkingVersionId,
-    dirty,
-    galleryPending: interactions.galleryPending,
-    onEntryDeleted: (versionId) => {
-      localDeletion.current = versionId;
-    },
-    check,
-    checkPending,
-    setHistoryNonce,
-    setSubmittedVersionId,
-    setConfirm: interactions.setConfirm,
-    pendingWithdraw: interactions.pendingWithdraw,
-    setPendingWithdraw: interactions.setPendingWithdraw,
-  });
-  const readSavedCover = useDraftCoverRecovery({
-    projectId: entry.project.id,
-    workingVersionId,
-    rowVersion,
-    form,
-    savedForm,
-    busy,
-    setBusy,
-    pending: Boolean(cover.pending),
-    currentGeneration: () => assetGeneration.current,
-    apply: (fresh, fields) =>
-      applyRecoveredCover(fresh, fields, {
-        openedCoverUrl,
-        clearCover,
-        setCoverSource,
-        setForm,
-        setSavedForm,
-        setRowVersion,
-      }),
-    onNotice,
-    onError,
-  });
-  const anyBusy = busy || Boolean(props.versionBusy);
+  const { begin, confirmDraft } = useDraftConfirmation({ ...draftWrite, busy: blocked });
+  const feedback = useMetadataFeedback(form, `${entry.project.id}:${workingVersionId}`, relations, estimate, (field) =>
+    beforeLocateEditorField(field, activeTab, metadataIssue, setActiveTab, issueFocus.jumpToMetadataIssue),
+  );
   const checkingFiles = parsingAssets > 0 || cover.checking;
   const metadataInvalid = Boolean(feedback.first);
-  const presentation = buildEditorPresentation({
-    activeTab,
-    lock,
-    readOnly,
-    allowNewVersion: Boolean(props.onNewVersion),
-    workingVersionId,
-    form,
-    anyBusy,
-    checkingFiles,
-    recovering: Boolean(recovery),
-    metadataDirty,
-    metadataInvalid,
-    metadataError: feedback.first,
-    metadataIssue,
-    dirtyTabs,
-    inventory,
-    assets,
-    coverPending: Boolean(cover.pending),
-    galleryPending: interactions.galleryPending,
-    pendingFileLabels,
-    check,
+  const advancedFilled = hasAdvancedContent(form, estimate.value !== null);
+  const draftVersionLabel = formatVersionBadge(form.versionLabel, workingVersionId ? "编辑中" : "未建版本");
+  const readiness =
+    !readOnly && workingVersionId
+      ? evaluateSubmissionReadiness({
+          checkingFiles: checkingFiles || checkPending,
+          ...evidence,
+          pendingFileLabels,
+          pendingCover: Boolean(cover.pending),
+          pendingGallery: galleryPending,
+          metadataDirty,
+          metadataInvalid,
+          metadataError: feedback.first,
+          parseError: estimate.parseError,
+          metadataIssue,
+          form,
+        })
+      : null;
+  const actions = useDraftSubmissionActions({
+    ...draftWrite,
+    begin,
+    confirmDraft,
+    ensureEditableVersion,
+    offerFork,
+    metadataFeedback: feedback,
+    dirty,
+    onEntryDeleted: access.acceptVersion,
+    intent: readiness?.intent ?? null,
     checkPending,
-    remoteCheckerEnabled,
-    baseline,
+    submissions: history.submissions,
+    refreshSubmissions: history.retrySubmissions,
+    setSubmittedVersionId,
+    setConfirm: interactions.setConfirm,
+    onWithdrawn: props.onWithdrawn,
   });
+  const coverBlocked = blocked || actions.bannerBusy;
+  const readSavedCover = useDraftCoverRecovery({
+    ...draftWrite,
+    confirmDraft,
+    projectId: entry.project.id,
+    savedForm,
+    busy: coverBlocked || cover.checking,
+    pending: Boolean(cover.pending),
+    openedCoverUrl: openedCoverUrl.current,
+    pendingContent: assets.pendingKinds.length > 0 || parsingAssets > 0 || galleryPending,
+    onConflict: rejectCover,
+    currentGeneration: () => assetGeneration.current,
+    apply: (fresh, fields) => {
+      // A cover read can also observe a review or a first publication. Refresh
+      // the project (including the danger zone) in the same update as the lock.
+      void onRefresh({ confirmed: fresh });
+      confirmCover();
+      applyRecoveredCover(fresh, fields);
+    },
+  });
+  const writeState = { begin, inFlight: writing || actions.bannerBusy, disabled: writeDisabled || actions.bannerBusy };
   return {
     ...navigation,
     form,
-    setForm,
+    setForm: writes.editForm,
     workingVersionId,
     writing,
-    busy,
-    anyBusy,
-    setBusy,
+    writeState,
+    setBusy: writes.setBusy,
     recovery,
     ...interactions,
+    ...changes,
     cover,
+    coverBlocked,
     coverUrl,
     crop: resolveEditorCrop(cover, form),
     archived,
     readOnly,
-    readOnlyReason: resolveReadOnlyReason(lock),
+    refreshReason,
+    readOnlyReason: refreshReason ? `${refreshReason.title}，请先刷新项目。` : resolveReadOnlyReason(lock),
     assets,
     parsingAssets,
     rowVersion,
     setRowVersion,
-    submissions: withdrawn ? submissions.map((item) => (item.id === withdrawn.id ? withdrawn : item)) : submissions,
-    submissionsLoading,
-    submissionError,
-    retrySubmissions,
+    ...history,
     inventory,
     refreshCheck,
     check,
     liveWorldbookEntries,
     liveTokenEstimate,
     metadataDirty,
-    previousEstimate,
     variablePreview,
     metadataIssue,
-    pendingFileLabels,
-    dirty,
-    dirtyTabs,
-    save,
     feedback,
     actions,
     readSavedCover,
     checkPending,
     metadataInvalid,
     checkingFiles,
-    hasUnsavedDraftChanges: metadataDirty || hasPendingFiles,
-    ...presentation,
+    hasUnsavedDraftChanges,
+    draftVersionLabel,
+    readiness,
+    topActions: editorActions({
+      lock,
+      readOnly,
+      allowNewVersion: Boolean(props.confirmNewVersion),
+      offerFork,
+      workingVersionId,
+      hasProjectType: Boolean(form.projectType),
+      busy: writeState.disabled,
+      checkingFiles,
+      checkPending,
+      metadataInvalid,
+    }),
+    status: resolveEditorStatus({
+      anyBusy: writeState.inFlight,
+      recovering: Boolean(recovery),
+      verifyingCover,
+      outdated: outdated && !writeState.inFlight,
+      readOnly,
+      lock,
+      metadataError: feedback.first,
+      metadataInvalid,
+      draftDirtyCount: dirtyTabs.draft.size,
+      livePending: dirtyTabs.livePending,
+    }),
+    subtitle: resolveEditorSubtitle({ activeTab, lock, draftVersionLabel }),
+    tabBadge: (id: EditorTabId) =>
+      resolveTabBadge(id, inventory.loading, inventory.entries.length, advancedFilled, check),
   };
 }
 export type ProjectEditorState = ReturnType<typeof useProjectEditorState>;

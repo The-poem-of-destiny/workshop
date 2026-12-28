@@ -1,16 +1,15 @@
 import type { EntryAuthorTokenEstimateContract } from "@workshop/contracts";
 import type { EntryTokenEstimate, ProjectType } from "@workshop/domain";
 import { clsx } from "clsx";
-import { BookOpen, Code2, Compass } from "lucide-react";
 import { useHorizontalSwipe } from "../../components/ui/use-horizontal-swipe";
 import { BehaviorConfiguration } from "./BehaviorConfiguration";
 import { contentKindBadgeClass } from "./detailStyles";
 import { EjsHighlightedContent } from "./EjsHighlightedContent";
+import { PREVIEW_KIND_META } from "./projectKinds";
 import {
   formatAuthorEntryTokenChip,
   formatEntryTokenChip,
   formatPreviewEntryName,
-  PREVIEW_KIND_META,
   PREVIEW_NUM_FMT,
   type PreviewEntry,
   type PreviewKind,
@@ -37,9 +36,8 @@ export const PREVIEW_ENTRY_BTN_BASE =
   "block w-full border-0 border-b border-l-2 border-b-border border-l-transparent bg-transparent px-3 py-2.5 text-left last:border-b-0 hover:bg-white/5";
 
 export function PreviewKindIcon({ kind }: { kind: PreviewKind }) {
-  if (kind === "worldbook") return <BookOpen aria-hidden="true" />;
-  if (kind === "regex") return <Code2 aria-hidden="true" />;
-  return <Compass aria-hidden="true" />;
+  const { Icon } = PREVIEW_KIND_META[kind];
+  return <Icon aria-hidden="true" />;
 }
 
 export function WorldbookEntryList({

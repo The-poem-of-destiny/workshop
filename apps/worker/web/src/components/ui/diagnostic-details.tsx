@@ -1,6 +1,5 @@
 import { clsx } from "clsx";
-import { useEffect, useRef, useState } from "react";
-import { copyToClipboard } from "../../lib/clipboard";
+import { useCopyFeedback } from "../../hooks/useCopyFeedback";
 
 export function DiagnosticDetails({
   detail,
@@ -12,34 +11,8 @@ export function DiagnosticDetails({
   tone?: "warning" | "danger" | "subtle";
 }) {
   const trimmed = detail?.trim();
-  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
-  const resetTimerRef = useRef<number | null>(null);
-  const mountedRef = useRef(true);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-      if (resetTimerRef.current !== null) window.clearTimeout(resetTimerRef.current);
-    };
-  }, []);
-
+  const { copy, copyState } = useCopyFeedback(trimmed);
   if (!trimmed) return null;
-
-  const handleCopy = () => {
-    void copyToClipboard(trimmed).then((copied) => {
-      if (!mountedRef.current) return;
-      setCopyState(copied ? "copied" : "failed");
-      if (resetTimerRef.current !== null) window.clearTimeout(resetTimerRef.current);
-      resetTimerRef.current = window.setTimeout(
-        () => {
-          resetTimerRef.current = null;
-          if (mountedRef.current) setCopyState("idle");
-        },
-        copied ? 2000 : 3000,
-      );
-    });
-  };
 
   return (
     <details
@@ -71,7 +44,7 @@ export function DiagnosticDetails({
         <button
           type="button"
           className="cursor-pointer rounded border border-border-strong bg-surface-raised/80 px-2 py-0.5 text-[11px] font-medium text-ink transition-colors hover:bg-surface-raised"
-          onClick={handleCopy}
+          onClick={() => void copy(trimmed)}
         >
           {copyState === "copied" ? "已复制" : copyState === "failed" ? "复制失败，请手动选中" : "复制排障详情"}
         </button>

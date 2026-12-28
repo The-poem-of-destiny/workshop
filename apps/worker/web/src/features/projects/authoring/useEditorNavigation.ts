@@ -26,27 +26,36 @@ export function beforeLocateEditorField(
   return undefined;
 }
 
-export function useEditorNavigation(initialTab: EditorTabId = "profile", initialTabNonce?: number) {
-  const [activeTab, setActiveTab] = useState<EditorTabId>(initialTab);
-  const lastNonceRef = useRef(initialTabNonce);
+export function useEditorNavigation(request: { tab: EditorTabId } | null) {
+  const [activeTab, setActiveTab] = useState<EditorTabId>(request?.tab ?? "profile");
   useEffect(() => {
-    if (initialTabNonce !== undefined && initialTabNonce !== lastNonceRef.current) {
-      lastNonceRef.current = initialTabNonce;
-      setActiveTab(initialTab);
-    }
-  }, [initialTab, initialTabNonce]);
+    if (request) setActiveTab(request.tab);
+  }, [request]);
   function selectTab(id: EditorTabId) {
     setActiveTab(id);
     window.scrollTo({ top: 0, behavior: "smooth" });
   }
-  const issueFocus = useEditorIssueFocus(setActiveTab, selectTab);
+  const focus = useIssueFocus();
+  const issueFocus = {
+    ...focus,
+    jumpToMetadataIssue(issue: MetadataIssue | null) {
+      if (!issue) return selectTab("profile");
+      setActiveTab(
+        issue.tab === "advanced" && issue.kind === "tokenEstimate" && issue.tokenIssue.scope === "project"
+          ? "release"
+          : issue.tab,
+      );
+      focus.request(issue);
+    },
+    focusTabField(tab: EditorTabId, fieldId: string) {
+      setActiveTab(tab);
+      focus.request({ fieldId });
+    },
+  };
   return { activeTab, setActiveTab, selectTab, issueFocus };
 }
 
-function useEditorIssueFocus(
-  setActiveTab: Dispatch<SetStateAction<EditorTabId>>,
-  selectTab: (id: EditorTabId) => void,
-) {
+export function useIssueFocus() {
   const focusNonceRef = useRef(0);
   const handledFieldFocusNonce = useRef(0);
   const [fieldFocusRequest, setFieldFocusRequest] = useState<{ nonce: number; fieldId: string } | null>(null);
@@ -78,42 +87,13 @@ function useEditorIssueFocus(
     target.focus();
   }, [fieldFocusRequest, clearFieldFocus]);
 
-  function jumpToMetadataIssue(issue: MetadataIssue | null): void {
-    if (!issue) {
-      selectTab("profile");
-      return;
-    }
-    focusNonceRef.current += 1;
-    const nonce = focusNonceRef.current;
-    setActiveTab(
-      issue.tab === "advanced" && issue.kind === "tokenEstimate" && issue.tokenIssue.scope === "project"
-        ? "release"
-        : issue.tab,
-    );
-    if (issue.tab === "advanced") {
-      if (issue.kind === "tokenEstimate") {
-        setTokenFocusRequest({ nonce, issue: issue.tokenIssue });
-      } else {
-        setRequirementFocusRequest({ nonce, issue: issue.requirementIssue });
-      }
-      return;
-    }
-    setFieldFocusRequest({ nonce, fieldId: issue.fieldId });
+  function request(
+    target: { fieldId: string } | { tokenIssue: TokenEstimateIssue } | { requirementIssue: RequirementIssue },
+  ) {
+    const nonce = ++focusNonceRef.current;
+    if ("tokenIssue" in target) setTokenFocusRequest({ nonce, issue: target.tokenIssue });
+    else if ("requirementIssue" in target) setRequirementFocusRequest({ nonce, issue: target.requirementIssue });
+    else setFieldFocusRequest({ nonce, fieldId: target.fieldId });
   }
-
-  function focusTabField(tab: EditorTabId, fieldId: string): void {
-    focusNonceRef.current += 1;
-    const nonce = focusNonceRef.current;
-    setActiveTab(tab);
-    setFieldFocusRequest({ nonce, fieldId });
-  }
-
-  return {
-    tokenFocusRequest,
-    requirementFocusRequest,
-    clearTokenFocus,
-    clearRequirementFocus,
-    focusTabField,
-    jumpToMetadataIssue,
-  };
+  return { tokenFocusRequest, requirementFocusRequest, clearTokenFocus, clearRequirementFocus, request };
 }

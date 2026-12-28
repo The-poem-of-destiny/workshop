@@ -1,28 +1,14 @@
-import type { InstallAmbiguousItem, InstallAmbiguousRepair, InstallScan } from "@workshop/contracts";
+import type { InstallAmbiguousItem, InstallAmbiguousRepair } from "@workshop/contracts";
 import { clsx } from "clsx";
 import { Check, TriangleAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "../../components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
-import type { AmbiguousRepairReceipt, LegacyConversionReceipt } from "./useHostConnection";
+import { displayRepairText } from "./installReview";
+import type { AmbiguousRepairReceipt, LegacyConversionReceipt } from "./useInstallationScans";
 
 function cleanReason(reason: string): string {
   return reason.replace(/^Error:\s*/i, "").trim();
-}
-
-function sameScope(
-  a: Pick<InstallScan["scope"], "worldbooks" | "character">,
-  b: Pick<InstallScan["scope"], "worldbooks" | "character">,
-): boolean {
-  return (
-    a.character === b.character &&
-    a.worldbooks.length === b.worldbooks.length &&
-    a.worldbooks.every((name) => b.worldbooks.includes(name))
-  );
-}
-
-function requiresExplicitOptIn(kind: InstallAmbiguousRepair["kind"]): boolean {
-  return !isNonDestructiveRepair(kind);
 }
 
 function isNonDestructiveRepair(kind: InstallAmbiguousRepair["kind"]): boolean {
@@ -82,17 +68,11 @@ export function collectUniqueRepairs(items: readonly InstallAmbiguousItem[]): In
 }
 
 function initialSelectedIds(repairs: readonly InstallAmbiguousRepair[]): string[] {
-  return repairs.filter((item) => !requiresExplicitOptIn(item.kind)).map((item) => item.id);
+  return repairs.filter((item) => isNonDestructiveRepair(item.kind)).map((item) => item.id);
 }
 
-export function ScanWriteReceipt({
-  receipt,
-  scope,
-}: {
-  receipt: AmbiguousRepairReceipt | LegacyConversionReceipt | null;
-  scope: InstallScan["scope"];
-}) {
-  if (!receipt || !sameScope(receipt.scope, scope)) return null;
+export function ScanWriteReceipt({ receipt }: { receipt: AmbiguousRepairReceipt | LegacyConversionReceipt | null }) {
+  if (!receipt) return null;
   const { skipped } = receipt;
   const isRepair = "repaired" in receipt;
   const Icon = skipped > 0 ? TriangleAlert : Check;
@@ -100,7 +80,7 @@ export function ScanWriteReceipt({
     ? skipped > 0
       ? `已修复/清理 ${receipt.repaired} 项，跳过 ${skipped} 项`
       : receipt.repaired > 0
-        ? `已修复/清理 ${receipt.repaired} 项，扫描结果已刷新`
+        ? `已修复/清理 ${receipt.repaired} 项${receipt.refreshed ? "，扫描结果已刷新" : ""}`
         : "没有需要处理的异常项"
     : skipped > 0
       ? `已转换 ${receipt.converted} 项，跳过 ${skipped} 项`
@@ -174,8 +154,8 @@ export function AmbiguousRepairSection({
             >
               <div className="min-w-0 flex-1 space-y-1">
                 <div className="flex flex-wrap items-center gap-1.5">
-                  <strong className="break-words text-xs font-semibold text-ink">
-                    {item.targetName ?? item.location}
+                  <strong className="text-xs font-semibold text-ink [overflow-wrap:anywhere]">
+                    {displayRepairText(item.targetName ?? item.location, repair?.worldbook)}
                   </strong>
                   {repairBadge(repair)}
                 </div>
@@ -270,7 +250,7 @@ export function AmbiguousRepairDialog({
           <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
             {repairs.map((repair) => {
               const checked = selectedSet.has(repair.id);
-              const explicitOptIn = requiresExplicitOptIn(repair.kind);
+              const explicitOptIn = !isNonDestructiveRepair(repair.kind);
               return (
                 <li key={repair.id}>
                   <label
@@ -299,7 +279,9 @@ export function AmbiguousRepairDialog({
                         ) : null}
                         {repair.entryName ? <strong className="break-words text-ink">{repair.entryName}</strong> : null}
                       </div>
-                      <p className="m-0 leading-relaxed text-muted">{repair.summary}</p>
+                      <p className="m-0 leading-relaxed text-muted [overflow-wrap:anywhere]">
+                        {displayRepairText(repair.summary, repair.worldbook)}
+                      </p>
                       {repair.warning ? (
                         <p className="m-0 flex items-start gap-1.5 rounded-md border border-warning/35 bg-warning/10 px-2 py-1.5 text-[11px] leading-relaxed text-amber-200/95">
                           <TriangleAlert aria-hidden="true" className="mt-0.5 size-3.5 shrink-0 text-warning" />

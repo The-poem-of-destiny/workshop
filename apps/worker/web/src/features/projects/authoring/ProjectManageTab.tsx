@@ -5,13 +5,15 @@ import type {
   ReportRequiredError,
   UserFacingError,
 } from "../../../api";
-import { ProjectCollectionsField } from "../CollectionsManager";
+import { ProjectCollectionsField } from "../../collections/ProjectCollectionsField";
 import type { EditorRefresh } from "./draftWrite";
 import { EDITOR_CARD_CLASS, EDITOR_SCROLL_MARGIN_CLASS, EditorSectionHeader } from "./EditorWorkspaceChrome";
+import type { EditorWriteState } from "./editorState";
 import { ProjectDangerZone, type VisibilityRecovery } from "./ProjectDangerZone";
 import { SubmissionHistory } from "./SubmissionHistory";
 
 export function ProjectManageTab({
+  accountIsCurrent,
   onMembershipDirtyChange,
   canAuthor,
   entry,
@@ -19,7 +21,7 @@ export function ProjectManageTab({
   collectionsError = null,
   collectionsLoading = false,
   rowVersion,
-  busy,
+  writeState,
   visibilityRecovery,
   visibilityOpen,
   setVisibilityOpen,
@@ -37,13 +39,14 @@ export function ProjectManageTab({
   onError,
   onWithdraw,
 }: {
+  accountIsCurrent: () => boolean;
   canAuthor: boolean;
   entry: AuthorProject;
   collections: AuthorCollection[];
   collectionsError?: UserFacingError | null;
   collectionsLoading?: boolean;
   rowVersion: number;
-  busy: boolean;
+  writeState: EditorWriteState;
   visibilityRecovery: VisibilityRecovery;
   visibilityOpen: boolean;
   setVisibilityOpen: (open: boolean) => void;
@@ -77,6 +80,7 @@ export function ProjectManageTab({
       >
         <div className={EDITOR_CARD_CLASS}>
           <ProjectCollectionsField
+            accountIsCurrent={accountIsCurrent}
             key={entry.project.id}
             onDirtyChange={onMembershipDirtyChange}
             canAuthor={canAuthor}
@@ -85,7 +89,7 @@ export function ProjectManageTab({
             collections={collections}
             collectionsError={collectionsError}
             collectionsLoading={collectionsLoading}
-            busy={busy}
+            busy={writeState.disabled}
             setBusy={setBusy}
             onSaved={(collectionIds) => onRefresh({ membership: entry.project.id, collectionIds })}
             onReloadMemberships={onReloadMemberships}
@@ -98,7 +102,7 @@ export function ProjectManageTab({
             items={submissions}
             loading={submissionsLoading}
             error={submissionError}
-            busy={busy}
+            busy={writeState.disabled}
             onRetry={onRetrySubmissions}
             onWithdraw={onWithdraw}
           />
@@ -115,7 +119,7 @@ export function ProjectManageTab({
           canAuthor={canAuthor}
           entry={entry}
           rowVersion={rowVersion}
-          busy={busy}
+          writeState={writeState}
           setBusy={setBusy}
           onRowVersionChange={onRowVersionChange}
           onRefresh={onRefresh}

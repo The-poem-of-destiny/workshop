@@ -1,10 +1,4 @@
-import type {
-  CheckerBudgetUsage,
-  CheckerFile,
-  CheckerFinding,
-  CheckerReport,
-  CheckerVariableUsage,
-} from "@workshop/content";
+import type { CheckerFile, CheckerFinding, CheckerReport, CheckerVariableUsage } from "@workshop/content";
 import { isBlockingFinding, parseCodeCheckInput, routeGate, toUploaderCodeCheck } from "@workshop/content/policy-utils";
 import {
   CONTENT_CARRIER_KINDS,
@@ -20,34 +14,27 @@ import { previewVariableDeclarations, type VariableDeclarationPreview } from "./
 
 type LocalGate = "pass" | "warn" | "block";
 export type FindingSeverity = CheckerFinding["severity"];
-type LocalCheckerFinding = CheckerFinding & { blocksAutoPublish?: boolean };
 
 export interface FindingGroup {
   key: string;
   book: string;
-  entry: string;
   label: string;
-  findings: LocalCheckerFinding[];
-  blocking: boolean;
+  findings: CheckerFinding[];
 }
 
 export interface LocalCheck {
   files: CheckerFile[];
-  report: CheckerReport;
+  engine: string;
+  policyVersion: string;
+  parserCompatibility: string;
   /** Unsanitized checker report kept strictly internal for same-source baseline exemption matching. */
   rawReport: CheckerReport;
-  budgetUsage?: CheckerBudgetUsage;
   totalBytes: number;
   gate: LocalGate;
-  counts: Record<FindingSeverity, number>;
-  blockingFindings: LocalCheckerFinding[];
-  advisoryFindings: LocalCheckerFinding[];
-  infoFindings: LocalCheckerFinding[];
-  warnings: LocalCheckerFinding[];
-  blockingGroups: FindingGroup[];
-  advisoryGroups: FindingGroup[];
-  infoGroups: FindingGroup[];
-  groups: FindingGroup[];
+  blockingFindings: CheckerFinding[];
+  advisoryFindings: CheckerFinding[];
+  infoFindings: CheckerFinding[];
+  blockers: { confirm: number; red: number; script: number; codeRules: string[] };
 }
 
 export const SEVERITY_LABELS: Record<FindingSeverity, string> = {
@@ -64,52 +51,7 @@ const GATE_LABELS: Record<LocalGate | "missing", string> = {
   missing: "未在本地检查",
 };
 
-const UPLOADER_BLOCKING_ANY_SEVERITY_RULES = new Set([
-  "SCRIPT-RISK",
-  "SCRIPT-REVIEW",
-  "FILE",
-  "CHECKER-LIMIT",
-  "CHECKER-INTERNAL",
-]);
-const UPLOADER_BLOCKING_HIGH_RULES = new Set(["VAR1", "VAR3"]);
-
-function isRawBlockingFinding(finding: Pick<CheckerFinding, "ruleId" | "severity">): boolean {
-  return isBlockingFinding(finding);
-}
-
-/**
- * Mirrors server `routeGate` for sanitized uploader findings:
- * - L1-L7, VAR1, VAR3 (high) block auto-publish
- * - FILE / CHECKER-LIMIT / CHECKER-INTERNAL block auto-publish
- * - M1/M2 (SCRIPT-RISK) and M3/M4 (SCRIPT-REVIEW) block auto-publish, whereas M5
- *   (also mapped to SCRIPT-RISK by `toUploaderCodeCheck`) is non-blocking and preserved
- *   via `blocksAutoPublish` computed from the unsanitized finding before sanitization.
- */
-export function isUploaderBlockingFinding(
-  finding: Pick<LocalCheckerFinding, "ruleId" | "severity" | "blocksAutoPublish">,
-): boolean {
-  if (typeof finding.blocksAutoPublish === "boolean") return finding.blocksAutoPublish;
-  if (UPLOADER_BLOCKING_ANY_SEVERITY_RULES.has(finding.ruleId)) return true;
-  if (/^M[1-4]$/.test(finding.ruleId)) return true;
-  return (
-    finding.severity === "high" && (/^L[1-7]$/.test(finding.ruleId) || UPLOADER_BLOCKING_HIGH_RULES.has(finding.ruleId))
-  );
-}
-
-export function collectCheckerFiles(
-  worldbook: WorldbookAsset | null,
-  regexAssets: readonly RegexAsset[],
-  startAsset: StartAsset | null = null,
-): CheckerFile[] {
-  const files: CheckerFile[] = [];
-  if (worldbook) files.push({ fileName: worldbook.file.name, type: "worldbook", text: worldbook.text });
-  for (const asset of regexAssets) files.push({ fileName: asset.file.name, type: "regex", text: asset.text });
-  if (startAsset) files.push({ fileName: startAsset.file.name, type: "start", text: startAsset.text });
-  return files;
-}
-
-function groupFindings(findings: readonly LocalCheckerFinding[]): FindingGroup[] {
-  const groups: FindingGroup[] = [];
+export function groupFindings(findings: readonly CheckerFinding[]): FindingGroup[] {
   const byKey = new Map<string, FindingGroup>();
   for (const finding of findings) {
     const entry = finding.entry.trim();
@@ -118,33 +60,36 @@ function groupFindings(findings: readonly LocalCheckerFinding[]): FindingGroup[]
     let group = byKey.get(key);
     if (!group) {
       const label = entry ? (entry.includes("↔") ? `跨条目：${entry}` : entry) : book || "文件检查";
-      group = { key, book, entry, label, findings: [], blocking: false };
+      group = { key, book, label, findings: [] };
       byKey.set(key, group);
-      groups.push(group);
     }
     group.findings.push(finding);
-    if (isUploaderBlockingFinding(finding)) group.blocking = true;
   }
-  return groups;
+  return Array.from(byKey.values());
 }
 
+type PendingFiles = {
+  worldbook?: WorldbookAsset | null;
+  regex?: readonly RegexAsset[] | null;
+  start?: StartAsset | null;
+};
 type DraftFiles = {
   saved: Partial<Record<ProjectEntryKind, unknown>>;
   expectedCounts: Record<ProjectEntryKind, number>;
 };
 function previewFiles(
   sources: DraftFiles,
-  pending: CheckerFile[],
+  pending: PendingFiles,
 ): CheckerFile[] | Extract<VariableDeclarationPreview, { status: "incomplete" }> {
   const files: CheckerFile[] = [];
   for (const kind of CONTENT_CARRIER_KINDS) {
-    const selected = pending.filter((file) => file.type === kind);
-    if (selected.length) {
-      for (const file of selected) {
-        const validation = validateProjectContentText(file.text, kind);
+    const selected = kind === "regex" ? pending.regex : pending[kind] ? [pending[kind]] : null;
+    if (selected?.length) {
+      for (const asset of selected) {
+        const validation = validateProjectContentText(asset.text, kind);
         if (!validation.valid) return { status: "incomplete", message: validation.error };
+        files.push({ fileName: asset.file.name, type: kind, text: asset.text });
       }
-      files.push(...selected);
       continue;
     }
     const expected = sources.expectedCounts[kind];
@@ -173,25 +118,8 @@ function previewFiles(
   return files;
 }
 
-function withLocalDeclarationActions(report: CheckerReport): CheckerReport {
-  let changed = false;
-  const findings = report.findings.map((finding) => {
-    if (finding.ruleId !== "VAR1" && finding.ruleId !== "VAR3") return finding;
-    const evidence = finding.riskEvidence;
-    if (!evidence || evidence.wideScopeTier === "red" || evidence.variableDeclarationAction === "confirm_wide_scope") {
-      return finding;
-    }
-    changed = true;
-    return {
-      ...finding,
-      riskEvidence: { ...evidence, variableDeclarationAction: "confirm_wide_scope" },
-    };
-  });
-  return changed ? { ...report, findings } : report;
-}
-
 export async function runLocalCheck(
-  pending: CheckerFile[],
+  pending: PendingFiles,
   variableUsage: CheckerVariableUsage | null,
   draft: DraftFiles,
   signal?: AbortSignal,
@@ -220,72 +148,57 @@ export async function runLocalCheck(
     },
     signal,
   );
-  // Derive interactive declaration actions from the single full AST pass without mutating rawReport.
-  const declarations = withLocalDeclarationActions(rawReport);
-  return { variablePreview: previewVariableDeclarations(files, declarations), check: authorReport(files, rawReport) };
-}
-function authorReport(files: CheckerFile[], rawReport: CheckerReport): LocalCheck {
-  // Compute routeGate and per-finding blocking classification against the unsanitized report
-  // so M5 (non-blocking under routeGate, but mapped to SCRIPT-RISK by toUploaderCodeCheck)
-  // keeps its non-blocking classification while reviewer-only internals stay hidden.
-  const gate: LocalGate = routeGate(rawReport);
-  const uploader = toUploaderCodeCheck(rawReport);
-  const rawVisible = rawReport.findings.filter(
-    (finding) => finding.visibility !== "reviewer_only" || finding.ruleId === "M3" || finding.ruleId === "M4",
-  );
-  const visibleFindings: LocalCheckerFinding[] = uploader.findings.map((finding, index) => {
-    const rawFinding = rawVisible.length === uploader.findings.length ? rawVisible[index] : undefined;
-    return {
-      ...finding,
-      entryId: rawFinding?.entryId ?? finding.entryId,
-      relatedEntryIds: rawFinding?.relatedEntryIds ?? finding.relatedEntryIds,
-      blocksAutoPublish: rawFinding ? isRawBlockingFinding(rawFinding) : isUploaderBlockingFinding(finding),
-    };
-  });
-  const report: CheckerReport = {
-    ...rawReport,
-    gate: uploader.gate,
-    findings: visibleFindings,
-  };
-  const counts: Record<FindingSeverity, number> = { high: 0, warn: 0, hint: 0, info: 0 };
-  const blockingFindings: LocalCheckerFinding[] = [];
-  const advisoryFindings: LocalCheckerFinding[] = [];
-  const infoFindings: LocalCheckerFinding[] = [];
-  for (const finding of visibleFindings) {
-    counts[finding.severity] += 1;
-    if (isUploaderBlockingFinding(finding)) {
-      blockingFindings.push(finding);
-    } else if (finding.severity === "info") {
-      infoFindings.push(finding);
-    } else {
-      advisoryFindings.push(finding);
+  // M1 and M5 share a public label, but only M1 blocks. Decide on the raw item
+  // before removing reviewer-only details, keeping source ids for the repair prompt.
+  const gate = routeGate(rawReport);
+  const blockingFindings: CheckerFinding[] = [];
+  const advisoryFindings: CheckerFinding[] = [];
+  const infoFindings: CheckerFinding[] = [];
+  const blockers = { confirm: 0, red: 0, script: 0, codeRules: [] as string[] };
+  const publicReport = { ...rawReport, findings: [] as CheckerFinding[] };
+  if (!rawReport.findings.length) toUploaderCodeCheck(rawReport);
+  for (const raw of rawReport.findings) {
+    const blocking = isBlockingFinding(raw);
+    publicReport.findings = [raw];
+    const [item] = toUploaderCodeCheck(publicReport).findings;
+    if (!item) continue;
+    const finding = { ...item, entryId: raw.entryId, relatedEntryIds: raw.relatedEntryIds };
+    if (!blocking) {
+      (finding.severity === "info" ? infoFindings : advisoryFindings).push(finding);
+      continue;
     }
+    blockingFindings.push(finding);
+    if (finding.ruleId === "VAR3" || (finding.ruleId === "VAR1" && finding.riskEvidence?.wideScopeTier === "red"))
+      blockers.red++;
+    else if (finding.ruleId === "VAR1") blockers.confirm++;
+    else if (finding.ruleId === "SCRIPT-RISK" || finding.ruleId === "SCRIPT-REVIEW") blockers.script++;
+    else blockers.codeRules.push(finding.ruleId);
   }
   const encoder = new TextEncoder();
   const totalBytes = files.reduce((sum, file) => sum + encoder.encode(file.text).byteLength, 0);
+  const { engine, policyVersion, parserCompatibility } = rawReport;
   return {
-    files,
-    report,
-    rawReport,
-    budgetUsage: rawReport.budgetUsage,
-    totalBytes,
-    gate,
-    counts,
-    blockingFindings,
-    advisoryFindings,
-    infoFindings,
-    warnings: [...blockingFindings, ...advisoryFindings],
-    blockingGroups: groupFindings(blockingFindings),
-    advisoryGroups: groupFindings(advisoryFindings),
-    infoGroups: groupFindings(infoFindings),
-    groups: groupFindings(visibleFindings),
+    variablePreview: previewVariableDeclarations(files, rawReport),
+    check: {
+      files,
+      engine,
+      policyVersion,
+      parserCompatibility,
+      rawReport,
+      totalBytes,
+      gate,
+      blockingFindings,
+      advisoryFindings,
+      infoFindings,
+      blockers,
+    },
   };
 }
 
 export function isCodeFinding(f: CheckerFinding) {
   return f.ruleId !== "VAR1" && f.ruleId !== "VAR3" && f.severity !== "info";
 }
-export function buildFixPrompt(findings: readonly CheckerFinding[], files: CheckerFile[]): string {
+export function buildFixPrompt(findings: readonly CheckerFinding[], files: CheckerFile[], blocking: boolean): string {
   if (findings.length === 0) return "本次本地检查没有发现需要修复的问题。";
   const code = findings.filter(isCodeFinding);
   if (!code.length) {
@@ -298,7 +211,7 @@ export function buildFixPrompt(findings: readonly CheckerFinding[], files: Check
         `${Number.isFinite(finding.line) ? ` · 第 ${finding.line} 行` : ""}` +
         `${Number.isFinite(finding.column) ? `，第 ${finding.column} 列` : ""}`;
       const lines = [
-        `- [${finding.ruleId}][${isUploaderBlockingFinding(finding) ? "阻断自动发布" : "提示"}] ${finding.title}`,
+        `- [${finding.ruleId}][${blocking ? "自检阻断" : "提示"}] ${finding.title}`,
         `  位置：${location}`,
       ];
       if (finding.detail) lines.push(`  问题：${finding.detail}`);
@@ -356,21 +269,21 @@ export function buildReportMarkdown(check: LocalCheck): string {
     "# 命定创意工坊提交前本地检查报告",
     "",
     `- 生成时间：${new Date().toISOString()}`,
-    `- 检查引擎：${check.report.engine}（策略 ${check.report.policyVersion}）`,
+    `- 检查引擎：${check.engine}（策略 ${check.policyVersion}）`,
     `- 本地门禁：${GATE_LABELS[check.gate]}`,
     `- 检查文件：${fileNames.join("、")}`,
-    `- 自动发布阻断项 ${check.blockingFindings.length} · 警告与提示 ${check.advisoryFindings.length} · 信息 ${check.infoFindings.length}`,
+    `- 本地自检阻断项 ${check.blockingFindings.length} · 警告与提示 ${check.advisoryFindings.length} · 信息 ${check.infoFindings.length}`,
     "",
   ];
-  const formatGroupLines = (groups: readonly FindingGroup[]) =>
-    groups.flatMap((group) => [
+  const formatGroupLines = (rows: CheckerFinding[], blocking = false) =>
+    groupFindings(rows).flatMap((group) => [
       `### ${group.label}${group.book ? `（${group.book}）` : ""}`,
       "",
       ...group.findings.flatMap((finding) => {
         const linePart = Number.isFinite(finding.line) ? `第 ${finding.line} 行` : "";
         const colPart = Number.isFinite(finding.column) ? `第 ${finding.column} 列` : "";
         const posText = [linePart, colPart].filter(Boolean).join("，") || "文件级";
-        const tierLabel = isUploaderBlockingFinding(finding) ? "阻断自动发布" : SEVERITY_LABELS[finding.severity];
+        const tierLabel = blocking ? "自检阻断" : SEVERITY_LABELS[finding.severity];
         return [
           `- [${finding.ruleId}] ${finding.title}（${tierLabel}）`,
           `  - 位置：${posText}`,
@@ -381,19 +294,26 @@ export function buildReportMarkdown(check: LocalCheck): string {
       "",
     ]);
   const body =
-    check.groups.length === 0
+    !check.blockingFindings.length && !check.advisoryFindings.length && !check.infoFindings.length
       ? ["## 检查结果", "", "未发现问题。"]
       : [
-          ...(check.blockingGroups.length > 0
-            ? ["## 阻断自动发布（需修复或转人工审核）", "", ...formatGroupLines(check.blockingGroups)]
+          ...(check.blockingFindings.length > 0
+            ? ["## 本地自检阻断项", "", ...formatGroupLines(check.blockingFindings, true)]
             : []),
-          ...(check.advisoryGroups.length > 0
-            ? ["## 警告与提示（不阻断自动发布）", "", ...formatGroupLines(check.advisoryGroups)]
+          ...(check.advisoryFindings.length > 0
+            ? ["## 警告与提示（不阻断）", "", ...formatGroupLines(check.advisoryFindings)]
             : []),
-          ...(check.infoGroups.length > 0
-            ? ["## 维护信息（不阻断自动发布）", "", ...formatGroupLines(check.infoGroups)]
+          ...(check.infoFindings.length > 0
+            ? ["## 维护信息（不阻断）", "", ...formatGroupLines(check.infoFindings)]
             : []),
         ];
-  const promptTargets = check.blockingFindings.length > 0 ? check.blockingFindings : check.warnings;
-  return [...header, ...body, "## 给 AI 的修复提示", "", buildFixPrompt(promptTargets, check.files), ""].join("\n");
+  const promptTargets = check.blockingFindings.length > 0 ? check.blockingFindings : check.advisoryFindings;
+  return [
+    ...header,
+    ...body,
+    "## 给 AI 的修复提示",
+    "",
+    buildFixPrompt(promptTargets, check.files, check.blockingFindings.length > 0),
+    "",
+  ].join("\n");
 }

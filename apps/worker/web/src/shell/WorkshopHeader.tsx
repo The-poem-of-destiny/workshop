@@ -16,6 +16,7 @@ import {
   X,
 } from "lucide-react";
 import { useEffect, useId, useRef, useState } from "react";
+import { Avatar } from "../components/ui/avatar";
 
 import { Button } from "../components/ui/button";
 import type { useCatalogue } from "../features/catalogue/useCatalogue";
@@ -23,9 +24,10 @@ import type { useHostConnection } from "../features/installed/useHostConnection"
 import { formatUnreadBadge } from "../features/notifications/notificationModel";
 import { webBuildLabel } from "../lib/web-build";
 import { bindAccountMenuDismiss } from "./accountMenu";
-import type { useWorkshopNavigation, WorkshopView } from "./useWorkshopNavigation";
+import type { useWorkshopNavigation } from "./useWorkshopNavigation";
 import type { useWorkshopSession } from "./useWorkshopSession";
-import { WorkshopRouteLinks } from "./WorkshopRouteLinks";
+import { type RouteLinksProps, WorkshopRouteLinks } from "./WorkshopRouteLinks";
+import type { Navigate } from "./workshopPage";
 
 const HEADER_TWO_ROW_GRID = {
   embeddedAuth:
@@ -75,47 +77,6 @@ const TAVERN_STATUS_CLASSES = {
   disconnected: "border-border bg-white/3 text-dim",
 } as const;
 
-type HeaderLayoutTier = keyof typeof HEADER_TWO_ROW_GRID;
-
-function HeaderDesktopNav({
-  layoutTier,
-  view,
-  setView,
-  me,
-  reviewer,
-  installedAvailable,
-  installedUpdateCount,
-  subscriptionUpdateCount,
-}: {
-  layoutTier: HeaderLayoutTier;
-  view: WorkshopView;
-  setView: (view: WorkshopView) => Promise<boolean>;
-  me: ReturnType<typeof useWorkshopSession>["me"];
-  reviewer: boolean;
-  installedAvailable: boolean;
-  installedUpdateCount: number | null;
-  subscriptionUpdateCount: number;
-}) {
-  if (!me && !installedAvailable) return null;
-  return (
-    <nav
-      className={clsx("flex flex-none flex-nowrap items-center gap-0.5 max-[820px]:hidden", NAV_TWO_ROW[layoutTier])}
-      aria-label="个人导航"
-    >
-      <WorkshopRouteLinks
-        placement="header"
-        view={view}
-        signedIn={Boolean(me)}
-        reviewer={reviewer}
-        installedAvailable={installedAvailable}
-        installedUpdateCount={installedUpdateCount}
-        subscriptionUpdateCount={subscriptionUpdateCount}
-        onNavigate={(target) => void setView(target)}
-      />
-    </nav>
-  );
-}
-
 function HeaderAccountControls({
   accountId,
   me,
@@ -123,8 +84,6 @@ function HeaderAccountControls({
   onOpenInbox,
   onOpenSubmissionToken,
   pendingPolicyUser,
-  avatarFailed,
-  setAvatarFailed,
   embedded,
   isMobile,
   onOpenPolicy,
@@ -137,8 +96,6 @@ function HeaderAccountControls({
   onOpenInbox: () => void;
   onOpenSubmissionToken: (returnFocusSelector?: string) => void;
   pendingPolicyUser: ReturnType<typeof useWorkshopSession>["pendingPolicyUser"];
-  avatarFailed: boolean;
-  setAvatarFailed: (failed: boolean) => void;
   embedded: boolean;
   isMobile: boolean;
   onOpenPolicy: () => void;
@@ -196,14 +153,10 @@ function HeaderAccountControls({
           onClick={() => setMenuOpen((open) => !open)}
         >
           <span className="relative inline-flex flex-none">
-            {me.avatarUrl && !avatarFailed ? (
-              <img
-                className={clsx("size-7.5 flex-none rounded-full object-cover", embedded && "max-sm:size-6.5")}
-                src={me.avatarUrl}
-                alt=""
-                onError={() => setAvatarFailed(true)}
-              />
-            ) : (
+            <Avatar
+              className={clsx("size-7.5 flex-none rounded-full object-cover", embedded && "max-sm:size-6.5")}
+              src={me.avatarUrl}
+            >
               <span
                 className={clsx(
                   "inline-grid size-7.5 flex-none place-items-center rounded-full bg-surface-raised text-accent-strong",
@@ -212,7 +165,7 @@ function HeaderAccountControls({
               >
                 {Array.from(displayName)[0]}
               </span>
-            )}
+            </Avatar>
             {unreadBadge ? (
               <span
                 className="pointer-events-none absolute -top-0.5 -right-0.5 size-2 rounded-full bg-accent ring-2 ring-surface"
@@ -266,6 +219,7 @@ function HeaderAccountControls({
               className="min-h-11 w-full justify-start"
               onClick={() => {
                 closeMenu();
+                triggerRef.current?.focus({ preventScroll: true });
                 logout();
               }}
             >
@@ -283,6 +237,7 @@ function HeaderAccountControls({
         <button
           type="button"
           className="inline-flex min-h-[var(--header-control-height)] items-center gap-1.5 whitespace-nowrap rounded-full border border-[#dfb86b]/45 bg-[#dfb86b]/14 px-3 py-1 text-sm font-medium text-[#f0d59c] max-sm:gap-1 max-sm:px-2.25 max-sm:py-0 max-sm:text-compact max-[480px]:px-2 [&_svg]:size-3.75 max-[480px]:[&_svg]:hidden"
+          data-account-trigger="true"
           onClick={onOpenPolicy}
         >
           <ShieldAlert aria-hidden="true" />
@@ -338,19 +293,12 @@ export function WorkshopHeader({
   onOpenPolicy,
   onOpenHelpDialog,
   hasUnreadChangelog,
-  avatarFailed,
-  setAvatarFailed,
   logout,
   login,
   drawerToggle,
   setSidebarOpen,
   hasFilters,
-  view,
-  reviewer,
-  installedAvailable,
-  installedUpdateCount,
-  subscriptionUpdateCount,
-  showDesktopSidebar,
+  routes,
   sidebarCollapsed,
   onToggleDesktopSidebar,
 }: {
@@ -360,7 +308,7 @@ export function WorkshopHeader({
   search: ReturnType<typeof useCatalogue>["search"];
   setSearch: ReturnType<typeof useCatalogue>["setSearch"];
   setListRetry: ReturnType<typeof useCatalogue>["setListRetry"];
-  setView: (view: WorkshopView) => Promise<boolean>;
+  setView: Navigate;
   onBrandHome: () => void;
   connectionStatus: ReturnType<typeof useHostConnection>["connectionStatus"];
   connectionLabel: ReturnType<typeof useHostConnection>["connectionLabel"];
@@ -376,19 +324,12 @@ export function WorkshopHeader({
   onOpenPolicy: () => void;
   onOpenHelpDialog: (dialog: "faq" | "migration") => void;
   hasUnreadChangelog: boolean;
-  avatarFailed: boolean;
-  setAvatarFailed: (failed: boolean) => void;
-  logout: ReturnType<typeof useWorkshopSession>["logout"];
+  logout: () => void;
   login: ReturnType<typeof useWorkshopSession>["login"];
   drawerToggle: ReturnType<typeof useWorkshopNavigation>["drawerToggle"];
   setSidebarOpen: ReturnType<typeof useWorkshopNavigation>["setSidebarOpen"];
   hasFilters: boolean;
-  view: ReturnType<typeof useWorkshopNavigation>["view"];
-  reviewer: boolean;
-  installedAvailable: boolean;
-  installedUpdateCount: number | null;
-  subscriptionUpdateCount: number;
-  showDesktopSidebar: boolean;
+  routes: RouteLinksProps;
   sidebarCollapsed: boolean;
   onToggleDesktopSidebar: () => void;
 }) {
@@ -401,7 +342,8 @@ export function WorkshopHeader({
   }, [search]);
 
   const layoutTier = embedded && me ? "embeddedAuth" : me ? "auth" : embedded ? "embedded" : "default";
-  const hasPendingPolicy = Boolean(!me && pendingPolicyUser);
+  const hasPendingPolicy = Boolean(pendingPolicyUser);
+  const { view, subscriptionUpdateCount, installedUpdateCount } = routes;
   const showSearch = !isMobile || view === "browse";
 
   return (
@@ -423,7 +365,7 @@ export function WorkshopHeader({
         hasPendingPolicy && embedded && !hostToolbar && "max-[480px]:pr-13",
         "max-[390px]:gap-x-2 max-[390px]:gap-y-1.5 max-[390px]:px-2.5",
       )}
-      inert={isMobile && sidebarOpen}
+      inert={sidebarOpen}
     >
       <div
         className={clsx(
@@ -446,7 +388,7 @@ export function WorkshopHeader({
             <span className="absolute top-1.75 right-1.75 size-1.5 rounded-full bg-accent" aria-hidden="true" />
           ) : null}
         </button>
-        {showDesktopSidebar && sidebarCollapsed ? (
+        {view === "browse" && sidebarCollapsed ? (
           <button
             type="button"
             className="relative hidden size-[var(--header-control-height)] flex-none place-items-center rounded-[7px] border border-border-strong bg-white/3 text-muted hover:border-accent/45 hover:bg-accent/10 hover:text-accent-strong lg:grid"
@@ -536,8 +478,7 @@ export function WorkshopHeader({
               event.preventDefault();
               if (searchTooLong) return;
               const next = searchDraft.trim();
-              void setView("browse").then((moved) => {
-                if (!moved) return;
+              void setView("browse", () => {
                 if (next && next === search) setListRetry((value) => value + 1);
                 else setSearch(next);
               });
@@ -559,9 +500,7 @@ export function WorkshopHeader({
                 const next = event.target.value;
                 setSearchDraft(next);
                 if (!next.trim() && search) {
-                  void setView("browse").then((moved) => {
-                    if (moved) setSearch("");
-                  });
+                  void setView("browse", () => setSearch(""));
                 }
               }}
               placeholder="搜索作品、作者、标签或 ID…"
@@ -577,9 +516,7 @@ export function WorkshopHeader({
                 onClick={() => {
                   setSearchDraft("");
                   if (search) {
-                    void setView("browse").then((moved) => {
-                      if (moved) setSearch("");
-                    });
+                    void setView("browse", () => setSearch(""));
                   }
                 }}
               >
@@ -597,16 +534,17 @@ export function WorkshopHeader({
             ) : null}
           </form>
         ) : null}
-        <HeaderDesktopNav
-          layoutTier={layoutTier}
-          view={view}
-          setView={setView}
-          me={me}
-          reviewer={reviewer}
-          installedAvailable={installedAvailable}
-          installedUpdateCount={installedUpdateCount}
-          subscriptionUpdateCount={subscriptionUpdateCount}
-        />
+        {routes.signedIn || routes.installedAvailable ? (
+          <nav
+            className={clsx(
+              "flex flex-none flex-nowrap items-center gap-0.5 max-[820px]:hidden",
+              NAV_TWO_ROW[layoutTier],
+            )}
+            aria-label="个人导航"
+          >
+            <WorkshopRouteLinks placement="header" {...routes} onNavigate={(target) => void setView(target)} />
+          </nav>
+        ) : null}
       </div>
 
       <div
@@ -665,8 +603,6 @@ export function WorkshopHeader({
           onOpenInbox={onOpenInbox}
           onOpenSubmissionToken={onOpenSubmissionToken}
           pendingPolicyUser={pendingPolicyUser}
-          avatarFailed={avatarFailed}
-          setAvatarFailed={setAvatarFailed}
           embedded={embedded}
           isMobile={isMobile}
           onOpenPolicy={onOpenPolicy}

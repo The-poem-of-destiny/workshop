@@ -12,6 +12,12 @@
     scrollbar-gutter: auto;
     scrollbar-width: none;
   }
+  @media (width < 64rem) {
+    /* Below lg, main contributes as little as 12px of the track's clearance. */
+    html[data-longcat-viewport="enabled"] {
+      --longcat-viewport-main-gutter: calc(var(--longcat-viewport-gutter) - 12px);
+    }
+  }
   html[data-longcat-viewport="enabled"]::-webkit-scrollbar {
     display: none;
     width: 0;

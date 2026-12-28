@@ -1,6 +1,10 @@
 import { clsx } from "clsx";
-import type { ButtonHTMLAttributes, KeyboardEvent } from "react";
+import { type ButtonHTMLAttributes, type KeyboardEvent, useId } from "react";
 import { nextTabIndex } from "./tabNavigation";
+
+function tabId(prefix: string, id: string) {
+  return `${prefix}-${id}`;
+}
 
 export function handleTabListKeyDown<T extends string>(
   event: KeyboardEvent<HTMLButtonElement>,
@@ -10,6 +14,7 @@ export function handleTabListKeyDown<T extends string>(
   orientation: "horizontal" | "vertical",
   idPrefix: string,
 ): void {
+  if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
   const index = tabs.findIndex((tab) => tab.id === currentId);
   const nextIndex = nextTabIndex(event.key, index, tabs.length, orientation);
   if (nextIndex === null) return;
@@ -17,13 +22,51 @@ export function handleTabListKeyDown<T extends string>(
   const nextTab = tabs[nextIndex];
   if (!nextTab) return;
   onSelect(nextTab.id);
-  document.getElementById(`${idPrefix}-${nextTab.id}`)?.focus();
+  document.getElementById(tabId(idPrefix, nextTab.id))?.focus();
 }
 
 export interface TabButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   active: boolean;
-  variant?: "rail" | "pill" | "underline";
+  variant?: "rail" | "pill" | "custom";
   panelId: string;
+}
+
+export function useTabs<T extends string>(
+  tabs: ReadonlyArray<{ id: T }>,
+  active: T,
+  onSelect: (id: T) => void,
+  panels: "shared" | "separate" = "shared",
+) {
+  const group = useId();
+  const prefix = `${group}-tab`;
+  const panelId = (id: T) => (panels === "shared" ? `${group}-panel` : `${group}-panel-${id}`);
+
+  function moveTo(id: T) {
+    if (id !== active) onSelect(id);
+  }
+
+  function tabProps(id: T): TabButtonProps {
+    return {
+      id: tabId(prefix, id),
+      active: id === active,
+      variant: "custom",
+      panelId: panelId(id),
+      onClick: () => onSelect(id),
+      onKeyDown: (event) => handleTabListKeyDown(event, tabs, id, moveTo, "horizontal", prefix),
+    };
+  }
+
+  function panelProps(id: T = active) {
+    return {
+      id: panelId(id),
+      role: "tabpanel",
+      "aria-labelledby": tabId(prefix, id),
+      tabIndex: id === active ? 0 : -1,
+      hidden: id !== active,
+    };
+  }
+
+  return { tabProps, panelProps };
 }
 
 export function TabButton({ active, variant = "pill", panelId, className, ...props }: TabButtonProps) {
@@ -35,7 +78,7 @@ export function TabButton({ active, variant = "pill", panelId, className, ...pro
       aria-controls={panelId}
       tabIndex={active ? 0 : -1}
       className={clsx(
-        "transition-colors",
+        variant !== "custom" && "transition-colors",
         variant === "rail" &&
           clsx(
             "flex w-full items-center justify-between gap-2 rounded-[7px] border px-3 py-[9px] text-left text-compact leading-[1.35]",
@@ -49,11 +92,6 @@ export function TabButton({ active, variant = "pill", panelId, className, ...pro
             active
               ? "border-accent-border bg-accent-soft font-semibold text-accent-strong"
               : "border-border bg-transparent text-muted hover:text-ink",
-          ),
-        variant === "underline" &&
-          clsx(
-            "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 bg-transparent px-3 py-2 text-compact font-medium",
-            active ? "border-b-accent text-accent-strong" : "border-b-transparent text-muted hover:text-ink",
           ),
         className,
       )}

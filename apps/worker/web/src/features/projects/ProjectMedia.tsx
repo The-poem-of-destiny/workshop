@@ -8,12 +8,6 @@ import { DETAIL_SUBTLE_BTN_CLASS } from "./detailStyles";
 import { projectCoverStyle } from "./projectCoverStyle";
 import { ProjectTypeIcon } from "./projectTypeIcons";
 
-type MediaItem = { slot: number; url: string; cover: boolean };
-
-function mediaLabel(item: MediaItem): string {
-  return item.cover ? "封面" : `项目图片 ${item.slot + 1}`;
-}
-
 export function ProjectMedia({
   project,
   gallery,
@@ -30,25 +24,20 @@ export function ProjectMedia({
   const stageImgRef = useRef<HTMLImageElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
 
-  const mediaItems = useMemo<MediaItem[]>(() => {
-    const extras = (gallery ?? [])
+  const mediaItems = useMemo(() => {
+    const items: (ImageLightboxItem & { cover: boolean })[] = [];
+    function append(slot: number, url: string, cover: boolean) {
+      const label = cover ? "封面" : `项目图片 ${slot + 1}`;
+      items.push({ id: `${slot}-${url}`, url, cover, label, alt: `${project.title} ${label}` });
+    }
+    if (project.coverUrl) append(-1, project.coverUrl, true);
+    for (const { slot, url } of (gallery ?? [])
       .filter((item) => item.url.trim())
       .sort((a, b) => a.slot - b.slot)
-      .slice(0, 2)
-      .map((item) => ({ slot: item.slot, url: item.url, cover: false }));
-    return [...(project.coverUrl ? [{ slot: -1, url: project.coverUrl, cover: true }] : []), ...extras];
-  }, [gallery, project.coverUrl]);
-
-  const lightboxItems = useMemo<ImageLightboxItem[]>(
-    () =>
-      mediaItems.map((item) => ({
-        id: `${item.slot}-${item.url}`,
-        url: item.url,
-        alt: `${project.title}${item.cover ? " 封面" : ` 项目图片 ${item.slot + 1}`}`,
-        label: mediaLabel(item),
-      })),
-    [mediaItems, project.title],
-  );
+      .slice(0, 2))
+      append(slot, url, false);
+    return items;
+  }, [gallery, project.coverUrl, project.title]);
 
   const activeMedia = mediaItems[selectedMedia];
   useEffect(() => {
@@ -85,7 +74,7 @@ export function ProjectMedia({
     onNext: () => changeMedia(1),
   });
 
-  const activeMediaLabel = activeMedia ? mediaLabel(activeMedia) : "";
+  const activeMediaLabel = activeMedia?.label ?? "";
 
   return (
     <section className="col-start-1 row-start-1 flex min-w-0 flex-col gap-2.5" aria-label="项目封面与图片">
@@ -190,9 +179,9 @@ export function ProjectMedia({
                 "grid h-12.5 w-22 flex-none grid-cols-1 grid-rows-1 place-items-center overflow-hidden rounded-md border bg-bg p-0",
                 index === selectedMedia ? "border-accent ring-1 ring-accent" : "border-border",
               )}
-              key={`${item.slot}-${item.url}`}
+              key={item.id}
               type="button"
-              aria-label={`${item.cover ? "封面" : `项目图片 ${item.slot + 1}`} 查看`}
+              aria-label={`${item.label} 查看`}
               aria-pressed={index === selectedMedia}
               onClick={() => setSelectedMedia(index)}
             >
@@ -214,7 +203,7 @@ export function ProjectMedia({
       ) : null}
       <ImageLightbox
         open={lightboxOpen}
-        items={lightboxItems}
+        items={mediaItems}
         index={selectedMedia}
         onIndexChange={setSelectedMedia}
         onOpenChange={setLightboxOpen}

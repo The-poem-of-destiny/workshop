@@ -1,3 +1,5 @@
+import { captureSession, subscribeSessionChange } from "./session";
+
 const TURNSTILE_SCRIPT_SRC = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
 const TOKEN_TTL_MS = 240_000;
 const SCRIPT_TIMEOUT_MS = 10_000;
@@ -31,14 +33,21 @@ declare global {
 
 let configPromise: Promise<TurnstileConfig> | null = null;
 let scriptPromise: Promise<TurnstileApi> | null = null;
-let cachedToken: { value: string; expiresAt: number } | null = null;
-let prefetchActive = false;
+let cachedToken: { value: string; expiresAt: number; current: () => boolean } | null = null;
+let cancelPrefetch: (() => void) | null = null;
+subscribeSessionChange(() => {
+  cancelPrefetch?.();
+  cachedToken = null;
+});
 
-type InteractiveRequester = (siteKey: string) => Promise<string>;
+type InteractiveRequester = (siteKey: string, signal?: AbortSignal) => Promise<string>;
 let interactiveRequester: InteractiveRequester | null = null;
 
-export function registerTurnstileInteractiveRequester(requester: InteractiveRequester | null): void {
+export function registerTurnstileInteractiveRequester(requester: InteractiveRequester) {
   interactiveRequester = requester;
+  return () => {
+    if (interactiveRequester === requester) interactiveRequester = null;
+  };
 }
 
 export function loadTurnstileConfig(): Promise<TurnstileConfig> {
@@ -72,140 +81,104 @@ export function loadTurnstileScript(): Promise<TurnstileApi> {
 
   scriptPromise = new Promise<TurnstileApi>((resolve, reject) => {
     const existing = document.querySelector<HTMLScriptElement>(`script[src="${TURNSTILE_SCRIPT_SRC}"]`);
-    const timer = window.setTimeout(() => {
+    const script = existing ?? document.createElement("script");
+    const timeout = window.setTimeout(
+      () => finish("人机验证组件加载超时，请检查代理或临时关闭广告拦截后重试。"),
+      SCRIPT_TIMEOUT_MS,
+    );
+    const failed = () => finish("人机验证组件加载失败，请检查代理及广告拦截插件。");
+    const ready = () => finish();
+    function finish(message?: string) {
+      window.clearTimeout(timeout);
+      script.removeEventListener("load", ready);
+      script.removeEventListener("error", failed);
+      if (!message && window.turnstile) return resolve(window.turnstile);
+      if (!existing) script.remove();
       scriptPromise = null;
-      reject(new Error("人机验证组件加载超时，请检查代理或临时关闭广告拦截后重试。"));
-    }, SCRIPT_TIMEOUT_MS);
-
-    const onReady = () => {
-      window.clearTimeout(timer);
-      if (window.turnstile) {
-        resolve(window.turnstile);
-      } else {
-        scriptPromise = null;
-        reject(new Error("人机验证组件未能初始化，请检查网络或广告拦截规则后重试。"));
-      }
-    };
-
-    const onError = () => {
-      window.clearTimeout(timer);
-      scriptPromise = null;
-      reject(new Error("人机验证组件加载失败，请检查代理或放行 challenges.cloudflare.com 后重试。"));
-    };
-
-    if (existing) {
-      existing.addEventListener("load", onReady, { once: true });
-      existing.addEventListener("error", onError, { once: true });
-      return;
+      reject(new Error(message ?? "人机验证组件未能初始化，请检查网络或广告拦截规则后重试。"));
     }
-
-    const script = document.createElement("script");
-    script.src = TURNSTILE_SCRIPT_SRC;
-    script.async = true;
-    script.defer = true;
-    script.addEventListener("load", onReady, { once: true });
-    script.addEventListener("error", onError, { once: true });
-    document.head.appendChild(script);
+    script.addEventListener("load", ready);
+    script.addEventListener("error", failed);
+    if (!existing) {
+      script.src = TURNSTILE_SCRIPT_SRC;
+      script.async = true;
+      script.defer = true;
+      document.head.appendChild(script);
+    }
   });
-
   return scriptPromise;
 }
 
-function consumeCachedToken(): string | null {
-  if (!cachedToken) return null;
-  const current = cachedToken;
-  cachedToken = null;
-  return current.expiresAt > Date.now() ? current.value : null;
-}
-
-export function clearCachedTurnstileToken(): void {
-  cachedToken = null;
-}
-
 export async function prefetchTurnstileToken(): Promise<void> {
-  if (typeof window === "undefined" || prefetchActive) return;
-  if (cachedToken && cachedToken.expiresAt > Date.now() + 30_000) return;
-
-  const config = await loadTurnstileConfig();
-  if (!config.enabled || !config.siteKey) return;
-
-  prefetchActive = true;
-  let host: HTMLDivElement | null = null;
-  let widgetId: string | null = null;
-  let apiRef: TurnstileApi | null = null;
-  let timeoutId = 0;
-
-  const cleanup = () => {
-    window.clearTimeout(timeoutId);
-    if (apiRef && widgetId) {
-      try {
-        apiRef.remove(widgetId);
-      } catch {
-        /* ignore */
-      }
-    }
-    if (host?.parentNode) host.parentNode.removeChild(host);
-    prefetchActive = false;
-  };
-
+  if (typeof window === "undefined" || cancelPrefetch) return;
+  if (cachedToken?.current() && cachedToken.expiresAt > Date.now() + 30_000) return;
+  const current = captureSession();
+  let remove: (() => void) | undefined;
+  let timeout: number | undefined;
+  function cleanup() {
+    if (cancelPrefetch !== cleanup) return;
+    cancelPrefetch = null;
+    window.clearTimeout(timeout);
+    remove?.();
+  }
+  cancelPrefetch = cleanup;
   try {
-    const turnstile = await loadTurnstileScript();
-    apiRef = turnstile;
-    host = document.createElement("div");
+    const config = await loadTurnstileConfig();
+    if (!config.enabled || !config.siteKey || !current() || cancelPrefetch !== cleanup) return cleanup();
+    const api = await loadTurnstileScript();
+    if (cancelPrefetch !== cleanup || !current()) return cleanup();
+    const host = document.createElement("div");
     host.setAttribute("aria-hidden", "true");
-    host.style.position = "fixed";
-    host.style.left = "-9999px";
-    host.style.top = "-9999px";
-    host.style.width = "1px";
-    host.style.height = "1px";
-    host.style.overflow = "hidden";
-    host.style.opacity = "0";
-    host.style.pointerEvents = "none";
+    host.style.cssText =
+      "position:fixed;left:-9999px;top:-9999px;width:1px;height:1px;overflow:hidden;opacity:0;pointer-events:none";
     document.body.appendChild(host);
-
-    timeoutId = window.setTimeout(cleanup, 12_000);
-    widgetId = turnstile.render(host, {
+    let widgetId: string | undefined;
+    remove = () => {
+      host.remove();
+      if (widgetId) {
+        try {
+          api.remove(widgetId);
+        } catch {
+          /* already detached */
+        }
+      }
+    };
+    timeout = window.setTimeout(cleanup, 12_000);
+    widgetId = api.render(host, {
       sitekey: config.siteKey,
       theme: "dark",
       language: "zh-CN",
       callback: (value) => {
-        cachedToken = { value, expiresAt: Date.now() + TOKEN_TTL_MS };
+        if (cancelPrefetch === cleanup && current())
+          cachedToken = { value, expiresAt: Date.now() + TOKEN_TTL_MS, current };
         cleanup();
       },
-      "before-interactive-callback": () => {
-        // Cloudflare 需要用户手动点选时，静默结束预取，等用户真正触发操作时再弹窗
-        cleanup();
-      },
-      "error-callback": () => {
-        cleanup();
-      },
-      "expired-callback": () => {
-        cleanup();
-      },
+      "before-interactive-callback": cleanup,
+      "error-callback": cleanup,
+      "expired-callback": cleanup,
     });
   } catch {
     cleanup();
   }
 }
 
-export async function acquireTurnstileToken(forceInteractive = false): Promise<string | null> {
+export async function acquireTurnstileToken(
+  forceInteractive: boolean,
+  check: () => void,
+  signal?: AbortSignal,
+): Promise<string | null> {
   const config = await loadTurnstileConfig();
+  check();
   if (!config.enabled || !config.siteKey) return null;
-
-  if (!forceInteractive) {
-    const prefetched = consumeCachedToken();
-    if (prefetched) {
-      void prefetchTurnstileToken();
-      return prefetched;
-    }
-  } else {
-    clearCachedTurnstileToken();
+  const cached = cachedToken;
+  cachedToken = null;
+  if (!forceInteractive && cached?.current() && cached.expiresAt > Date.now()) {
+    void prefetchTurnstileToken();
+    return cached.value;
   }
-
-  if (!interactiveRequester) {
-    throw new Error("人机验证组件尚未就绪，请刷新页面后重试。");
-  }
-  const token = await interactiveRequester(config.siteKey);
+  if (!interactiveRequester) throw new Error("人机验证组件尚未就绪，请刷新页面后重试。");
+  const token = await interactiveRequester(config.siteKey, signal);
+  check();
   void prefetchTurnstileToken();
   return token;
 }

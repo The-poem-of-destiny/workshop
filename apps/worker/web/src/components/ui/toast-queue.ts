@@ -1,21 +1,11 @@
 export type ToastTone = "info" | "success" | "warning" | "error";
 
-type ToastAction = {
-  label: string;
-  onClick: () => void;
-};
-
 export type ToastInput = {
   message: string;
   description?: string;
   tone?: ToastTone;
-  durationMs?: number;
   /** Optional key to deduplicate/refresh an existing toast in place. */
   dedupeKey?: string;
-  /** Optional screen-reader announcement override. */
-  announcement?: string;
-  /** Optional action button displayed inside the toast. */
-  action?: ToastAction;
   /** Optional focus target restored when dismissed via keyboard. */
   returnFocus?: HTMLElement | null;
 };
@@ -27,8 +17,6 @@ export type ToastItem = {
   tone: ToastTone;
   durationMs: number;
   dedupeKey?: string;
-  announcement: string;
-  action?: ToastAction;
   returnFocus?: HTMLElement | null;
 };
 
@@ -52,16 +40,13 @@ export function enqueueToast(
   maxVisible = MAX_VISIBLE_TOASTS,
 ): ToastItem[] {
   const tone: ToastTone = input.tone ?? "info";
-  const durationMs = input.durationMs ?? defaultToastDurationMs(tone);
   const nextItem: ToastItem = {
     id,
     message: input.message,
     description: input.description,
     tone,
-    durationMs,
+    durationMs: defaultToastDurationMs(tone),
     dedupeKey: input.dedupeKey,
-    announcement: input.announcement ?? (input.description ? `${input.message}：${input.description}` : input.message),
-    action: input.action,
     returnFocus: input.returnFocus,
   };
 
@@ -84,11 +69,9 @@ export function enqueueToast(
 }
 
 export function dismissToast(queue: readonly ToastItem[], id: string): ToastItem[] {
-  const next = queue.filter((item) => item.id !== id);
-  return next.length === queue.length ? [...queue] : next;
+  return queue.filter((item) => item.id !== id);
 }
 
 export function dismissToastByKey(queue: readonly ToastItem[], dedupeKey: string): ToastItem[] {
-  const next = queue.filter((item) => item.dedupeKey !== dedupeKey);
-  return next.length === queue.length ? [...queue] : next;
+  return queue.filter((item) => item.dedupeKey !== dedupeKey);
 }

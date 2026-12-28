@@ -75,64 +75,72 @@ function parseMetadataVariableUsage(raw: unknown): VariableUsage | null {
   return typeof raw === "object" && !Array.isArray(raw) ? (raw as VariableUsage) : null;
 }
 
+async function checkFrozen(
+  submissionId: string,
+  kinds: LocalRecheckAssetKind[],
+  variableUsage: VariableUsage | null,
+  signal: AbortSignal,
+  baseline = false,
+) {
+  const loaded = await Promise.all(
+    kinds.map(async (kind) => ({
+      kind,
+      source: await loadSubmissionSource(submissionId, kind),
+    })),
+  );
+  signal.throwIfAborted();
+  const failed = loaded.find((item) => item.source.error || !item.source.rawText);
+  if (failed) {
+    const label = ASSET_KIND_LABELS[failed.kind];
+    const error = failed.source.error ?? "文件内容为空";
+    return { reason: baseline ? `读取公开基线${label}失败（${error}）` : `加载${label}失败：${error}` };
+  }
+  const files: CheckerFile[] = loaded.map(({ kind, source }) => ({
+    fileName: `${kind}.json`,
+    type: kind,
+    text: source.rawText,
+  }));
+  const startedAt = performance.now();
+  const report = await analyzeProjectCodeInWorker(files, { variableUsage, enforceVariableUsage: true }, signal);
+  signal.throwIfAborted();
+  return { files, report, elapsedMs: Math.max(1, Math.round(performance.now() - startedAt)) };
+}
+
 async function computeLocalBaselineFingerprints(
   diff: SubmissionDiff,
   baselineSubmissionId: string,
   currentTitle: string,
   currentProjectType: ProjectType,
   signal: AbortSignal,
-  isStale: () => boolean,
-): Promise<{ ok: true; fingerprints: ReadonlySet<string> } | { ok: false; reason: string } | null> {
-  const baselineKinds = inferBaselineAssetKinds(diff);
-  if (baselineKinds.length === 0) return { ok: true, fingerprints: new Set() };
-
-  const loaded = await Promise.all(
-    baselineKinds.map(async (kind) => ({
-      kind,
-      source: await loadSubmissionSource(baselineSubmissionId, kind),
-    })),
-  );
-  if (isStale()) return null;
-  const failed = loaded.find((item) => item.source.error || !item.source.rawText);
-  if (failed) {
-    return {
-      ok: false,
-      reason: `读取公开基线${ASSET_KIND_LABELS[failed.kind]}失败（${failed.source.error ?? "文件内容为空"}）`,
-    };
-  }
-  const baselineCheckerFiles: CheckerFile[] = loaded.map(({ kind, source }) => ({
-    fileName: `${kind}.json`,
-    type: kind,
-    text: source.rawText,
-  }));
-  const baselineVarUsage = parseMetadataVariableUsage(diff.metadata.before?.variable_usage);
-  const baselineReport = await analyzeProjectCodeInWorker(
-    baselineCheckerFiles,
-    {
-      variableUsage: baselineVarUsage,
-      enforceVariableUsage: true,
-    },
+): Promise<Extract<BaselineComparisonState, { status: "ready" | "unavailable" }>> {
+  const kinds = inferBaselineAssetKinds(diff);
+  if (!kinds.length) return { status: "ready", source: "local", fingerprints: new Set() };
+  const result = await checkFrozen(
+    baselineSubmissionId,
+    kinds,
+    parseMetadataVariableUsage(diff.metadata.before?.variable_usage),
     signal,
+    true,
   );
-  if (isStale()) return null;
-  if (reportHasCheckerLimit(baselineReport)) {
-    return { ok: false, reason: "公开基线超出浏览器本地检查上限，无法精确对比基线发现" };
+  if (!result.report) return { status: "unavailable", reason: result.reason };
+  if (reportHasCheckerLimit(result.report)) {
+    return { status: "unavailable", reason: "公开基线超出浏览器本地检查上限，无法精确对比基线发现" };
   }
   const beforeTitle = typeof diff.metadata.before?.title === "string" ? diff.metadata.before.title : null;
   const beforeType =
     typeof diff.metadata.before?.project_type === "string" ? (diff.metadata.before.project_type as ProjectType) : null;
   const baselineIndex = indexProjectContent(
-    baselineCheckerFiles.map((file) => ({ kind: file.type as ProjectEntryKind, text: file.text })),
+    result.files.map((file) => ({ kind: file.type as ProjectEntryKind, text: file.text })),
     {
       normalizeWorldbookTo: { projectTitle: currentTitle, projectType: currentProjectType },
       normalizeWorldbookFrom: beforeTitle && beforeType ? { projectTitle: beforeTitle, projectType: beforeType } : null,
     },
   );
   if (!baselineIndex) {
-    return { ok: false, reason: "公开基线内容结构无法解析，无法精确对比基线发现" };
+    return { status: "unavailable", reason: "公开基线内容结构无法解析，无法精确对比基线发现" };
   }
-  const collected = collectReportFindingFingerprints(baselineReport, baselineIndex);
-  return { ok: true, fingerprints: new Set(collected.fingerprints) };
+  const collected = collectReportFindingFingerprints(result.report, baselineIndex);
+  return { status: "ready", source: "local", fingerprints: new Set(collected.fingerprints) };
 }
 
 function useBaselineFindingsComparison({
@@ -150,116 +158,50 @@ function useBaselineFindingsComparison({
   activeResult: LocalRecheckResult | null;
   sessionGeneration: number;
 }): BaselineComparisonState {
-  const [boundState, setBoundState] = useState<{ key: string | null; value: BaselineComparisonState }>({
-    key: null,
-    value: { status: "idle" },
-  });
-  const runIdRef = useRef(0);
-  const isIncremental = Boolean(diff && diff.previousVersionId !== null);
-  const canReuseServerBaseline = canReuseServerBaselineFingerprints({
-    detail,
-    diff,
-    diffError,
-    serverReport,
-    activeResult,
-  });
-  const cacheKey =
-    isIncremental && diff?.previousVersionId
-      ? `${sessionGeneration}:${detail.submission.id}:${diff.previousVersionId}:${diff.findingBaseline.submissionId ?? "none"}`
-      : null;
-  const stateKey =
-    cacheKey && !diffError && activeResult?.contentIndex
-      ? `${cacheKey}:${detail.submission.checkReportHash ?? ""}:${canReuseServerBaseline ? "server" : "local"}`
-      : null;
+  const baseline = useMemo(():
+    | BaselineComparisonState
+    | { status: "read"; key: string; id: string; diff: SubmissionDiff } => {
+    if (!diff?.previousVersionId || diffError || !activeResult?.indexed || !activeResult.checkedAllAssets)
+      return { status: "idle" };
+    if (activeResult.limited)
+      return { status: "unavailable", reason: "当前提交超出浏览器本地检查上限，无法精确对比基线发现" };
+    const { baselineFingerprints, submissionId: id } = diff.findingBaseline;
+    if (
+      baselineFingerprints &&
+      canReuseServerBaselineFingerprints({ detail, diff, diffError, serverReport, activeResult })
+    ) {
+      return { status: "ready", source: "server", fingerprints: new Set(baselineFingerprints) };
+    }
+    if (!id) return { status: "unavailable", reason: "未找到公开基线的历史审核记录，无法做增量过滤" };
+    const key = `${sessionGeneration}:${detail.submission.id}:${diff.previousVersionId}:${id}`;
+    const cached = baselineFingerprintsCache.get(key);
+    return cached ? { status: "ready", source: "local", fingerprints: cached } : { status: "read", key, id, diff };
+  }, [detail, diff, diffError, serverReport, activeResult, sessionGeneration]);
 
+  const [read, setRead] = useState<{ baseline: typeof baseline; result: BaselineComparisonState }>();
+  const { title, projectType } = detail.version;
   useEffect(() => {
-    runIdRef.current += 1;
-    if (!stateKey || !isIncremental || diffError || !activeResult?.contentIndex) {
-      setBoundState({ key: null, value: { status: "idle" } });
-      return;
-    }
-    if (reportHasCheckerLimit(activeResult.report)) {
-      setBoundState({
-        key: stateKey,
-        value: { status: "unavailable", reason: "当前提交超出浏览器本地检查上限，无法精确对比基线发现" },
-      });
-      return;
-    }
-    if (canReuseServerBaseline && diff?.findingBaseline.baselineFingerprints) {
-      setBoundState({
-        key: stateKey,
-        value: { status: "ready", source: "server", fingerprints: new Set(diff.findingBaseline.baselineFingerprints) },
-      });
-      return;
-    }
-    const baselineSubmissionId = diff?.findingBaseline.submissionId ?? null;
-    if (!baselineSubmissionId || !diff) {
-      setBoundState({
-        key: stateKey,
-        value: { status: "unavailable", reason: "未找到公开基线的历史审核记录，无法做增量过滤" },
-      });
-      return;
-    }
-    if (cacheKey) {
-      const cached = baselineFingerprintsCache.get(cacheKey);
-      if (cached) {
-        setBoundState({ key: stateKey, value: { status: "ready", source: "local", fingerprints: cached } });
-        return;
-      }
-    }
-
-    const runId = runIdRef.current;
-    const expectedGeneration = sessionGeneration;
+    if (baseline.status !== "read") return;
     const controller = new AbortController();
-    const isStale = () =>
-      controller.signal.aborted || runId !== runIdRef.current || getSessionGeneration() !== expectedGeneration;
-    setBoundState({ key: stateKey, value: { status: "loading" } });
-    void computeLocalBaselineFingerprints(
-      diff,
-      baselineSubmissionId,
-      detail.version.title,
-      detail.version.projectType,
-      controller.signal,
-      isStale,
-    ).then(
-      (outcome) => {
-        if (!outcome || isStale()) return;
-        if (!outcome.ok) {
-          setBoundState({ key: stateKey, value: { status: "unavailable", reason: outcome.reason } });
-          return;
-        }
-        if (cacheKey) baselineFingerprintsCache.set(cacheKey, outcome.fingerprints);
-        setBoundState({
-          key: stateKey,
-          value: { status: "ready", source: "local", fingerprints: outcome.fingerprints },
-        });
+    const current = () => !controller.signal.aborted && getSessionGeneration() === sessionGeneration;
+    void computeLocalBaselineFingerprints(baseline.diff, baseline.id, title, projectType, controller.signal).then(
+      (result) => {
+        if (!current()) return;
+        if (result.status === "ready") baselineFingerprintsCache.set(baseline.key, result.fingerprints);
+        setRead({ baseline, result });
       },
       (value: unknown) => {
-        if (isStale() || isCheckerAbortError(value)) return;
-        setBoundState({
-          key: stateKey,
-          value: { status: "unavailable", reason: `本地基线比对失败（${formatUserError(value)}）` },
-        });
+        if (current() && !isCheckerAbortError(value))
+          setRead({
+            baseline,
+            result: { status: "unavailable", reason: `本地基线比对失败（${formatUserError(value)}）` },
+          });
       },
     );
-    return () => {
-      controller.abort();
-      runIdRef.current += 1;
-    };
-  }, [
-    activeResult,
-    cacheKey,
-    canReuseServerBaseline,
-    detail.version.projectType,
-    detail.version.title,
-    diff,
-    diffError,
-    isIncremental,
-    sessionGeneration,
-    stateKey,
-  ]);
-
-  return stateKey !== null && boundState.key === stateKey ? boundState.value : { status: "idle" };
+    return () => controller.abort();
+  }, [baseline, title, projectType, sessionGeneration]);
+  if (baseline.status !== "read") return baseline;
+  return read?.baseline === baseline ? read.result : { status: "loading" };
 }
 
 function RecheckStatusBanner({
@@ -346,14 +288,10 @@ function IncrementalFindingsSection({
   submissionId,
   bindingKey,
   partition,
-  incrementalReport,
-  baselineReportView,
 }: {
   submissionId: string;
   bindingKey: string;
   partition: ReturnType<typeof partitionIncrementalFindings>;
-  incrementalReport: CheckReport;
-  baselineReportView: CheckReport | null;
 }) {
   return (
     <div className="grid gap-3">
@@ -361,14 +299,14 @@ function IncrementalFindingsSection({
         <ReviewFindingsPanel
           key={`inc:${bindingKey}:${partition.incrementalFindings.length}`}
           submissionId={submissionId}
-          report={incrementalReport}
+          findings={partition.incrementalFindings}
         />
       ) : (
         <p className="m-0 rounded-md border border-border bg-surface-muted px-3 py-2.5 text-xs text-muted">
           本次提交没有新增或变化的检查发现。
         </p>
       )}
-      {baselineReportView && partition.baselineFindings.length > 0 ? (
+      {partition.baselineFindings.length > 0 ? (
         <LazyDetails
           key={`base-details:${bindingKey}`}
           className="min-w-0 rounded-md border border-border bg-surface-muted px-3.5 py-2.5"
@@ -388,7 +326,7 @@ function IncrementalFindingsSection({
               <ReviewFindingsPanel
                 key={`base:${bindingKey}:${partition.baselineFindings.length}`}
                 submissionId={submissionId}
-                report={baselineReportView}
+                findings={partition.baselineFindings}
               />
             </div>
           )}
@@ -403,7 +341,6 @@ export const LocalRecheckPanel = memo(function LocalRecheckPanel({
   diff,
   diffError,
   serverReport,
-  serverRouteGate,
   checking,
   busy,
   onOpenDecision,
@@ -414,7 +351,6 @@ export const LocalRecheckPanel = memo(function LocalRecheckPanel({
   diff: SubmissionDiff | null;
   diffError?: string | null;
   serverReport: CheckReport | null;
-  serverRouteGate: string | null;
   checking: boolean;
   busy: boolean;
   onOpenDecision: (kind: "approve" | "reject", prefillReason?: string) => void;
@@ -431,7 +367,6 @@ export const LocalRecheckPanel = memo(function LocalRecheckPanel({
   const [running, setRunning] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<LocalRecheckResult | null>(() => localRecheckCache.get(bindingKey) ?? null);
-  const runIdRef = useRef(0);
   const recheckAbortRef = useRef<AbortController | null>(null);
 
   useEffect(
@@ -439,7 +374,6 @@ export const LocalRecheckPanel = memo(function LocalRecheckPanel({
       subscribeSessionChange(() => {
         recheckAbortRef.current?.abort();
         recheckAbortRef.current = null;
-        runIdRef.current += 1;
         setSessionGeneration(getSessionGeneration());
         setRunning(false);
         setError(null);
@@ -448,7 +382,7 @@ export const LocalRecheckPanel = memo(function LocalRecheckPanel({
     [],
   );
 
-  const eligible = shouldOfferLocalRecheck(detail, serverReport, serverRouteGate);
+  const eligible = shouldOfferLocalRecheck(detail);
   const autoRun = shouldAutoRunLocalRecheck(detail, checking);
 
   const runLocalRecheck = useCallback(
@@ -463,63 +397,29 @@ export const LocalRecheckPanel = memo(function LocalRecheckPanel({
       recheckAbortRef.current?.abort();
       const controller = new AbortController();
       recheckAbortRef.current = controller;
-      const runId = ++runIdRef.current;
       const expectedBinding = buildLocalRecheckBinding(detail, getSessionGeneration());
       const expectedKey = localRecheckBindingKey(expectedBinding);
       setRunning(true);
       setError(null);
 
       try {
-        const loaded = await Promise.all(
-          kinds.map(async (kind) => ({
-            kind,
-            source: await loadSubmissionSource(detail.submission.id, kind),
-          })),
-        );
-        if (
-          controller.signal.aborted ||
-          runId !== runIdRef.current ||
-          getSessionGeneration() !== expectedBinding.sessionGeneration
-        ) {
-          return;
-        }
-
-        const failed = loaded.find((item) => item.source.error || !item.source.rawText);
-        if (failed) {
-          const message = `加载${ASSET_KIND_LABELS[failed.kind]}失败：${failed.source.error ?? "文件内容为空"}`;
-          setError(message);
-          if (mode === "manual") onError(message);
-          return;
-        }
-
-        const checkerFiles: CheckerFile[] = loaded.map(({ kind, source }) => ({
-          fileName: `${kind}.json`,
-          type: kind,
-          text: source.rawText,
-        }));
-
-        const startedAt = performance.now();
-        const localReport = await analyzeProjectCodeInWorker(
-          checkerFiles,
-          {
-            variableUsage: detail.version.variableUsage ?? null,
-            enforceVariableUsage: true,
-          },
+        const result = await checkFrozen(
+          detail.submission.id,
+          kinds,
+          detail.version.variableUsage ?? null,
           controller.signal,
         );
-        if (
-          controller.signal.aborted ||
-          runId !== runIdRef.current ||
-          getSessionGeneration() !== expectedBinding.sessionGeneration
-        ) {
+        if (controller.signal.aborted || getSessionGeneration() !== expectedBinding.sessionGeneration) return;
+        if (!result.report) {
+          setError(result.reason);
+          if (mode === "manual") onError(result.reason);
           return;
         }
-        const elapsedMs = Math.max(1, Math.round(performance.now() - startedAt));
-        const localGate = routeGate(localReport);
+        const { report: localReport, files: checkerFiles, elapsedMs } = result;
         const classified = classifyLocalRecheck({
           binding: expectedBinding,
           localReport,
-          localGate,
+          localGate: routeGate(localReport),
           checkerFiles,
           fileCount: checkerFiles.length,
           checkedAllAssets: checkerFiles.length === kinds.length,
@@ -540,7 +440,6 @@ export const LocalRecheckPanel = memo(function LocalRecheckPanel({
         if (
           controller.signal.aborted ||
           isCheckerAbortError(value) ||
-          runId !== runIdRef.current ||
           getSessionGeneration() !== expectedBinding.sessionGeneration
         ) {
           return;
@@ -549,8 +448,10 @@ export const LocalRecheckPanel = memo(function LocalRecheckPanel({
         setError(message);
         if (mode === "manual") onError(message);
       } finally {
-        if (recheckAbortRef.current === controller) recheckAbortRef.current = null;
-        if (runId === runIdRef.current) setRunning(false);
+        if (recheckAbortRef.current === controller) {
+          recheckAbortRef.current = null;
+          setRunning(false);
+        }
       }
     },
     [busy, checking, detail, onError, onNotice, serverReport],
@@ -559,7 +460,6 @@ export const LocalRecheckPanel = memo(function LocalRecheckPanel({
   useEffect(() => {
     recheckAbortRef.current?.abort();
     recheckAbortRef.current = null;
-    runIdRef.current += 1;
     setRunning(false);
     setError(null);
     const cached = localRecheckCache.get(bindingKey) ?? null;
@@ -574,12 +474,11 @@ export const LocalRecheckPanel = memo(function LocalRecheckPanel({
       if (timer !== null) window.clearTimeout(timer);
       recheckAbortRef.current?.abort();
       recheckAbortRef.current = null;
-      runIdRef.current += 1;
     };
   }, [bindingKey, eligible, autoRun, runLocalRecheck]);
 
   const activeResult = result && isSameLocalRecheckBinding(result.binding, currentBinding) ? result : null;
-  const displayReport = activeResult?.parsedReport ?? serverReport;
+  const findings = activeResult?.findings ?? serverReport?.findings;
   const isIncremental = Boolean(diff && diff.previousVersionId !== null);
   const localBaselineState = useBaselineFindingsComparison({
     detail,
@@ -590,50 +489,22 @@ export const LocalRecheckPanel = memo(function LocalRecheckPanel({
     sessionGeneration,
   });
 
-  const changedEntryKeys = useMemo(() => collectChangedEntryKeysFromDiff(diff), [diff]);
-  const startPackHeaderChanged = hasStartPackHeaderChangedInDiff(diff);
-
   const partition = useMemo(() => {
-    if (
-      !isIncremental ||
-      diffError ||
-      !activeResult?.contentIndex ||
-      !activeResult.checkedAllAssets ||
-      localBaselineState.status !== "ready"
-    ) {
-      return null;
-    }
+    if (!activeResult || localBaselineState.status !== "ready") return null;
     return partitionIncrementalFindings({
-      parsedFindings: activeResult.parsedReport.findings,
-      rawFindings: activeResult.report.findings,
-      contentIndex: activeResult.contentIndex,
+      findings: activeResult.findings,
       baselineFingerprints: localBaselineState.fingerprints,
       regexSequenceChanged: hasRegexSequenceChangedInDiff(diff),
-      changedEntryKeys,
-      startPackHeaderChanged,
+      changedEntryKeys: collectChangedEntryKeysFromDiff(diff),
+      startPackHeaderChanged: hasStartPackHeaderChangedInDiff(diff),
     });
-  }, [isIncremental, diffError, activeResult, localBaselineState, diff, changedEntryKeys, startPackHeaderChanged]);
+  }, [activeResult, localBaselineState, diff]);
 
-  const incrementalReport = useMemo<CheckReport | null>(
-    () => (displayReport && partition ? { ...displayReport, findings: partition.incrementalFindings } : null),
-    [displayReport, partition],
-  );
-  const baselineReportView = useMemo<CheckReport | null>(
-    () => (displayReport && partition ? { ...displayReport, findings: partition.baselineFindings } : null),
-    [displayReport, partition],
-  );
-
-  const blockingCount = displayReport ? displayReport.findings.filter(isBlockingFinding).length : 0;
-  const advisoryCount = displayReport
-    ? displayReport.findings.filter(
-        (item) => !isBlockingFinding(item) && (item.severity === "warn" || item.severity === "hint"),
-      ).length
-    : 0;
-  const incrementalAdvisoryCount = partition
-    ? partition.incrementalFindings.filter(
-        (item) => !isBlockingFinding(item) && (item.severity === "warn" || item.severity === "hint"),
-      ).length
-    : 0;
+  const blockingCount = findings?.filter(isBlockingFinding).length ?? 0;
+  const advisoryCount =
+    (partition?.incrementalFindings ?? findings)?.filter(
+      (item) => !isBlockingFinding(item) && (item.severity === "warn" || item.severity === "hint"),
+    ).length ?? 0;
 
   return (
     <section
@@ -666,7 +537,7 @@ export const LocalRecheckPanel = memo(function LocalRecheckPanel({
           </div>
           <p className="m-0 text-xs leading-relaxed text-muted">
             {activeResult && partition
-              ? `已完整检查 ${activeResult.fileCount} 个内容文件（耗时 ${activeResult.elapsedMs} ms）· 需重点核对：阻断 ${partition.incrementalBlockingCount} · 警告与提示 ${incrementalAdvisoryCount}（另收起 ${partition.baselineFindings.length} 项未变动既往发现）`
+              ? `已完整检查 ${activeResult.fileCount} 个内容文件（耗时 ${activeResult.elapsedMs} ms）· 需重点核对：阻断 ${partition.incrementalBlockingCount} · 警告与提示 ${advisoryCount}（另收起 ${partition.baselineFindings.length} 项未变动既往发现）`
               : activeResult
                 ? `已完整检查 ${activeResult.fileCount} 个内容文件（耗时 ${activeResult.elapsedMs} ms）· 阻断 ${blockingCount} · 警告与提示 ${advisoryCount}`
                 : running
@@ -731,19 +602,13 @@ export const LocalRecheckPanel = memo(function LocalRecheckPanel({
         />
       ) : null}
 
-      {incrementalReport && partition ? (
-        <IncrementalFindingsSection
-          submissionId={detail.submission.id}
-          bindingKey={bindingKey}
-          partition={partition}
-          incrementalReport={incrementalReport}
-          baselineReportView={baselineReportView}
-        />
-      ) : displayReport ? (
+      {partition ? (
+        <IncrementalFindingsSection submissionId={detail.submission.id} bindingKey={bindingKey} partition={partition} />
+      ) : findings ? (
         <ReviewFindingsPanel
-          key={`${activeResult ? "local" : "server"}:${bindingKey}:${displayReport.findings.length}`}
+          key={`${activeResult ? "local" : "server"}:${bindingKey}:${findings.length}`}
           submissionId={detail.submission.id}
-          report={displayReport}
+          findings={findings}
         />
       ) : !running ? (
         <p className="m-0 text-xs text-muted">暂无可展示的检查结果，点击右上角「立即本地检查」运行完整检查。</p>

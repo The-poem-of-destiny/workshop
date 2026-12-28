@@ -1,13 +1,12 @@
-import type { CheckerFile, CheckerReport } from "@workshop/content";
-import { evaluateServerBudgetUsage } from "@workshop/content/policy-utils";
+import type { CheckerFile, CheckerReport, ServerBudgetEvaluation } from "@workshop/content";
 import {
+  areContentFilesIdentical,
   type BaselineExemptionResult,
   CONTENT_CARRIER_KINDS,
   type ContentFileSnapshot,
   evaluateBaselineBlockingExemption,
   type IndexedProjectContent,
   indexProjectContent,
-  inspectProjectMetadata,
   type ProjectEntryKind,
   type ProjectType,
   type VariableUsage,
@@ -25,6 +24,7 @@ import {
 import { analyzeProjectCodeInWorker, isCheckerAbortError } from "../../../lib/checkerWorkerClient";
 import type { ProjectForm } from "../projectMetadata";
 import type { LocalCheck } from "./checker";
+import { mergedRegexText, type RegexAsset } from "./preview";
 
 interface BaselineCacheEntry {
   files: ContentFileSnapshot[];
@@ -40,38 +40,6 @@ export interface PublishedBaselineState {
   error: string | null;
   exemption: BaselineExemptionResult | null;
   retry: () => void;
-}
-
-function inspectFormMetadataGate(form: ProjectForm): "pass" | "warn" | "block" {
-  return inspectProjectMetadata({
-    title: form.title,
-    summary: form.summary.trim() || null,
-    changelog: form.changelog.trim() || null,
-    description: form.description || null,
-    requirements: form.requirements,
-    variableUsage: form.variableUsage,
-    versionLabel: form.versionLabel || null,
-    tags: form.tags,
-    coverPositionX: Number(form.coverPositionX),
-    coverPositionY: Number(form.coverPositionY),
-    coverZoom: Number(form.coverZoom),
-  }).gate;
-}
-
-function applyMetadataGateToExemption(
-  contentExemption: BaselineExemptionResult | null,
-  metadataBlocked: boolean,
-): BaselineExemptionResult | null {
-  if (!contentExemption) return null;
-  if (!metadataBlocked) return contentExemption;
-  return {
-    eligible: false,
-    tier: null,
-    reason: "metadata_blocked",
-    matchedFingerprints: [],
-    unmatchedFingerprints: [],
-    matchedEntryKeys: [],
-  };
 }
 
 function getCachedBaselineIndex(
@@ -164,37 +132,28 @@ export function usePublishedBaseline(input: {
   workingVersionId: string | null;
   readOnly: boolean;
   publishedBaseline: PublishedBaseline | null;
-  remoteCheckerEnabled: boolean;
+  serverBudget: ServerBudgetEvaluation | null;
   form: ProjectForm;
   check: LocalCheck | null;
   hasPendingContentFiles: boolean;
+  pendingRegex: readonly RegexAsset[] | null;
 }): PublishedBaselineState {
   const {
     projectId,
     workingVersionId,
     readOnly,
     publishedBaseline,
-    remoteCheckerEnabled,
+    serverBudget,
     form,
     check,
     hasPendingContentFiles,
+    pendingRegex,
   } = input;
 
   const session = useSyncExternalStore(subscribeSessionChange, getSessionGeneration);
   const [reloadNonce, setReloadNonce] = useState(0);
   const evaluatorRef = useRef<ReturnType<typeof createBaselineContentEvaluator> | null>(null);
   if (!evaluatorRef.current) evaluatorRef.current = createBaselineContentEvaluator();
-
-  const serverBudget = useMemo(
-    () =>
-      check
-        ? evaluateServerBudgetUsage(check.budgetUsage, {
-            totalBytes: check.totalBytes,
-            remoteCheckerEnabled,
-          })
-        : null,
-    [check, remoteCheckerEnabled],
-  );
 
   const needsExemptionCheck = Boolean(
     !readOnly && publishedBaseline && check && (check.gate === "block" || serverBudget?.requiresManualReview),
@@ -213,7 +172,6 @@ export function usePublishedBaseline(input: {
   const [loaded, setLoaded] = useState<{
     key: string;
     nonce: number;
-    entry: BaselineCacheEntry | null;
     error: string | null;
   } | null>(null);
 
@@ -258,10 +216,10 @@ export function usePublishedBaseline(input: {
         if (isStale()) return;
         const entry: BaselineCacheEntry = { files, report, cachedIndex: null };
         baselineCache.set(cacheKey, entry);
-        setLoaded({ key: cacheKey, nonce: reloadNonce, entry, error: null });
+        setLoaded({ key: cacheKey, nonce: reloadNonce, error: null });
       } catch (reason: unknown) {
         if (isStale() || isCheckerAbortError(reason)) return;
-        setLoaded({ key: cacheKey, nonce: reloadNonce, entry: null, error: formatUserError(reason) });
+        setLoaded({ key: cacheKey, nonce: reloadNonce, error: formatUserError(reason) });
       }
     })();
     return () => {
@@ -281,10 +239,10 @@ export function usePublishedBaseline(input: {
   const currentVariableUsage = form.variableUsage;
   const extractionComplete = serverBudget?.requiresManualReview ? false : undefined;
 
-  const contentExemption = useMemo((): BaselineExemptionResult | null => {
+  const exemption = useMemo((): BaselineExemptionResult | null => {
     if (!needsExemptionCheck || !publishedBaseline || !check) return null;
     if (!isUnforkedSameFiles && !cachedEntry) return null;
-    return evaluatorRef.current!({
+    const result = evaluatorRef.current!({
       currentFiles: check.files,
       currentWorldbookContext: {
         projectType: currentProjectType ?? publishedBaseline.projectType,
@@ -301,7 +259,19 @@ export function usePublishedBaseline(input: {
       isUnforkedSameFiles,
       baselineCacheEntry: cachedEntry,
     });
+    // Findings refer to individual files, but the server checks one ordered regex array.
+    // Only retain a prediction if the entire upload also matches the published content.
+    if (result.eligible && pendingRegex && pendingRegex.length > 1) {
+      const files = check.files
+        .filter((file) => file.type !== "regex")
+        .map((file) => ({ kind: file.type as ProjectEntryKind, text: file.text }));
+      files.push({ kind: "regex", text: mergedRegexText(pendingRegex) });
+      if (!cachedEntry || !areContentFilesIdentical({ currentFiles: files, baselineFiles: cachedEntry.files }))
+        return null;
+    }
+    return result;
   }, [
+    pendingRegex,
     needsExemptionCheck,
     publishedBaseline,
     check,
@@ -312,16 +282,6 @@ export function usePublishedBaseline(input: {
     currentVariableUsage,
     extractionComplete,
   ]);
-
-  const metadataBlocked = useMemo(
-    () => (contentExemption ? inspectFormMetadataGate(form) === "block" : false),
-    [contentExemption, form],
-  );
-
-  const exemption = useMemo(
-    () => applyMetadataGateToExemption(contentExemption, metadataBlocked),
-    [contentExemption, metadataBlocked],
-  );
 
   return {
     loading,

@@ -1,6 +1,7 @@
 import type { InteractionStateItem } from "@workshop/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { api, formatUserErrorDetail, getSessionGeneration, type ProjectSummary, type UserFacingError } from "../../api";
+import { api, formatUserErrorDetail, type ProjectSummary, type UserFacingError } from "../../api";
+import type { Relation, RelationAccount } from "../subscriptions/subscriptionUpdates";
 
 export function withInteractionCounts(project: ProjectSummary, counts: InteractionStateItem["counts"]): ProjectSummary {
   if (!counts || (project.counts.likes === counts.likes && project.counts.subscriptions === counts.subscriptions))
@@ -10,23 +11,36 @@ export function withInteractionCounts(project: ProjectSummary, counts: Interacti
 
 type Detail = {
   projectId: string;
-  session: number;
+  account: RelationAccount;
   version: string | null | undefined;
 };
+// A subscription receipt confirms membership, but carries no eligibility or counts.
+type Interaction = Omit<InteractionStateItem, "recommendationEligible"> & { recommendationEligible: boolean | null };
 type InteractionState = {
   detail: Detail;
-  item: InteractionStateItem | null;
+  item: Interaction | null;
   status: "loading" | "ready" | "error" | "unavailable";
   error?: UserFacingError | null;
 };
+
+function matchesProject(
+  state: InteractionState | null,
+  id: string,
+  account: RelationAccount,
+): state is InteractionState {
+  return state?.detail.projectId === id && state.detail.account === account;
+}
 
 export function useProjectInteractions(
   projectId: string | undefined,
   version: string | null | undefined,
   updateCounts: (id: string, counts: NonNullable<InteractionStateItem["counts"]>) => void,
+  account: RelationAccount | null,
 ) {
-  const session = getSessionGeneration();
-  const detail = useMemo(() => (projectId ? { projectId, session, version } : null), [projectId, session, version]);
+  const detail = useMemo(
+    () => (projectId && account ? { projectId, account, version } : null),
+    [projectId, account, version],
+  );
   const [state, setState] = useState<InteractionState | null>(null);
   const requests = useRef(new Map<string, Promise<unknown>>());
 
@@ -34,17 +48,16 @@ export function useProjectInteractions(
   // that project can update the catalogue, and never across a change of session.
   const refresh = useCallback(
     async (id: string) => {
-      if (session !== getSessionGeneration()) return;
-      const request = api.meState([id]);
+      if (!account?.current()) return;
+      const request = api.meState(id);
       requests.current.set(id, request);
-      const current = () => requests.current.get(id) === request && session === getSessionGeneration();
+      const current = () => requests.current.get(id) === request && account.current();
       try {
-        const result = await request;
+        const item = await request;
         if (!current()) return;
-        const item = result.items.find((row) => row.projectId === id);
         if (item?.counts) updateCounts(id, item.counts);
         setState((previous) => {
-          if (!previous || previous.detail.projectId !== id || previous.detail.session !== session) return previous;
+          if (!matchesProject(previous, id, account)) return previous;
           if (!item) return { ...previous, status: "unavailable", item: null };
           // A count refresh must not roll back a separately saved recommendation.
           const recommendation = previous.item
@@ -57,7 +70,7 @@ export function useProjectInteractions(
       } catch (reason) {
         if (current())
           setState((previous) =>
-            previous?.detail.projectId === id && previous.status === "loading"
+            matchesProject(previous, id, account) && previous.status === "loading"
               ? { ...previous, status: "error", error: formatUserErrorDetail(reason) }
               : previous,
           );
@@ -65,7 +78,22 @@ export function useProjectInteractions(
         if (requests.current.get(id) === request) requests.current.delete(id);
       }
     },
-    [session, updateCounts],
+    [account, updateCounts],
+  );
+
+  const confirmRelation = useCallback(
+    (id: string, kind: Relation, enabled: boolean) => {
+      if (!account) return;
+      setState((previous) => {
+        if (!matchesProject(previous, id, account) || !previous.item || previous.item[kind] === enabled)
+          return previous;
+        const item = { ...previous.item, [kind]: enabled };
+        if (kind === "subscribed") item.recommendationEligible = null;
+        return { ...previous, item };
+      });
+      void refresh(id);
+    },
+    [account, refresh],
   );
 
   const reload = useCallback(() => {
@@ -74,16 +102,20 @@ export function useProjectInteractions(
   }, [detail, refresh]);
   useEffect(reload, [reload]);
 
-  const setInteraction = (update: (value: InteractionStateItem) => InteractionStateItem) => {
+  const setRecommendation = (recommendation: Interaction["recommendation"]) => {
     setState((previous) =>
-      previous?.detail === detail && previous.item ? { ...previous, item: update(previous.item) } : previous,
+      previous?.detail === detail && previous.item
+        ? { ...previous, item: { ...previous.item, recommendation } }
+        : previous,
     );
   };
   return {
     interaction: state?.detail === detail ? state.item : null,
     status: state?.detail === detail ? state.status : "loading",
     error: state?.detail === detail ? (state.error ?? null) : null,
-    setInteraction,
+    setRecommendation,
+    confirmRelation,
+    current: account?.current,
     reload,
     refresh,
   };

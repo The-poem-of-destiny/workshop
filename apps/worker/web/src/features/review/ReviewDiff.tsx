@@ -1,6 +1,7 @@
 import { memo } from "react";
 import { keyedItems } from "../../lib/keyedItems";
 import { ContentComparison } from "./ContentComparison";
+import type { Changes } from "./changes";
 import { severityLabels } from "./check-report";
 import { LazyDetails } from "./LazyDetails";
 import {
@@ -9,7 +10,6 @@ import {
   REVIEW_SECTION_HEAD_CLASS,
   REVIEW_SUMMARY_FOCUS,
 } from "./reviewStyles";
-import type { useReviewQueue } from "./useReviewQueue";
 
 const findingSeverityLabels: Record<string, string> = {
   ...severityLabels,
@@ -24,16 +24,15 @@ const findingGroupLabels: Record<"changed" | "added" | "removed" | "accepted", s
 };
 
 export const ReviewDiff = memo(function ReviewDiff({
-  diff,
+  changes,
   diffError,
 }: {
-  diff: ReturnType<typeof useReviewQueue>["diff"];
+  changes: Changes | null;
   diffError?: string | null;
 }) {
+  const diff = changes?.diff;
   const findings = diff?.findings;
-  const findingDiffTotal = findings ? findings.added.length + findings.changed.length + findings.removed.length : 0;
-  const isIncremental = Boolean(diff && diff.previousVersionId !== null);
-
+  const isIncremental = changes?.incremental;
   return (
     <section className={REVIEW_SECTION_CLASS}>
       <div className={REVIEW_SECTION_HEAD_CLASS}>
@@ -48,11 +47,11 @@ export const ReviewDiff = memo(function ReviewDiff({
           </p>
         </div>
         {findings ? (
-          <span className="flex-none text-compact tabular-nums text-muted">{findingDiffTotal} 条检查差异</span>
+          <span className="flex-none text-compact tabular-nums text-muted">{changes?.findingDiffTotal} 条检查差异</span>
         ) : null}
       </div>
 
-      {diff ? (
+      {diff && changes ? (
         <>
           <p className="review-baseline mb-0 mt-3 text-compact leading-relaxed text-muted [overflow-wrap:anywhere]">
             内容基线：
@@ -73,7 +72,7 @@ export const ReviewDiff = memo(function ReviewDiff({
                     : "无可用基线报告；以下新增仅表示本次报告包含，不表示新引入问题"}
           </p>
 
-          <ContentComparison key={`${diff.versionId}:${diff.previousVersionId ?? "initial"}`} diff={diff} />
+          <ContentComparison key={`${diff.versionId}:${diff.previousVersionId ?? "initial"}`} changes={changes} />
 
           {findings ? (
             <LazyDetails

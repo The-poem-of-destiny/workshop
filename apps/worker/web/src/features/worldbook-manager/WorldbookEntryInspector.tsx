@@ -4,6 +4,7 @@ import { parseWorldbookEntrySegments } from "@workshop/domain/worldbook-tree";
 import { AlertTriangle, BookOpen, RefreshCcw, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { formatUserError } from "../../api";
+import { Alert } from "../../components/ui/alert";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import {
@@ -16,21 +17,25 @@ import {
 } from "../../components/ui/dialog";
 import { Markdown } from "../../lib/markdown";
 import type { WorldbookBridge } from "../../lib/worldbook-bridge";
+import type { NameLabels } from "../../lib/worldbookNames";
 import {
+  formatEntryReadError,
   formatPositionLabel,
   formatRelationModeLabel,
   formatSecondaryLogicLabel,
   formatStrategyLabel,
   formatTokenCountShort,
   ORIGIN_LABELS,
+  worldbookEntryIdentity,
 } from "./worldbookManagerModel";
 
 export interface EntryInspectorProps {
   entry: WorldbookManagerEntrySummary | null;
-  effectiveEnabled: boolean;
+  bookLabels: NameLabels;
   bridge: WorldbookBridge | null;
   projectTitleMap: ReadonlyMap<string, string>;
   mobile: boolean;
+  onEntryChanged: () => void;
   onClose: () => void;
 }
 
@@ -43,10 +48,70 @@ function deduplicateKeys(values: readonly string[]): Array<{ value: string; key:
   });
 }
 
+function EntryPreview({
+  summary,
+  bridge,
+  bookLabels,
+  projectTitleMap,
+  onEntryChanged,
+}: Pick<EntryInspectorProps, "bridge" | "bookLabels" | "projectTitleMap" | "onEntryChanged"> & {
+  summary: WorldbookManagerEntrySummary;
+}) {
+  const [detail, setDetail] = useState<WorldbookManagerEntryDetail | "changed" | { error: string } | null>(null);
+  const [reloadNonce, setReloadNonce] = useState(0);
+  const { bookName, uid } = summary;
+  const identity = worldbookEntryIdentity(summary);
+
+  useEffect(() => {
+    void reloadNonce;
+    setDetail(null);
+    if (!bridge) return;
+    let cancelled = false;
+    void bridge
+      .readEntry(bookName, uid)
+      .then((next) => {
+        if (cancelled) return;
+        if (worldbookEntryIdentity(next) !== identity) {
+          onEntryChanged();
+          setDetail("changed");
+          return;
+        }
+        setDetail(next);
+      })
+      .catch((reason) => {
+        if (!cancelled)
+          setDetail({ error: `读取条目详情失败：${formatEntryReadError(formatUserError(reason), bookName, uid)}` });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [bridge, bookName, uid, identity, onEntryChanged, reloadNonce]);
+
+  if (detail === "changed") {
+    return (
+      <Alert role="alert" tone="warning">
+        原条目已变化，无法核实详情。请关闭详情，刷新所选世界书后重新核对。
+      </Alert>
+    );
+  }
+
+  return (
+    <EntryDetailBody
+      summary={summary}
+      detail={detail && "error" in detail ? null : detail}
+      bookLabels={bookLabels}
+      loading={Boolean(bridge && !detail)}
+      error={detail && "error" in detail ? detail.error : null}
+      projectTitleMap={projectTitleMap}
+      onRetry={() => setReloadNonce((n) => n + 1)}
+    />
+  );
+}
+
 function EntryDetailBody({
   summary,
   detail,
-  effectiveEnabled,
+  bookLabels,
   loading,
   error,
   projectTitleMap,
@@ -54,7 +119,7 @@ function EntryDetailBody({
 }: {
   summary: WorldbookManagerEntrySummary;
   detail: WorldbookManagerEntryDetail | null;
-  effectiveEnabled: boolean;
+  bookLabels: NameLabels;
   loading: boolean;
   error: string | null;
   projectTitleMap: ReadonlyMap<string, string>;
@@ -76,8 +141,8 @@ function EntryDetailBody({
   return (
     <div className="flex min-w-0 flex-col gap-3.5 text-compact [overflow-wrap:anywhere]">
       <div className="flex flex-wrap items-center gap-1.5">
-        <Badge tone={effectiveEnabled ? "success" : "muted"} size="xs">
-          {effectiveEnabled ? "已启用" : "已关闭"}
+        <Badge tone={summary.enabled ? "success" : "muted"} size="xs">
+          {summary.enabled ? "已启用" : "已关闭"}
         </Badge>
         <Badge tone={item.strategyType === "constant" ? "worldbook" : "accent"} size="xs">
           {formatStrategyLabel(item.strategyType)}
@@ -85,8 +150,8 @@ function EntryDetailBody({
         <Badge tone="neutral" size="xs">
           {ORIGIN_LABELS[parsed.originKind]}
         </Badge>
-        <Badge tone="muted" size="xs">
-          世界书：{item.bookName}
+        <Badge tone="muted" size="xs" className="max-w-full !whitespace-normal">
+          世界书：{bookLabels.display(item.bookName)}
         </Badge>
         {parsed.isProtectedCore ? (
           <Badge tone="warning" size="xs">
@@ -260,48 +325,23 @@ function EntryDetailBody({
 
 export function WorldbookEntryInspector({
   entry,
-  effectiveEnabled,
+  bookLabels,
   bridge,
   projectTitleMap,
   mobile,
+  onEntryChanged,
   onClose,
 }: EntryInspectorProps) {
-  const [detail, setDetail] = useState<WorldbookManagerEntryDetail | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [reloadNonce, setReloadNonce] = useState(0);
-
-  const bookName = entry?.bookName ?? null;
-  const uid = entry?.uid ?? null;
-
-  useEffect(() => {
-    void reloadNonce;
-    if (!bridge || bookName === null || uid === null) {
-      setDetail(null);
-      setLoading(false);
-      setError(null);
-      return;
-    }
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
-    setDetail(null);
-    void bridge
-      .readEntry(bookName, uid)
-      .then((next) => {
-        if (cancelled) return;
-        setDetail(next);
-        setLoading(false);
-      })
-      .catch((reason) => {
-        if (cancelled) return;
-        setError(`读取条目详情失败：${formatUserError(reason)}`);
-        setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [bridge, bookName, uid, reloadNonce]);
+  const body = entry ? (
+    <EntryPreview
+      key={worldbookEntryIdentity(entry)}
+      summary={entry}
+      onEntryChanged={onEntryChanged}
+      bridge={bridge}
+      bookLabels={bookLabels}
+      projectTitleMap={projectTitleMap}
+    />
+  ) : null;
 
   if (mobile) {
     return (
@@ -313,17 +353,7 @@ export function WorldbookEntryInspector({
                 <DialogTitle className="break-words">{entry.name || "未命名条目"}</DialogTitle>
                 <DialogDescription>只读条目详情 · 如需编辑内容请前往 SillyTavern 世界书面板</DialogDescription>
               </DialogHeader>
-              <DialogBody className="px-5 py-4">
-                <EntryDetailBody
-                  summary={entry}
-                  detail={detail}
-                  effectiveEnabled={effectiveEnabled}
-                  loading={loading}
-                  error={error}
-                  projectTitleMap={projectTitleMap}
-                  onRetry={() => setReloadNonce((n) => n + 1)}
-                />
-              </DialogBody>
+              <DialogBody className="px-5 py-4">{body}</DialogBody>
             </>
           ) : null}
         </DialogContent>
@@ -352,17 +382,7 @@ export function WorldbookEntryInspector({
               <X className="size-4" aria-hidden="true" />
             </button>
           </header>
-          <div className="min-h-0 flex-1 overflow-y-auto p-4">
-            <EntryDetailBody
-              summary={entry}
-              detail={detail}
-              effectiveEnabled={effectiveEnabled}
-              loading={loading}
-              error={error}
-              projectTitleMap={projectTitleMap}
-              onRetry={() => setReloadNonce((n) => n + 1)}
-            />
-          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto p-4">{body}</div>
         </>
       ) : (
         <div className="flex flex-col items-center justify-center gap-2 px-5 py-12 text-center text-muted">

@@ -1,65 +1,107 @@
-import { useEffect, useState } from "react";
-import { api, formatUserError } from "../../../api";
+import { useEffect, useRef, useState } from "react";
+import { ApiError, api, formatUserError, getSessionGeneration } from "../../../api";
 import { Button } from "../../../components/ui/button";
 import { ConfirmDialog } from "../../../components/ui/confirm-dialog";
+import { useReportDirtyState } from "../../../hooks/useReportDirtyState";
+import { outcomeUnknown } from "../../../lib/api-errors";
+import { noteWrite } from "./draftWrite";
+import type { EditorWriteState } from "./editorState";
 import { ImagePicker } from "./ImagePicker";
 import { usePendingImage } from "./usePendingImage";
+import { useSavedImage } from "./useSavedImage";
 
-function useGallerySlots(projectId: string) {
+type GalleryCheck = {
+  slot: 0 | 1;
+  picker: ReturnType<typeof usePendingImage>;
+  previous: string | undefined;
+  before: number;
+  uncertain: boolean;
+  confirm: (version: number) => void;
+};
+
+function useGallerySlots(projectId: string, rowVersion: number, paused: boolean) {
+  const checking = useRef<GalleryCheck | null>(null);
   const [nonce, setNonce] = useState(0);
   const [snapshot, setSnapshot] = useState<{
     projectId: string;
     nonce: number;
+    rowVersion: number;
+    conflict?: boolean;
     slots: Record<number, string> | null;
   }>();
 
+  const current =
+    snapshot?.projectId === projectId && snapshot.rowVersion === rowVersion && snapshot.nonce === nonce
+      ? snapshot
+      : undefined;
   useEffect(() => {
+    if (paused || current) return;
+    const session = getSessionGeneration();
     let active = true;
     api
       .projectGallery(projectId)
-      .then((res) => {
-        if (!active) return;
+      .then(async (res) => {
+        if (!active || session !== getSessionGeneration()) return;
         const next: Record<number, string> = {};
         for (const item of res.images) next[item.slot] = item.url;
-        setSnapshot({ projectId, nonce, slots: next });
+        const check = checking.current;
+        const saved = check && next[check.slot];
+        // A rejected write cannot claim another editor's upload, even of the same file.
+        const matches =
+          check?.uncertain &&
+          res.rowVersion === check.before + 1 &&
+          saved !== check.previous &&
+          (check.picker.pending ? !!saved && (await sameImage(check.picker.pending.file, saved)) : !saved);
+        if (!active || session !== getSessionGeneration()) return;
+        // A new lock alone cannot authorize overwriting an unseen image. A single
+        // gallery write advances the lock by one and changes just this slot.
+        if (res.rowVersion !== rowVersion) {
+          if (matches && check.before === rowVersion) {
+            check.confirm(res.rowVersion);
+          } else {
+            setSnapshot({ projectId, rowVersion, nonce, slots: null, conflict: true });
+            return;
+          }
+        }
+        if (matches && check.picker.isCurrent()) check.picker.clear();
+        checking.current = null;
+        setSnapshot({ projectId, rowVersion: res.rowVersion, nonce, slots: next });
       })
       .catch(() => {
-        if (active) setSnapshot({ projectId, nonce, slots: null });
+        if (active) setSnapshot({ projectId, rowVersion, nonce, slots: null });
       });
     return () => {
       active = false;
     };
-  }, [projectId, nonce]);
+  }, [projectId, rowVersion, nonce, paused, current]);
 
-  const slots = snapshot?.projectId === projectId && snapshot.nonce === nonce ? snapshot.slots : undefined;
-  return { slots, reload: () => setNonce((value) => value + 1) };
+  function reload(check?: GalleryCheck) {
+    if (check) checking.current = check;
+    setNonce((value) => value + 1);
+  }
+  return { slots: current?.slots, conflict: current?.conflict, reload };
 }
 
-function useGallerySlotPreview(remotePath: string | null) {
-  const [url, setUrl] = useState<string | null>(null);
-  useEffect(() => {
-    if (!remotePath) {
-      setUrl(null);
-      return;
-    }
-    let active = true;
-    let objectUrl: string | null = null;
-    api
-      .galleryImage(remotePath)
-      .then((blob) => {
-        if (!active) return;
-        objectUrl = URL.createObjectURL(blob);
-        setUrl(objectUrl);
-      })
-      .catch(() => {
-        if (active) setUrl(null);
-      });
-    return () => {
-      active = false;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-  }, [remotePath]);
-  return url;
+function useGalleryPicker(slots: Record<number, string> | null | undefined, slot: 0 | 1) {
+  const picker = usePendingImage();
+  // A list refresh can advance the project row while the pending preview
+  // hides a replacement in this slot. Gallery URLs identify the file contents.
+  const [original, setOriginal] = useState<string>();
+  const changed = Boolean(slots && (picker.pending || picker.checking) && original !== slots[slot]);
+  function select(file: File | undefined) {
+    if (!file || !slots || changed) return;
+    setOriginal(slots[slot]);
+    void picker.pick(file);
+  }
+  return { ...picker, changed, select };
+}
+
+async function sameImage(file: File, url: string) {
+  const saved = await api.galleryImage(url);
+  if (file.size !== saved.size) return false;
+  const local = new Uint8Array(await file.arrayBuffer());
+  const remote = new Uint8Array(await saved.arrayBuffer());
+  return local.every((byte, i) => byte === remote[i]);
 }
 
 export function GallerySection({
@@ -67,7 +109,7 @@ export function GallerySection({
   disabledReason,
   projectId,
   rowVersion,
-  busy,
+  writeState: { disabled, inFlight },
   setBusy,
   onRowVersionChange,
   onRefresh,
@@ -79,62 +121,103 @@ export function GallerySection({
   disabledReason?: string | null;
   projectId: string;
   rowVersion: number;
-  busy: boolean;
+  writeState: EditorWriteState;
   setBusy: (busy: boolean) => void;
   onRowVersionChange: (version: number) => void;
   onRefresh: () => Promise<void>;
   onNotice: (message: string) => void;
   onError: (message: string) => void;
-  onPendingChange?: (hasPending: boolean) => void;
+  onPendingChange: (hasPending: boolean) => void;
 }) {
-  const { slots, reload } = useGallerySlots(projectId);
-  const [deleteSlot, setDeleteSlot] = useState<number | null>(null);
-  const slot0 = usePendingImage();
-  const slot1 = usePendingImage();
+  const [unconfirmed, setUnconfirmed] = useState<GalleryCheck | null>(null);
+  const { slots: loaded, conflict, reload } = useGallerySlots(projectId, rowVersion, unconfirmed !== null);
+  const slots = unconfirmed === null ? loaded : null;
+  const [deletion, setDeletion] = useState<{ slot: 0 | 1; version: number } | null>(null);
+  const deleteSlot = deletion?.version === rowVersion && slots?.[deletion.slot] ? deletion.slot : null;
+  const slot0 = useGalleryPicker(slots, 0);
+  const slot1 = useGalleryPicker(slots, 1);
   const hasPending = Boolean(slot0.pending || slot0.checking || slot1.pending || slot1.checking);
 
+  useReportDirtyState(hasPending, onPendingChange, [
+    slot0.pending,
+    slot0.checkingVersion,
+    slot1.pending,
+    slot1.checkingVersion,
+  ]);
+
+  const url0 = useSavedImage(slots?.[0] ?? null, api.galleryImage);
+  const url1 = useSavedImage(slots?.[1] ?? null, api.galleryImage);
+
+  const mounted = useRef(true);
   useEffect(() => {
-    onPendingChange?.(hasPending);
-    return () => onPendingChange?.(false);
-  }, [hasPending, onPendingChange]);
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
-  const url0 = useGallerySlotPreview(slots?.[0] ?? null);
-  const url1 = useGallerySlotPreview(slots?.[1] ?? null);
-
-  async function uploadSlot(slot: 0 | 1): Promise<void> {
-    if (!canAuthor) return;
+  async function write(slot: 0 | 1, change: File | "delete") {
     const picker = slot === 0 ? slot0 : slot1;
-    if (!picker.pending || busy) return;
+    if (!canAuthor || disabled || !slots || picker.changed || (change === "delete" && slot !== deleteSlot)) return;
+    const session = getSessionGeneration();
+    const settle = noteWrite(projectId, rowVersion);
     setBusy(true);
     try {
-      const result = await api.uploadGalleryImage(projectId, slot, rowVersion, picker.pending.file);
-      onRowVersionChange(result.rowVersion);
-      picker.clear();
-      reload();
-      onNotice(`展示图 ${slot + 1} 已上传。`);
-      await onRefresh();
+      const result =
+        change === "delete"
+          ? await api.deleteGalleryImage(projectId, slot, rowVersion)
+          : await api.uploadGalleryImage(projectId, slot, rowVersion, change);
+      settle(result.rowVersion);
+      if (session !== getSessionGeneration()) return;
+      if (mounted.current) {
+        onRowVersionChange(result.rowVersion);
+        if (change !== "delete") picker.clear();
+        setDeletion(null);
+        onNotice(`展示图 ${slot + 1} 已${change === "delete" ? "移除" : "上传"}。`);
+      }
+      // Refresh the list even when the editor has closed. An older row still requires a read on reopen.
+      await onRefresh().catch(() => undefined);
     } catch (reason) {
-      onError(formatUserError(reason));
+      if (session !== getSessionGeneration()) return;
+      const uncertain = outcomeUnknown(reason);
+      if (uncertain || (reason instanceof ApiError && reason.status === 412)) {
+        setDeletion(null);
+        setUnconfirmed({
+          slot,
+          picker,
+          previous: slots[slot],
+          before: rowVersion,
+          uncertain,
+          confirm: (version) => {
+            onRowVersionChange(version);
+            void onRefresh().catch(() => undefined);
+          },
+        });
+      } else settle();
+      if (mounted.current) onError(formatUserError(reason));
     } finally {
-      setBusy(false);
+      if (mounted.current && session === getSessionGeneration()) setBusy(false);
     }
   }
 
-  async function confirmDeleteSlot(): Promise<void> {
-    if (!canAuthor || deleteSlot === null || busy) return;
-    const slot = deleteSlot;
+  async function verify() {
+    if (disabled) return;
+    if (!conflict) {
+      reload(unconfirmed ?? undefined);
+      setUnconfirmed(null);
+      return;
+    }
+    const session = getSessionGeneration();
+    const active = () => mounted.current && session === getSessionGeneration();
     setBusy(true);
     try {
-      const result = await api.deleteGalleryImage(projectId, slot, rowVersion);
-      onRowVersionChange(result.rowVersion);
-      setDeleteSlot(null);
-      reload();
-      onNotice(`展示图 ${slot + 1} 已移除。`);
       await onRefresh();
+      if (!active()) return;
+      reload();
     } catch (reason) {
-      onError(formatUserError(reason));
+      if (active()) onError(formatUserError(reason));
     } finally {
-      setBusy(false);
+      if (active()) setBusy(false);
     }
   }
 
@@ -148,8 +231,12 @@ export function GallerySection({
       ) : null}
       {slots === null ? (
         <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-warning">
-          展示图列表加载失败，暂时无法确认当前图片。
-          <Button type="button" size="sm" variant="secondary" disabled={busy} onClick={reload}>
+          {unconfirmed !== null
+            ? `展示图 ${unconfirmed.slot + 1} 的保存结果待核对，请先重新加载。`
+            : conflict
+              ? "项目已更新，请重新加载展示图。如仍不一致，请保留未保存的内容后重新打开项目。"
+              : "展示图列表加载失败，暂时无法确认当前图片。"}
+          <Button type="button" size="sm" variant="secondary" disabled={disabled} onClick={() => void verify()}>
             重新加载展示图
           </Button>
         </div>
@@ -175,8 +262,8 @@ export function GallerySection({
                   <button
                     type="button"
                     className="inline-flex h-7 items-center rounded border border-danger-border bg-danger-soft px-2 text-xs text-danger transition-colors hover:bg-danger-soft-hover disabled:opacity-45"
-                    disabled={busy}
-                    onClick={() => setDeleteSlot(slot)}
+                    disabled={disabled}
+                    onClick={() => setDeletion({ slot, version: rowVersion })}
                   >
                     移除当前图片
                   </button>
@@ -187,17 +274,21 @@ export function GallerySection({
                 label={`选择展示图 ${slot + 1}`}
                 uploadLabel={hasRemote ? `替换展示图 ${slot + 1}` : `上传展示图 ${slot + 1}`}
                 hint="选择后可先预览尺寸，点击上传后立即保存。"
-                disabled={busy || !canAuthor || !slots}
+                disabled={disabled || !canAuthor || !slots || picker.changed}
+                clearDisabled={disabled || !canAuthor}
                 emptyLabel={!slots ? "展示图状态未知" : hasRemote ? "已上传，暂无预览" : undefined}
                 currentUrl={currentUrl}
                 currentAlt={`当前展示图 ${slot + 1}`}
                 pending={picker.pending}
                 checking={picker.checking}
-                error={picker.error}
+                error={picker.changed ? "此处的展示图已被修改。请取消选择，核对当前图片后再上传。" : picker.error}
                 fullWidth
-                onPick={(file) => void picker.pick(file)}
-                onClear={picker.clear}
-                onUpload={() => void uploadSlot(slot)}
+                onPick={picker.select}
+                onClear={() => {
+                  picker.clear();
+                  if (picker.changed) reload();
+                }}
+                onUpload={() => picker.pending && void write(slot, picker.pending.file)}
               />
             </div>
           );
@@ -209,9 +300,10 @@ export function GallerySection({
         description={deleteSlot !== null ? `确定移除展示图 ${deleteSlot + 1} 吗？` : undefined}
         confirmLabel="确认移除"
         danger
-        busy={busy}
-        onConfirm={() => void confirmDeleteSlot()}
-        onCancel={() => setDeleteSlot(null)}
+        busy={inFlight}
+        confirmDisabled={disabled}
+        onConfirm={() => deleteSlot !== null && void write(deleteSlot, "delete")}
+        onCancel={() => setDeletion(null)}
       />
     </section>
   );

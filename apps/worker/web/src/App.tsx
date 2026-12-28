@@ -1,59 +1,86 @@
-import { PRESET_TAG_GROUPS, type ProjectType } from "@workshop/domain";
 import { clsx } from "clsx";
-import { lazy, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  ApiError,
-  api,
-  formatEmbeddedApiError,
-  formatUserErrorDetail,
-  getSessionGeneration,
-  type HomeResponse,
-  type ProjectSummary,
-  type ReportError,
-  type UserFacingError,
-} from "./api";
+import { lazy, type ReactNode, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { ApiError, subscribeSessionChange } from "./api";
+import { DeferredBoundary, DeferredView } from "./components/DeferredView";
 import { IntroSplash } from "./components/IntroSplash";
 import { TurnstileDialog } from "./components/TurnstileDialog";
 import { ConfirmProvider } from "./components/ui/confirm-dialog";
 import { DiagnosticDetails } from "./components/ui/diagnostic-details";
-import { RequestIdBadge } from "./components/ui/error-state";
-import { LongcatViewportScrollbar } from "./components/ui/longcat-scrollbar";
-import { ToastViewport, useToastQueue } from "./components/ui/toast";
+import { InlineErrorBanner, RequestIdBadge } from "./components/ui/error-state";
+import { ToastViewport } from "./components/ui/toast";
+import { useMediaQuery } from "./components/ui/use-sheet-pull-dismiss";
+import { Discovery } from "./features/catalogue/Discovery";
 import { useCatalogue } from "./features/catalogue/useCatalogue";
+import { type HomeLoadState, useWorkshopHome } from "./features/catalogue/useWorkshopHome";
 import { WorkshopCatalogue } from "./features/catalogue/WorkshopCatalogue";
-import { useInstalledWorkspaceCommands } from "./features/installed/InstalledWorkspace";
+import { InstalledWorkspace } from "./features/installed/InstalledWorkspace";
 import { ManualContentProvider } from "./features/installed/ManualContent";
 import { type HostContext, useHostConnection } from "./features/installed/useHostConnection";
-import { useInstalledProjects } from "./features/installed/useInstalledProjects";
-import type { NotificationAction } from "./features/notifications/notificationModel";
-import { useInboxNotifications } from "./features/notifications/useInboxNotifications";
+import { useInstallation } from "./features/installed/useInstallation";
 import { BannedAccountView } from "./features/policy/BannedAccountView";
 import type { DiscordPromptTarget } from "./features/policy/DiscordLinkPrompt";
 import { useSiteChangelogUnread } from "./features/policy/siteChangelogUnread";
-import type { EditorTabId } from "./features/projects/authoring/editorState";
-import { Discovery } from "./features/projects/Discovery";
-import { hasEditorialPlacement } from "./features/projects/discoveryPresentation";
-import type { DiscoveryPool } from "./features/projects/ProjectCard";
-import { useSubscribedProjects } from "./features/projects/subscriptionUpdates";
-import { type DetailExitState, useDetailExitState } from "./features/projects/useDetailExitState";
-import { useDiscoveryPresentationTime } from "./features/projects/useDiscoveryPresentationTime";
+import { useCoverWrites } from "./features/projects/authoring/useCoverWrites";
+import { useDetailExitState } from "./features/projects/useDetailExitState";
 import { useProjectInteractions } from "./features/projects/useProjectInteractions";
 import { usePublishedDetail } from "./features/projects/usePublishedDetail";
+import { useRelationAccount, useSubscribedProjects } from "./features/subscriptions/subscriptionUpdates";
 import { type ExternalUrlOpenResult, type InstallBridge, isTauriHostOrigin } from "./lib/install-bridge";
 import { ExternalUrlContext } from "./lib/WorkshopLink";
 import { webBuildHostOrigin } from "./lib/web-build";
-import { useCatalogueDetailHistory } from "./shell/useCatalogueDetailHistory";
-import { type HomeLoadState, useWorkshopHome } from "./shell/useWorkshopHome";
+import { useInboxNavigation } from "./shell/useInboxNavigation";
+import { useProjectNavigation } from "./shell/useProjectNavigation";
+import { useHomeErrorSync, useWorkshopFeedback } from "./shell/useWorkshopFeedback";
 import { useWorkshopNavigation } from "./shell/useWorkshopNavigation";
 import { useWorkshopSession } from "./shell/useWorkshopSession";
 import { WorkshopGlobalDialogs } from "./shell/WorkshopGlobalDialogs";
 import { WorkshopHeader } from "./shell/WorkshopHeader";
 import { WorkshopMessages } from "./shell/WorkshopMessages";
 import { WorkshopSidebar } from "./shell/WorkshopSidebar";
-import { DeferredView, WorkshopWorkspaces } from "./shell/WorkshopWorkspaces";
+import { canShowView, viewAccess } from "./shell/workshopPage";
+
+const CreateProject = lazy(() =>
+  import("./features/projects/CreateProject").then((module) => ({ default: module.CreateProject })),
+);
+const MyProjects = lazy(() =>
+  import("./features/projects/MyProjects").then((module) => ({ default: module.MyProjects })),
+);
+const ReviewWorkbench = lazy(() =>
+  import("./features/review/ReviewWorkbench").then((module) => ({ default: module.ReviewWorkbench })),
+);
+const AdminTools = lazy(() => import("./features/admin/AdminTools").then((module) => ({ default: module.AdminTools })));
+const OfficialToolbox = lazy(() =>
+  import("./features/toolbox/OfficialToolbox").then((module) => ({ default: module.OfficialToolbox })),
+);
+const Subscriptions = lazy(() =>
+  import("./features/subscriptions/Subscriptions").then((module) => ({ default: module.Subscriptions })),
+);
+const CollectionsDirectory = lazy(() =>
+  import("./features/collections/CollectionsDirectory").then((module) => ({ default: module.CollectionsDirectory })),
+);
+
+// Cover receipts survive workspace changes, but not leaving the normal site.
+function WorkspaceLifetime({ render }: { render: (writes: ReturnType<typeof useCoverWrites>) => ReactNode }) {
+  return render(useCoverWrites());
+}
 
 /** Single toggle to enable or disable the desktop viewport longcat scrollbar site-wide. */
 const ENABLE_LONGCAT_SCROLLBAR = true;
+const LongcatViewportScrollbar = lazy(() =>
+  import("./components/ui/longcat-scrollbar").then((module) => ({ default: module.LongcatViewportScrollbar })),
+);
+
+function ViewportScrollbar() {
+  const desktop = useMediaQuery("(hover: hover) and (pointer: fine) and (min-width: 769px)");
+  if (!desktop) return null;
+  return (
+    <DeferredBoundary title="滚动条" fallback={() => null}>
+      <Suspense fallback={null}>
+        <LongcatViewportScrollbar />
+      </Suspense>
+    </DeferredBoundary>
+  );
+}
 
 const ProjectDetail = lazy(() =>
   import("./features/projects/ProjectDetail").then((module) => ({ default: module.ProjectDetail })),
@@ -96,96 +123,6 @@ function StatusNotice({
   );
 }
 
-function useAvatarFailure(avatarUrl: string | null | undefined) {
-  const [avatarFailed, setAvatarFailed] = useState(false);
-  const previousAvatar = useRef(avatarUrl);
-  useEffect(() => {
-    if (previousAvatar.current !== avatarUrl) {
-      previousAvatar.current = avatarUrl;
-      setAvatarFailed(false);
-    }
-  }, [avatarUrl]);
-  return [avatarFailed, setAvatarFailed] as const;
-}
-
-function useDiscoveryPoolById(discovery: HomeResponse["discovery"] | undefined) {
-  const items = discovery?.ok ? discovery.data.items : null;
-  const now = useDiscoveryPresentationTime(items ?? []);
-  const discoveryPoolById = new Map<string, DiscoveryPool | null>(
-    items?.map((item) => [
-      item.id,
-      item.pool === "recommended" && !hasEditorialPlacement(item, now) ? null : item.pool,
-    ]),
-  );
-  return { discoveryPoolById, discoveryNow: now };
-}
-
-function useCatalogueWithTagPrune(rawCatalogue: ReturnType<typeof useCatalogue>) {
-  const {
-    setProjectTypes: rawSetProjectTypes,
-    setIncludeContained: rawSetIncludeContained,
-    removeTag,
-    tags,
-    projectTypes,
-  } = rawCatalogue;
-
-  const pruneOutOfScopePresetTags = useCallback(
-    (nextTypes: readonly ProjectType[]) => {
-      if (nextTypes.length === 0 || tags.length === 0) return;
-      const nextSet = new Set(nextTypes);
-      for (const tag of tags) {
-        const matchingGroups = PRESET_TAG_GROUPS.filter((group) => group.tags.includes(tag));
-        if (matchingGroups.length === 0) continue;
-        const allowed = matchingGroups.some(
-          (group) => group.projectTypes.length === 0 || group.projectTypes.some((type) => nextSet.has(type)),
-        );
-        if (!allowed) removeTag(tag);
-      }
-    },
-    [tags, removeTag],
-  );
-
-  const setProjectTypes = useCallback(
-    (values: readonly ProjectType[]) => {
-      rawSetProjectTypes(values);
-      pruneOutOfScopePresetTags(values);
-    },
-    [rawSetProjectTypes, pruneOutOfScopePresetTags],
-  );
-
-  const setIncludeContained = useCallback(
-    (value: boolean) => {
-      rawSetIncludeContained(value);
-      if (!value && projectTypes.length > 1) {
-        pruneOutOfScopePresetTags(projectTypes.slice(0, 1));
-      }
-    },
-    [rawSetIncludeContained, projectTypes, pruneOutOfScopePresetTags],
-  );
-
-  return useMemo(
-    () => ({
-      ...rawCatalogue,
-      setProjectTypes,
-      setIncludeContained,
-    }),
-    [rawCatalogue, setProjectTypes, setIncludeContained],
-  );
-}
-
-function formatInstalledWorldbook(context: HostContext | null, projectId: string): string | null {
-  return (
-    context?.installationScan?.instances
-      .filter((instance) => instance.projectId === projectId)
-      .map(
-        (instance) =>
-          instance.location.worldbook ??
-          (instance.location.character ? `角色卡「${instance.location.character}」` : "当前角色卡"),
-      )
-      .join("、") || null
-  );
-}
-
 function useExternalUrlOpener(setNotice: (message: string) => void) {
   const openerRef = useRef<((url: string) => Promise<ExternalUrlOpenResult>) | null>(null);
   const openExternalUrl = useCallback(
@@ -221,320 +158,6 @@ function useExternalUrlOpener(setNotice: (message: string) => void) {
     return result;
   }
   return { openExternalUrl, bindHostBridge, openLink };
-}
-
-function useHomeErrorSync(home: HomeLoadState, setError: ReportError) {
-  useEffect(() => {
-    if (home.status === "error") {
-      setError(formatUserErrorDetail(home.error));
-    } else if (home.status === "ready" && !home.data.site.ok) {
-      setError(formatEmbeddedApiError(home.data.site.error));
-    }
-  }, [home, setError]);
-}
-
-function useAppFeedback() {
-  const [errorState, setErrorState] = useState<UserFacingError | null>(null);
-  const setError = useCallback<ReportError>((error, detail = null, requestId = null) => {
-    if (error === null) {
-      setErrorState(null);
-    } else if (typeof error === "string") {
-      setErrorState(error ? { message: error, detail, ...(requestId ? { requestId } : {}) } : null);
-    } else {
-      setErrorState(error.message ? error : null);
-    }
-  }, []);
-  const { toasts, pushToast, dismissToast, dismissToastByKey, clearToasts } = useToastQueue();
-  const setNotice = useCallback(
-    (message: string | null) => {
-      if (message === null) {
-        clearToasts();
-        return;
-      }
-      pushToast({ message, tone: "info" });
-    },
-    [clearToasts, pushToast],
-  );
-  return {
-    error: errorState?.message ?? null,
-    errorDetail: errorState?.detail ?? null,
-    errorRequestId: errorState?.requestId ?? null,
-    setError,
-    toasts,
-    pushToast,
-    dismissToast,
-    dismissToastByKey,
-    setNotice,
-  };
-}
-
-function useSelectedProjectDetail(discordPrompt: DiscordPromptTarget | null) {
-  const [selected, setSelected] = useState<ProjectSummary | null>(null);
-  const savedScrollYRef = useRef<number | null>(null);
-  const clearSavedScroll = useCallback(() => {
-    savedScrollYRef.current = null;
-  }, []);
-  const openProjectDetail = useCallback((project: ProjectSummary | null) => {
-    if (project) savedScrollYRef.current = window.scrollY;
-    setSelected(project);
-  }, []);
-  const closeProjectDetail = useCallback(() => {
-    if (discordPrompt) return;
-    setSelected(null);
-    const savedY = savedScrollYRef.current;
-    savedScrollYRef.current = null;
-    if (savedY !== null) {
-      requestAnimationFrame(() => {
-        if (Math.abs(window.scrollY - savedY) > 2) {
-          window.scrollTo({ top: savedY, behavior: "auto" });
-        }
-      });
-    }
-  }, [discordPrompt]);
-  return { selected, setSelected, clearSavedScroll, openProjectDetail, closeProjectDetail };
-}
-
-function useInboxNavigation({
-  me,
-  unreadNotificationsCount,
-  unreadNotificationsByKind,
-  completePolicy,
-  reviewer,
-  selected,
-  detailOpener,
-  setView,
-  setSelected,
-  setInitialProjectSelection,
-  setNotice,
-  setError,
-  leaveCatalogueDetail,
-  openCatalogueDetail,
-  readDetailExitState,
-}: {
-  me: ReturnType<typeof useWorkshopSession>["me"];
-  unreadNotificationsCount: number;
-  unreadNotificationsByKind: ReturnType<typeof useWorkshopSession>["unreadNotificationsByKind"];
-  completePolicy: ReturnType<typeof useWorkshopSession>["completePolicy"];
-  reviewer: boolean;
-  selected: ProjectSummary | null;
-  detailOpener: { current: HTMLElement | null };
-  setView: ReturnType<typeof useWorkshopNavigation>["setView"];
-  setSelected: (project: ProjectSummary | null) => void;
-  setInitialProjectSelection: (selection: { id: string; tab: EditorTabId; nonce: number } | null) => void;
-  setNotice: (message: string | null) => void;
-  setError: ReportError;
-  leaveCatalogueDetail: (finish?: () => void) => void;
-  openCatalogueDetail: (project: ProjectSummary | null) => void;
-  readDetailExitState: () => DetailExitState;
-}) {
-  const [inboxOpen, setInboxOpen] = useState(false);
-  const [policyCompletedSeq, setPolicyCompletedSeq] = useState(0);
-  const inbox = useInboxNotifications({
-    me,
-    initialUnreadCount: unreadNotificationsCount,
-    initialUnreadByKind: unreadNotificationsByKind,
-    policyCompletedSeq,
-    open: inboxOpen,
-  });
-  const handleCompletePolicy = useCallback(
-    (nextPolicy: Parameters<typeof completePolicy>[0]) => {
-      completePolicy(nextPolicy);
-      setPolicyCompletedSeq((count) => count + 1);
-    },
-    [completePolicy],
-  );
-  useEffect(() => {
-    if (!me || me.banned) {
-      setInboxOpen(false);
-      setPolicyCompletedSeq(0);
-    }
-  }, [me]);
-  const selectionNonceRef = useRef(0);
-  const projectLookupSeqRef = useRef(0);
-
-  const setInboxOpenSafe = useCallback((open: boolean) => {
-    if (!open) projectLookupSeqRef.current += 1;
-    setInboxOpen(open);
-  }, []);
-
-  useEffect(
-    () => () => {
-      projectLookupSeqRef.current += 1;
-    },
-    [],
-  );
-
-  const openAuthorProject = useCallback(
-    async (projectId: string, tab: EditorTabId = "release"): Promise<boolean> => {
-      if (!(await setView("projects"))) return false;
-      selectionNonceRef.current += 1;
-      setInitialProjectSelection({ id: projectId, tab, nonce: selectionNonceRef.current });
-      return true;
-    },
-    [setInitialProjectSelection, setView],
-  );
-
-  const editProject = useCallback(
-    (project: ProjectSummary) => {
-      void setView("projects").then((moved) => {
-        if (!moved) return;
-        selectionNonceRef.current += 1;
-        setInitialProjectSelection({ id: project.id, tab: "profile", nonce: selectionNonceRef.current });
-      });
-    },
-    [setInitialProjectSelection, setView],
-  );
-
-  const detailSaving = () => {
-    if (!selected || readDetailExitState() !== "saving") return false;
-    setNotice("请等待当前项目详情保存完成后再跳转。");
-    return true;
-  };
-
-  const transitionFromInbox = (apply: () => void): void => {
-    if (detailSaving()) return;
-    if (!selected) {
-      apply();
-      return;
-    }
-    const seq = ++projectLookupSeqRef.current;
-    const session = getSessionGeneration();
-    setInboxOpen(false);
-    requestAnimationFrame(() => {
-      if (seq !== projectLookupSeqRef.current || session !== getSessionGeneration()) return;
-      leaveCatalogueDetail(apply);
-    });
-  };
-
-  const handleInboxNavigate = (action: NotificationAction): void => {
-    if (action.kind === "author_project") {
-      transitionFromInbox(() => {
-        void openAuthorProject(action.projectId, action.tab).then((moved) => {
-          if (moved) {
-            setSelected(null);
-            setInboxOpen(false);
-          }
-        });
-      });
-      return;
-    }
-    if (action.kind === "author_projects") {
-      transitionFromInbox(() => {
-        void setView("projects").then((moved) => {
-          if (moved) {
-            setSelected(null);
-            setInboxOpen(false);
-          }
-        });
-      });
-      return;
-    }
-    if (action.kind === "review_workbench") {
-      if (!reviewer) return;
-      transitionFromInbox(() => {
-        void setView("admin").then((moved) => {
-          if (moved) {
-            setSelected(null);
-            setInboxOpen(false);
-          }
-        });
-      });
-      return;
-    }
-    if (detailSaving()) return;
-    const seq = ++projectLookupSeqRef.current;
-    const session = getSessionGeneration();
-    void api
-      .project(action.projectId)
-      .then((detail) => {
-        if (seq !== projectLookupSeqRef.current || session !== getSessionGeneration()) return;
-        setInboxOpen(false);
-        requestAnimationFrame(() => {
-          if (seq !== projectLookupSeqRef.current || session !== getSessionGeneration()) return;
-          leaveCatalogueDetail(() => {
-            detailOpener.current = null;
-            openCatalogueDetail(detail);
-          });
-        });
-      })
-      .catch((reason) => {
-        if (seq !== projectLookupSeqRef.current || session !== getSessionGeneration()) return;
-        if (reason instanceof ApiError && reason.status === 404) {
-          setNotice("该项目当前未公开或已删除，可在「我的项目」中查看。");
-          return;
-        }
-        setError(formatUserErrorDetail(reason));
-      });
-  };
-
-  return {
-    inboxOpen,
-    setInboxOpen: setInboxOpenSafe,
-    inbox,
-    handleCompletePolicy,
-    handleEditProject: editProject,
-    handleInboxNavigate,
-  };
-}
-
-function useAgentToolControls(
-  me: ReturnType<typeof useWorkshopSession>["me"],
-  view: ReturnType<typeof useWorkshopNavigation>["view"],
-  setView: ReturnType<typeof useWorkshopNavigation>["setView"],
-) {
-  const [initialToolSelection, setInitialToolSelection] = useState<{ id: string; nonce: number } | null>(null);
-  const toolNonceRef = useRef(0);
-  const [tokenDialogState, setTokenDialogState] = useState<{
-    open: boolean;
-    userId: string | null;
-    returnFocusSelector?: string;
-  }>({ open: false, userId: null });
-  const currentUserId = me?.id ?? null;
-  const isBanned = Boolean(me?.banned);
-
-  useEffect(() => {
-    void currentUserId;
-    void isBanned;
-    setTokenDialogState({ open: false, userId: null });
-  }, [currentUserId, isBanned]);
-
-  useEffect(() => {
-    if (view !== "toolbox") setInitialToolSelection(null);
-  }, [view]);
-
-  const openSubmissionTokenDialog = useCallback(
-    (returnFocusSelector?: string) => {
-      if (!currentUserId || isBanned) return;
-      setTokenDialogState({ open: true, userId: currentUserId, returnFocusSelector });
-    },
-    [currentUserId, isBanned],
-  );
-  const closeSubmissionTokenDialog = useCallback(() => {
-    setTokenDialogState({ open: false, userId: null });
-  }, []);
-  const clearInitialToolSelection = useCallback(() => {
-    setInitialToolSelection(null);
-  }, []);
-  const openAgentSkillTool = useCallback(() => {
-    void setView("toolbox").then((moved) => {
-      if (!moved) return;
-      toolNonceRef.current += 1;
-      setInitialToolSelection({ id: "agent-skill", nonce: toolNonceRef.current });
-    });
-  }, [setView]);
-
-  const tokenDialogOpen =
-    tokenDialogState.open && Boolean(currentUserId) && !isBanned && tokenDialogState.userId === currentUserId;
-
-  return {
-    initialToolSelection,
-    clearInitialToolSelection,
-    tokenDialogOpen,
-    tokenDialogReturnFocusSelector: tokenDialogState.returnFocusSelector,
-    openSubmissionTokenDialog,
-    closeSubmissionTokenDialog,
-    openAgentSkillTool,
-  };
 }
 
 function renderUnavailableNotice(home: HomeLoadState, installedAvailable: boolean) {
@@ -583,38 +206,22 @@ function withManualContent(
 }
 
 function WorkshopApp() {
-  const [initialProjectSelection, setInitialProjectSelection] = useState<{
-    id: string;
-    tab: EditorTabId;
-    nonce: number;
-  } | null>(null);
   const [helpDialog, setHelpDialog] = useState<"faq" | "migration" | null>(null);
   const changelog = useSiteChangelogUnread();
   const [discordPrompt, setDiscordPrompt] = useState<DiscordPromptTarget | null>(null);
-  const detailOpener = useRef<HTMLElement | null>(null);
-  const { selected, setSelected, clearSavedScroll, openProjectDetail, closeProjectDetail } =
-    useSelectedProjectDetail(discordPrompt);
-  const {
-    error,
-    errorDetail,
-    errorRequestId,
-    setError,
-    toasts,
-    pushToast,
-    dismissToast,
-    dismissToastByKey,
-    setNotice,
-  } = useAppFeedback();
+  const { error, setError, toasts, pushToast, dismissToast, dismissToastByKey, setNotice } = useWorkshopFeedback();
   const params = new URLSearchParams(location.search);
   const embedded = params.get("embed") === "1";
   const hostToolbar = embedded && params.get("hostToolbar") === "1";
   const shellClass = "shell min-h-screen w-full bg-transparent";
-  const nav = useWorkshopNavigation();
   const { readDetailExitState, reportDetailExitState } = useDetailExitState();
+  const standalone = !embedded && window.top === window;
+  const nav = useWorkshopNavigation(standalone, readDetailExitState, setNotice);
+  const direct = nav.detail?.direct;
   const {
     view,
     onDirtyChange,
-    confirmLeave,
+    requestLogout,
     setView,
     resetAuthView,
     setSidebarOpen,
@@ -626,6 +233,8 @@ function WorkshopApp() {
   } = nav;
   const { openExternalUrl, bindHostBridge, openLink } = useExternalUrlOpener(setNotice);
   const {
+    accountIsCurrent,
+    identity,
     me,
     canAuthor,
     unreadNotificationsCount,
@@ -635,27 +244,58 @@ function WorkshopApp() {
     policyDialogOpen,
     setPolicyDialogOpen,
     completePolicy,
+    policyReceipt,
     authInviteHint,
     loginError,
     dismissLoginError,
-    logout,
+    logout: endSession,
     login,
     loginFallback,
     cancelLogin,
     refreshMe,
     sessionError,
   } = useWorkshopSession({
+    dismissToast,
     embedded,
     setNotice,
-    setView,
     resetAuthView,
     openExternalUrl,
   });
+  const logout = () => void requestLogout(endSession);
   const isBanned = Boolean(me?.banned);
-  const agentTools = useAgentToolControls(me, view, setView);
-  const enabled = view === "browse" && !isBanned;
-  const { home, discoverySnapshot, site, communityInviteUrl, refresh, onPublication } = useWorkshopHome(enabled);
-  const catalogue = useCatalogueWithTagPrune(useCatalogue({ enabled, setError, home, refresh }));
+  const [openSkill, setOpenSkill] = useState(false);
+  const [tokenTarget, setTokenTarget] = useState<{ current: () => boolean; selector?: string } | null>(null);
+  const userId = isBanned ? undefined : me?.id;
+  useEffect(() => {
+    if (tokenTarget && (!userId || tokenTarget.current !== accountIsCurrent)) setTokenTarget(null);
+  }, [userId, tokenTarget, accountIsCurrent]);
+  useEffect(() => {
+    if (view !== "toolbox") setOpenSkill(false);
+  }, [view]);
+  const openSubmissionToken = (selector?: string) => {
+    if (userId && accountIsCurrent?.()) setTokenTarget({ current: accountIsCurrent, selector });
+  };
+  const openAgentSkill = () => void setView("toolbox", () => setOpenSkill(true));
+  const enabled = view === "browse" && !isBanned && !direct;
+  const {
+    home,
+    discoverySnapshot,
+    discoveryNow,
+    discoveryPoolById,
+    announcement,
+    communityInviteUrl,
+    refresh,
+    onPublication,
+  } = useWorkshopHome(enabled);
+  const catalogue = useCatalogue({
+    query: nav.query,
+    setQuery: nav.setQuery,
+    onReady: nav.onCatalogueReady,
+    enabled,
+    setError,
+    home,
+    refresh,
+  });
   const { addTags, setProjectTypes, setAuthor, setCollection, clearFilters, hasFilters } = catalogue;
   const host = useHostConnection({
     embedded,
@@ -664,173 +304,292 @@ function WorkshopApp() {
     setError,
     pushToast,
     dismissToastByKey,
-    hasUnsavedChanges: () => nav.hasUnsavedChanges() || readDetailExitState() !== "clean",
+    hasUnsavedChanges: nav.hasUnsavedChanges,
   });
   const canHostOpenExternalUrl = bindHostBridge(host.bridge, host.context, host.hostOrigin);
-  const { installedUpdateCount, installedItems, installedLoading, installedPending, reloadInstalledProjects } =
-    useInstalledProjects(host.context, view === "installed");
-  const [avatarFailed, setAvatarFailed] = useAvatarFailure(me?.avatarUrl);
-  const published = usePublishedDetail(isBanned ? undefined : selected?.id);
+  const installation = useInstallation({ host, embedded, visible: view === "installed", setView });
+  const { installedAvailable, installedUpdateCount } = installation;
+  const detail = useProjectNavigation({
+    navigation: nav,
+    scope: JSON.stringify([view, catalogue.queryKey, me?.id, me?.role, isBanned]),
+    setError,
+  });
+  const { selected, openProject } = detail;
+  const published = usePublishedDetail(isBanned ? undefined : selected?.id, selected?.initial);
+  const relationAccount = useRelationAccount(isBanned ? undefined : me?.id, identity?.current);
   const interactions = useProjectInteractions(
-    me ? published.detail?.id : undefined,
+    published.detail?.id,
     published.detail?.publishedVersionId,
     catalogue.updateCounts,
+    relationAccount,
   );
   const subscriptions = useSubscribedProjects(
-    isBanned ? null : me,
-    view,
-    interactions.refresh,
-    selected ? (published.detail?.id === selected.id ? published.detail : selected) : null,
+    relationAccount,
+    interactions.confirmRelation,
+    published.detail ?? selected?.summary ?? null,
   );
   useHomeErrorSync(home, setError);
-  const { discoveryPoolById, discoveryNow } = useDiscoveryPoolById(discoverySnapshot.discovery);
-  const {
-    installedCommand,
-    clearInstalledCommand,
-    inspectInstall,
-    openWorldbookManager,
-    openWorldbookEntriesForItem,
-    openUnmanagedGroup,
-  } = useInstalledWorkspaceCommands({
-    setView,
-    clearSavedScroll,
-    setSelected,
-    setInstallTarget: host.setInstallTarget,
-    prepareInstallInspection: host.prepareInstallInspection,
-  });
-
-  const installedAvailable = embedded || Boolean(host.context?.connected);
   const reviewer = me?.role === "reviewer" || me?.role === "owner";
-  const { openCatalogueDetail, leaveCatalogueDetail } = useCatalogueDetailHistory({
-    standalone: !embedded && window.top === window,
-    detailId: selected?.id ?? null,
-    readDetailExitState,
-    onSaving: () => setNotice("正在保存评分或推荐，请稍等。"),
-    scope: JSON.stringify([view, catalogue.queryKey, me?.id, me?.role, isBanned]),
-    opener: detailOpener,
-    open: openProjectDetail,
-    close: closeProjectDetail,
-  });
+  // Keep the workspace during verification. A rejected role or failed identity lookup falls back to public browsing.
+  useEffect(() => {
+    if (pendingPolicyUser || (!me && sessionError) || (me && !reviewer && viewAccess[view] === "reviewer"))
+      resetAuthView("revoked");
+  }, [me, pendingPolicyUser, resetAuthView, reviewer, sessionError, view]);
   const browseWith = (apply?: () => void, mode: "replace" | "refine" = "replace"): void => {
-    leaveCatalogueDetail(() => {
-      const leavingView = view;
-      void setView("browse").then((moved) => {
-        if (!moved) return;
-        clearSavedScroll();
-        if (mode === "replace" || leavingView !== "browse") clearFilters();
-        apply?.();
-        setSelected(null);
-      });
+    void setView("browse", () => {
+      detail.cancelLookup();
+      if (mode === "replace" || view !== "browse") clearFilters();
+      apply?.();
     });
   };
-  const { inboxOpen, setInboxOpen, inbox, handleCompletePolicy, handleEditProject, handleInboxNavigate } =
-    useInboxNavigation({
-      me,
-      unreadNotificationsCount,
-      unreadNotificationsByKind,
-      completePolicy,
-      reviewer,
-      selected,
-      detailOpener,
-      setView,
-      setSelected,
-      setInitialProjectSelection,
-      setNotice,
-      setError,
-      leaveCatalogueDetail,
-      openCatalogueDetail,
-      readDetailExitState,
-    });
+  const { inboxOpen, setInboxOpen, inbox, handleInboxNavigate } = useInboxNavigation({
+    identity,
+    unreadNotificationsCount,
+    unreadNotificationsByKind,
+    policyReceipt,
+    reviewer,
+    detail,
+    setView,
+    openAuthorProject: nav.openAuthorProject,
+    setNotice,
+    readDetailExitState,
+  });
 
   const unavailableNotice = renderUnavailableNotice(home, installedAvailable);
   if (unavailableNotice) return unavailableNotice;
 
-  if (me?.banned) {
+  const logoutProgress = (
+    <dialog
+      ref={nav.logoutProgress}
+      aria-label="正在退出登录"
+      closedby="none"
+      onCancel={(event) => event.preventDefault()}
+      className="m-auto rounded-xl border border-border-strong bg-surface px-5 py-3 text-base text-ink shadow-md backdrop:bg-black/55"
+    >
+      <span role="status">正在退出登录…</span>
+    </dialog>
+  );
+
+  if (me?.banned && identity) {
     return (
       <div className={`${shellClass} authenticated`}>
-        <BannedAccountView user={me} onLogout={logout} />
+        {logoutProgress}
+        {loginError && <InlineErrorBanner error={loginError} onDismiss={dismissLoginError} />}
+        <BannedAccountView key={identity.generation} accountIsCurrent={identity.current} user={me} onLogout={logout} />
       </div>
     );
   }
 
+  function reportSuccess(message: string) {
+    setNotice(message);
+    setError(null);
+  }
+
+  const routes = {
+    view,
+    signedIn: Boolean(identity),
+    reviewer,
+    installedAvailable,
+    installedUpdateCount,
+    subscriptionUpdateCount: subscriptions.updatedSubscriptionIds.size,
+  };
+
+  function renderWorkspace(coverWrites: ReturnType<typeof useCoverWrites>) {
+    const target = canShowView(view, routes) || (view === "installed" && import.meta.env.DEV) ? view : "browse";
+    if (target === "toolbox") {
+      return (
+        <DeferredView title="官方工具">
+          <OfficialToolbox
+            openSkill={openSkill}
+            canManageToken={!!userId}
+            onOpenSubmissionToken={userId ? () => openSubmissionToken() : undefined}
+          />
+        </DeferredView>
+      );
+    }
+    if (target === "collections") {
+      return (
+        <DeferredView key="collections" title="合集目录">
+          <CollectionsDirectory
+            onOpenCollection={(value) => browseWith(() => setCollection(value))}
+            onOpenAuthor={(value) => browseWith(() => setAuthor(value))}
+            onError={setError}
+          />
+        </DeferredView>
+      );
+    }
+    if (target === "create" && identity) {
+      return (
+        <DeferredView key="create" title="新建项目">
+          <CreateProject
+            key={identity.generation}
+            uploadCoverFile={coverWrites.upload}
+            authorId={identity.user.id}
+            accountIsCurrent={identity.current}
+            canAuthor={canAuthor}
+            communityInviteUrl={communityInviteUrl}
+            onDirtyChange={onDirtyChange}
+            onCreated={(id) => {
+              if (identity.current()) nav.openAuthorProject(id);
+            }}
+            onCancel={() => void setView("projects")}
+            onOpenAgentSkill={openAgentSkill}
+            onOpenSubmissionToken={userId ? () => openSubmissionToken() : undefined}
+            onError={setError}
+            onNotice={setNotice}
+          />
+        </DeferredView>
+      );
+    }
+    return target === "projects" && identity ? (
+      <DeferredView key="projects" title="我的项目">
+        <MyProjects
+          key={identity.generation}
+          accountIsCurrent={identity.current}
+          coverWrites={coverWrites}
+          canAuthor={canAuthor}
+          communityInviteUrl={communityInviteUrl}
+          onDirtyChange={onDirtyChange}
+          initialSelection={nav.editorRequest}
+          onInitialSelectionConsumed={nav.consumeEditorRequest}
+          onPublication={onPublication}
+          onPendingSubmissionResolved={() => void inbox.refreshUnread(true)}
+          onCreate={() => void setView("create")}
+          onOpenAgentSkill={openAgentSkill}
+          onPreview={openProject}
+          onError={setError}
+          onNotice={reportSuccess}
+        />
+      </DeferredView>
+    ) : target === "subs" && identity ? (
+      <DeferredView key="subs" title="我的订阅">
+        <Subscriptions
+          key={identity.generation}
+          subscriptions={subscriptions}
+          {...installation.subscriptions}
+          onOpen={openProject}
+          onError={setError}
+        />
+      </DeferredView>
+    ) : target === "admin" && identity ? (
+      <DeferredView key="admin" title="审核面板">
+        <ReviewWorkbench
+          key={identity.generation}
+          accountIsCurrent={identity.current}
+          onOpenProject={detail.openProjectById}
+          onDirtyChange={onDirtyChange}
+          onError={setError}
+          onNotice={reportSuccess}
+        />
+      </DeferredView>
+    ) : target === "tools" && identity ? (
+      <DeferredView key="tools" title="管理工具">
+        <AdminTools
+          key={identity.generation}
+          accountIsCurrent={identity.current}
+          actor={identity.user}
+          onOpenProject={detail.openProjectById}
+          onError={setError}
+          onNotice={reportSuccess}
+        />
+      </DeferredView>
+    ) : target === "installed" ? (
+      <InstalledWorkspace
+        key="installed"
+        state={installation.workspace}
+        onDirtyChange={onDirtyChange}
+        onOpenProject={openProject}
+        onSearchWorkshop={(query) => browseWith(() => catalogue.setSearch(query))}
+        onReinstall={() => void setView("browse")}
+        isMobile={isMobile}
+      />
+    ) : (
+      <WorkshopCatalogue
+        accountIsCurrent={identity?.current}
+        catalogue={catalogue}
+        isMobile={isMobile}
+        onOpenMobileFilters={() => setSidebarOpen(true)}
+        me={me}
+        discoveryPoolById={discoveryPoolById}
+        subscriptions={subscriptions}
+        {...installation.projectActions}
+        installGuidance={!selected && !installedAvailable && window.top === window ? host.installBlock : null}
+        onLogin={login}
+        onEditProject={(project) => void nav.openAuthorProject(project.id, "profile")}
+        setError={setError}
+        pushToast={pushToast}
+        onOpenProject={(project, trigger) => openProject(project, trigger, "catalogue")}
+        onDiscordPrompt={setDiscordPrompt}
+      />
+    );
+  }
+
+  const collapsedDesktop = sidebarCollapsed || view !== "browse";
   const shell = (
     <div className={`${shellClass}${me ? " authenticated" : ""}`}>
-      <WorkshopHeader
-        {...nav}
-        {...catalogue}
-        onBrandHome={() => browseWith()}
-        connectionStatus={host.connectionStatus}
-        connectionLabel={host.connectionLabel}
-        connectionTitle={host.connectionTitle}
-        embedded={embedded}
-        hostToolbar={hostToolbar}
-        hostBuildStamp={Boolean(webBuildHostOrigin())}
-        me={me}
-        unreadNotificationsCount={inbox.badgeUnreadCount}
-        onOpenInbox={() => setInboxOpen(true)}
-        onOpenSubmissionToken={agentTools.openSubmissionTokenDialog}
-        pendingPolicyUser={pendingPolicyUser}
-        onOpenPolicy={() => setPolicyDialogOpen(true)}
-        onOpenHelpDialog={setHelpDialog}
-        hasUnreadChangelog={changelog.hasUnread}
-        avatarFailed={avatarFailed}
-        setAvatarFailed={setAvatarFailed}
-        logout={() => {
-          void confirmLeave().then((ok) => {
-            if (ok) logout();
-          });
-        }}
-        login={login}
-        reviewer={reviewer}
-        installedAvailable={installedAvailable}
-        installedUpdateCount={installedUpdateCount}
-        subscriptionUpdateCount={subscriptions.updatedSubscriptionIds.size}
-        showDesktopSidebar={view === "browse"}
-        sidebarCollapsed={sidebarCollapsed}
-        onToggleDesktopSidebar={() => setSidebarCollapsed((prev) => !prev)}
-      />
+      {!direct ? (
+        <>
+          <WorkshopHeader
+            {...nav}
+            {...catalogue}
+            onBrandHome={() => browseWith()}
+            connectionStatus={host.connectionStatus}
+            connectionLabel={host.connectionLabel}
+            connectionTitle={host.connectionTitle}
+            embedded={embedded}
+            hostToolbar={hostToolbar}
+            hostBuildStamp={Boolean(webBuildHostOrigin())}
+            me={me}
+            unreadNotificationsCount={inbox.badgeUnreadCount}
+            onOpenInbox={() => setInboxOpen(true)}
+            onOpenSubmissionToken={openSubmissionToken}
+            pendingPolicyUser={pendingPolicyUser}
+            onOpenPolicy={() => setPolicyDialogOpen(true)}
+            onOpenHelpDialog={setHelpDialog}
+            hasUnreadChangelog={changelog.hasUnread}
+            logout={logout}
+            login={login}
+            routes={routes}
+            onToggleDesktopSidebar={() => setSidebarCollapsed((prev) => !prev)}
+          />
 
-      {isMobile && sidebarOpen ? (
-        <MobileSidebarBackdrop
-          onClose={() => {
-            setSidebarOpen(false);
-            drawerToggle.current?.focus();
-          }}
-        />
+          {sidebarOpen ? (
+            <MobileSidebarBackdrop
+              onClose={() => {
+                setSidebarOpen(false);
+                drawerToggle.current?.focus();
+              }}
+            />
+          ) : null}
+        </>
       ) : null}
-
       <div
         className={clsx(
           "min-w-0 pr-[max(0px,calc(var(--longcat-viewport-main-gutter,0px)_-_max(0px,(100vw_-_2320px)_/_2)))] lg:mx-auto lg:grid lg:w-full lg:max-w-[2320px] lg:items-start",
-          sidebarCollapsed || view !== "browse"
+          direct || collapsedDesktop
             ? "lg:grid-cols-[minmax(0,1fr)]"
             : "lg:grid-cols-[var(--sidebar-width)_minmax(0,1fr)]",
         )}
       >
-        {view === "browse" || isMobile ? (
+        {!direct && (view === "browse" || isMobile) ? (
           <WorkshopSidebar
             {...nav}
             {...catalogue}
-            collapsedDesktop={sidebarCollapsed || view !== "browse"}
+            collapsedDesktop={collapsedDesktop}
             onCollapseDesktop={() => setSidebarCollapsed(true)}
-            me={me}
-            reviewer={reviewer}
-            installedAvailable={installedAvailable}
-            installedUpdateCount={installedUpdateCount}
-            subscriptionUpdateCount={subscriptions.updatedSubscriptionIds.size}
+            routes={routes}
           />
         ) : null}
 
         <main
           className="w-full min-w-0 [--workshop-main-pt:14px] [--workshop-main-px:14px] [--workshop-main-pb:32px] max-[820px]:[--workshop-main-pt:12px] max-[820px]:[--workshop-main-px:12px] max-[820px]:[--workshop-main-pb:28px] max-sm:[--workshop-main-pt:10px] max-sm:[--workshop-main-px:10px] max-sm:[--workshop-main-pb:28px] lg:[--workshop-main-pt:24px] lg:[--workshop-main-px:clamp(20px,1.6vw,32px)] lg:[--workshop-main-pb:56px] min-[1600px]:[--workshop-main-pt:28px] min-[1600px]:[--workshop-main-pb:64px] pt-[var(--workshop-main-pt)] px-[var(--workshop-main-px)] pb-[var(--workshop-main-pb)]"
-          inert={isMobile && sidebarOpen}
+          inert={sidebarOpen}
         >
           <WorkshopMessages
-            site={site}
+            announcement={announcement}
+            communityInviteUrl={communityInviteUrl}
             view={view}
-            error={loginError?.message ?? error}
-            errorDetail={loginError ? loginError.detail : errorDetail}
-            errorRequestId={loginError ? loginError.requestId : errorRequestId}
+            error={loginError ?? error}
             dismissError={loginError ? dismissLoginError : () => setError(null)}
             authInviteHint={Boolean(loginError && authInviteHint)}
             pendingPolicyUser={pendingPolicyUser}
@@ -842,127 +601,43 @@ function WorkshopApp() {
             setNotice={setNotice}
           />
 
-          {view === "browse" && !hasFilters ? (
+          {!direct && view === "browse" && !hasFilters ? (
             <div className="discovery-stage mb-8 max-sm:mb-3">
               <Discovery
                 homeStatus={home.status}
                 snapshot={discoverySnapshot}
                 now={discoveryNow}
-                onOpen={(project, opener) => {
-                  detailOpener.current = opener;
-                  openCatalogueDetail(project);
-                }}
+                onOpen={openProject}
                 onAuthor={(value) => browseWith(() => setAuthor(value))}
               />
             </div>
           ) : null}
 
-          <WorkshopWorkspaces
-            view={view}
-            onDirtyChange={onDirtyChange}
-            me={me}
-            canAuthor={canAuthor}
-            communityInviteUrl={communityInviteUrl}
-            initialProjectSelection={initialProjectSelection}
-            setInitialProjectSelection={setInitialProjectSelection}
-            initialToolSelection={agentTools.initialToolSelection}
-            onClearInitialToolSelection={agentTools.clearInitialToolSelection}
-            onOpenAgentSkill={agentTools.openAgentSkillTool}
-            onOpenSubmissionToken={() => agentTools.openSubmissionTokenDialog()}
-            setView={setView}
-            setError={setError}
-            setNotice={setNotice}
-            subscriptions={subscriptions}
-            detailOpener={detailOpener}
-            setSelected={openProjectDetail}
-            reviewer={reviewer}
-            installedAvailable={installedAvailable}
-            installedItems={installedItems}
-            context={host.context}
-            worldbookBridge={host.worldbookBridge}
-            worldbookManagerSupported={host.worldbookManagerSupported}
-            installedCommand={installedCommand}
-            onClearInstalledCommand={clearInstalledCommand}
-            onOpenWorldbookEntries={openWorldbookEntriesForItem}
-            onOpenUnmanagedGroup={openUnmanagedGroup}
-            onSearchWorkshop={(query) => browseWith(() => catalogue.setSearch(query))}
-            onHostMutated={host.markHostMutated}
-            isMobile={isMobile}
-            installBlock={host.installBlock}
-            installedLoading={installedLoading}
-            installedPending={installedPending}
-            embedded={embedded}
-            scanning={host.scanning}
-            converting={host.converting}
-            conversionReceipt={host.conversionReceipt}
-            convertLegacy={host.convertLegacy}
-            repairing={host.repairing}
-            repairReceipt={host.repairReceipt}
-            repairAmbiguous={host.repairAmbiguous}
-            installing={host.installing || host.installTarget !== null || host.converting || host.repairing}
-            inspectInstall={inspectInstall}
-            rescanInstalls={host.rescanInstalls}
-            reloadInstalledProjects={reloadInstalledProjects}
-            prepareInstall={host.prepareInstall}
-            instanceOperation={host.instanceOperation}
-            onPublication={onPublication}
-            onPendingSubmissionResolved={() => void inbox.refreshUnread(true)}
-            onOpenCollection={(value) => browseWith(() => setCollection(value))}
-            onOpenAuthor={(value) => browseWith(() => setAuthor(value))}
-          >
-            <WorkshopCatalogue
-              catalogue={catalogue}
-              isMobile={isMobile}
-              onOpenMobileFilters={() => setSidebarOpen(true)}
-              me={me}
-              discoveryPoolById={discoveryPoolById}
-              subscribedIds={subscriptions.subscribedIds}
-              subscriptionRead={subscriptions.readStatus}
-              reloadSubscriptions={subscriptions.loadSubscriptions}
-              subscriptionMutations={subscriptions}
-              installationState={host.installationState}
-              installing={host.installing || host.installTarget !== null}
-              onInstall={host.install}
-              installGuidance={!selected && !installedAvailable && window.top === window ? host.installBlock : null}
-              onUpdate={host.requestUpdate}
-              onUninstall={host.requestUninstall}
-              onLogin={login}
-              onEditProject={handleEditProject}
-              setError={setError}
-              pushToast={pushToast}
-              detailOpener={detailOpener}
-              setSelected={openCatalogueDetail}
-              onDiscordPrompt={setDiscordPrompt}
-            />
-          </WorkshopWorkspaces>
+          {!direct ? <WorkspaceLifetime render={renderWorkspace} /> : null}
 
           {selected ? (
             <DeferredView key="project-detail" title="项目详情">
               <ProjectDetail
-                key={`${selected.id}:${me?.id ?? "anonymous"}:${me?.role ?? ""}`}
+                key={selected.id}
+                surface={direct ? "page" : standalone ? "overlay" : "embedded"}
                 published={published}
                 interactions={interactions}
-                onClose={() => leaveCatalogueDetail()}
+                onClose={() => detail.leave()}
                 reportDetailExitState={reportDetailExitState}
-                onInstall={host.install}
-                onUpdate={host.requestUpdate}
-                onUninstall={host.requestUninstall}
+                {...installation.projectActions}
                 onAuthor={(value) => browseWith(() => setAuthor(value))}
                 onCollection={(value) => browseWith(() => setCollection(value))}
                 onDiscordPrompt={setDiscordPrompt}
                 onTag={(value) => browseWith(() => addTags([value]), "refine")}
                 onProjectType={(value) => browseWith(() => setProjectTypes([value]))}
                 onLogin={login}
-                installedWorldbook={formatInstalledWorldbook(host.context, selected.id)}
+                installedWorldbook={installation.installedWorldbook(selected.id)}
                 onError={setError}
-                subscriptionMutations={subscriptions}
-                installationState={host.installationState}
+                relations={subscriptions}
                 installationScan={host.context?.installationScan ?? null}
-                loggedIn={Boolean(me)}
                 currentUser={me}
-                installing={host.installing || host.installTarget !== null}
                 installBlock={host.installBlock}
-                opener={detailOpener}
+                opener={detail.opener}
               />
             </DeferredView>
           ) : null}
@@ -970,47 +645,34 @@ function WorkshopApp() {
       </div>
 
       <WorkshopGlobalDialogs
+        accountIsCurrent={accountIsCurrent}
         policyDialogOpen={policyDialogOpen}
         setPolicyDialogOpen={setPolicyDialogOpen}
         pendingPolicyUser={pendingPolicyUser}
         policyState={policyState}
-        completePolicy={handleCompletePolicy}
+        completePolicy={completePolicy}
         logout={logout}
         discordPrompt={discordPrompt}
         setDiscordPrompt={setDiscordPrompt}
         helpDialog={helpDialog}
         setHelpDialog={setHelpDialog}
-        inboxOpen={inboxOpen}
         setInboxOpen={setInboxOpen}
-        inbox={inbox}
-        tokenDialogOpen={agentTools.tokenDialogOpen}
-        tokenDialogReturnFocusSelector={agentTools.tokenDialogReturnFocusSelector}
-        onCloseSubmissionToken={agentTools.closeSubmissionTokenDialog}
+        inbox={inboxOpen ? inbox.dialog : null}
+        tokenDialogOpen={!!tokenTarget && tokenTarget.current === accountIsCurrent}
+        tokenDialogReturnFocusSelector={tokenTarget?.selector}
+        onCloseSubmissionToken={() => setTokenTarget(null)}
         isReviewer={reviewer}
         onInboxNavigate={handleInboxNavigate}
         changelog={changelog}
         communityInviteUrl={communityInviteUrl}
         me={me}
-        installTarget={host.installTarget}
-        setInstallTarget={host.setInstallTarget}
-        bridge={host.bridge}
-        context={host.context}
-        installBlock={host.installBlock}
-        completeInstall={host.completeInstall}
-        onHostMutated={host.markHostMutated}
-        onOpenWorldbookManager={host.worldbookManagerSupported ? openWorldbookManager : undefined}
-        inspectInstall={inspectInstall}
-        instanceChoice={host.instanceChoice}
-        setInstanceChoice={host.setInstanceChoice}
-        installing={host.installing}
-        prepareInstall={host.prepareInstall}
-        instanceOperation={host.instanceOperation}
-        installedItems={installedItems}
+        installation={installation.dialogs}
       />
 
-      <LongcatViewportScrollbar disabled={!ENABLE_LONGCAT_SCROLLBAR} />
+      {logoutProgress}
+      {ENABLE_LONGCAT_SCROLLBAR && <ViewportScrollbar />}
       <ToastViewport toasts={toasts} onDismiss={dismissToast} />
-      <IntroSplash blocked={policyDialogOpen} />
+      {!direct ? <IntroSplash blocked={policyDialogOpen} /> : null}
       <TurnstileDialog />
     </div>
   );
@@ -1023,7 +685,7 @@ function WorkshopApp() {
 
 export function App() {
   return (
-    <ConfirmProvider>
+    <ConfirmProvider subscribeReset={subscribeSessionChange}>
       <WorkshopApp />
     </ConfirmProvider>
   );

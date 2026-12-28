@@ -8,11 +8,12 @@ import type {
   InstallConflictTargetRef,
   InstallPreview,
 } from "@workshop/contracts";
+import { displayWorldbookName } from "../../lib/worldbookNames";
 
 /** Safety guard (Option A): auto-select matched conflicts up to this count; above it require explicit confirmation. */
 export const CONFLICT_AUTO_SELECT_LIMIT = 10;
 
-export type ConflictSelectionMap = Record<string, InstallConflictSelection>;
+export type ConflictSelection = InstallConflictSelection[];
 
 export type ConflictTargetLocator = InstallConflictTargetRef | InstallConflictSelection;
 
@@ -44,92 +45,54 @@ export function conflictSelectionKey(selection: InstallConflictSelection): strin
   return `${selection.ruleIndex ?? "extra"}:${conflictTargetId(selection)}`;
 }
 
-export function isConflictTargetSelected(selection: ConflictSelectionMap, target: ConflictTargetLocator): boolean {
-  const targetId = conflictTargetId(target);
-  return Object.values(selection).some((item) => conflictTargetId(item) === targetId);
-}
-
 export function autoDisablePlanItems(preview: InstallPreview | null | undefined): InstallConflictPlanItem[] {
   return (preview?.conflictPlan ?? []).filter((item) => item.status === "will_disable" && Boolean(item.matches?.[0]));
 }
 
-export function countDistinctAutoTargets(preview: InstallPreview | null | undefined): number {
-  const autoItems = autoDisablePlanItems(preview);
-  return new Set(autoItems.map((item) => conflictTargetId(item.matches![0]!))).size;
-}
-
-export function initialConflictSelection(preview: InstallPreview | null | undefined): ConflictSelectionMap {
-  const autoItems = autoDisablePlanItems(preview);
-  if (autoItems.length === 0 || countDistinctAutoTargets(preview) > CONFLICT_AUTO_SELECT_LIMIT) return {};
-  const map: ConflictSelectionMap = {};
-  for (const item of autoItems) {
-    const match = item.matches![0]!;
-    const selection = toConflictSelection(match, item.ruleIndex);
-    map[conflictSelectionKey(selection)] = selection;
+function automaticSelections(preview: InstallPreview | null | undefined) {
+  const selections = new Map<string, InstallConflictSelection>();
+  for (const item of autoDisablePlanItems(preview)) {
+    const selection = toConflictSelection(item.matches![0]!, item.ruleIndex);
+    selections.set(conflictSelectionKey(selection), selection);
   }
-  return map;
+  return [...selections.values()];
+}
+export function initialConflictSelection(preview: InstallPreview | null | undefined): ConflictSelection {
+  const selections = automaticSelections(preview);
+  return selectedConflictTargetIds(selections).size > CONFLICT_AUTO_SELECT_LIMIT ? [] : selections;
 }
 
 export function toggleConflictSelection(
-  current: ConflictSelectionMap,
+  current: ConflictSelection,
   selection: InstallConflictSelection,
-): ConflictSelectionMap {
-  const key = conflictSelectionKey(selection);
-  const targetId = conflictTargetId(selection);
-  const next = { ...current };
-  if (isConflictTargetSelected(next, selection)) {
-    // Unchecking a physical target removes every rule pointing to that same target
-    // so a duplicate rule or unmatched candidate never still disables an entry the player unchecked.
-    for (const [entryKey, entry] of Object.entries(next)) {
-      if (conflictTargetId(entry) === targetId) {
-        delete next[entryKey];
-      }
-    }
-  } else {
-    next[key] = selection;
-  }
-  return next;
+): ConflictSelection {
+  // Every rule targeting the unchecked physical entry must disappear from the payload.
+  const id = conflictTargetId(selection);
+  const kept = current.filter((item) => conflictTargetId(item) !== id);
+  return kept.length === current.length ? [...current, selection] : kept;
 }
 
 export function setAllAutoConflictSelections(
   preview: InstallPreview | null | undefined,
-  current: ConflictSelectionMap,
+  current: ConflictSelection,
   checked: boolean,
-): ConflictSelectionMap {
-  const next = { ...current };
-  const autoTargetIds = new Set<string>();
-  for (const item of autoDisablePlanItems(preview)) {
-    const match = item.matches![0]!;
-    const selection = toConflictSelection(match, item.ruleIndex);
-    const key = conflictSelectionKey(selection);
-    if (checked) {
-      next[key] = selection;
-    } else {
-      autoTargetIds.add(conflictTargetId(match));
-      delete next[key];
-    }
+): ConflictSelection {
+  const auto = automaticSelections(preview);
+  if (checked) {
+    const keys = new Set(current.map(conflictSelectionKey));
+    return [...current, ...auto.filter((item) => !keys.has(conflictSelectionKey(item)))];
   }
-  if (!checked && autoTargetIds.size > 0) {
-    for (const [entryKey, entry] of Object.entries(next)) {
-      if (autoTargetIds.has(conflictTargetId(entry))) {
-        delete next[entryKey];
-      }
-    }
-  }
-  return next;
+  const ids = new Set(auto.map(conflictTargetId));
+  return current.filter((item) => !ids.has(conflictTargetId(item)));
 }
 
-export function countDistinctSelectedTargets(selection: ConflictSelectionMap): number {
-  const unique = new Set<string>();
-  for (const item of Object.values(selection)) {
-    unique.add(conflictTargetId(item));
-  }
-  return unique.size;
+export function selectedConflictTargetIds(selection: ConflictSelection) {
+  return new Set(selection.map(conflictTargetId));
 }
 
 export function toConfirmConflictOptions(
   preview: InstallPreview | null | undefined,
-  selection: ConflictSelectionMap,
+  selection: ConflictSelection,
   selectedDuplicateTokens?: ReadonlySet<string>,
 ): InstallConfirmOptions | undefined {
   const hasConflictPlan = Boolean(preview?.conflictPlan?.length);
@@ -137,7 +100,7 @@ export function toConfirmConflictOptions(
     selectedDuplicateTokens && selectedDuplicateTokens.size > 0 ? [...selectedDuplicateTokens] : undefined;
   if (!hasConflictPlan && !overwriteDuplicateTokens) return undefined;
   return {
-    ...(hasConflictPlan ? { disableConflictTargets: Object.values(selection) } : {}),
+    ...(hasConflictPlan ? { disableConflictTargets: selection } : {}),
     ...(overwriteDuplicateTokens ? { overwriteDuplicateTokens } : {}),
   };
 }
@@ -147,30 +110,34 @@ export function filterConflictCandidates(
   query: string,
   preferred?: readonly InstallConflictCandidate[],
   options?: { entryKind?: InstallConflictEntryKind; onlyPreferredWhenQueryEmpty?: boolean },
-): InstallConflictCandidate[] {
+) {
   const scoped = options?.entryKind
     ? candidates.filter((item) => (item.entryKind === "regex" ? "regex" : "worldbook") === options.entryKind)
     : [...candidates];
-  const preferredKeys = new Set((preferred ?? []).map((item) => conflictTargetId(item)));
+  const preferredKeys = new Set(preferred?.map(conflictTargetId));
+  const available = scoped.length > 0 || preferredKeys.size > 0;
   const trimmed = query.trim().toLowerCase();
 
   if (!trimmed && options?.onlyPreferredWhenQueryEmpty && preferredKeys.size > 0) {
     const matchedPreferred = scoped.filter((item) => preferredKeys.has(conflictTargetId(item)));
-    if (matchedPreferred.length > 0) return matchedPreferred;
-    if (preferred && preferred.length > 0) return [...preferred];
+    return { filtered: matchedPreferred.length ? matchedPreferred : (preferred ?? []), preferredKeys, available };
   }
 
   const filtered = trimmed
     ? scoped.filter(
-        (item) => item.entryName.toLowerCase().includes(trimmed) || item.location.toLowerCase().includes(trimmed),
+        (item) =>
+          item.entryName.toLowerCase().includes(trimmed) ||
+          item.location.toLowerCase().includes(trimmed) ||
+          (item.entryKind !== "regex" && displayWorldbookName(item.location).toLowerCase().includes(trimmed)),
       )
     : scoped;
-  if (preferredKeys.size === 0) return filtered;
-  return filtered.sort((a, b) => {
-    const aPreferred = preferredKeys.has(conflictTargetId(a)) ? 1 : 0;
-    const bPreferred = preferredKeys.has(conflictTargetId(b)) ? 1 : 0;
-    return bPreferred - aPreferred;
-  });
+  if (preferredKeys.size)
+    filtered.sort((a, b) => {
+      const aPreferred = preferredKeys.has(conflictTargetId(a)) ? 1 : 0;
+      const bPreferred = preferredKeys.has(conflictTargetId(b)) ? 1 : 0;
+      return bPreferred - aPreferred;
+    });
+  return { filtered, preferredKeys, available };
 }
 
 export function summarizeConflictReport(report: readonly InstallConflictReportItem[] | undefined) {

@@ -135,3 +135,27 @@ test("distinguishes erased type declarations from runtime imports and exports", 
   assert.equal(errors.length, 3);
   for (const error of errors) assert.match(error, /storage may only import data contracts as types/);
 });
+
+test("checks Web layer ownership even for types, but allows erased client types in UI", (t) => {
+  const { root, put } = fixture(t);
+  const web = (file, source) => put(`apps/worker/web/src/${file}`, source);
+  web("shell/home.ts", 'export type Home = string; import("../features/feed");');
+  web("features/feed.ts", 'import "../components/ui/button";');
+  web("components/ui/button.ts", 'import type { Client } from "../../lib/api-client";');
+  web("lib/api-client.ts", "export type Client = string;");
+  web("lib/install-bridge.ts", 'import "./host-transport";');
+  web("lib/host-transport.ts", "export {};");
+  assert.deepEqual(checkArchitecture(root), []);
+
+  web("features/feed.ts", 'import type { Home } from "../shell/home";');
+  web("components/ui/button.ts", 'export { type Client } from "../../lib/api-client";');
+  web("lib/host-transport.ts", 'import("./install-bridge");');
+  const errors = checkArchitecture(root);
+  assert.equal(errors.length, 3);
+  for (const target of ["../shell/home", "../../lib/api-client", "./install-bridge"]) {
+    assert.ok(
+      errors.some((error) => error.includes(`'${target}'`) && error.includes("REMEDIATION:")),
+      target,
+    );
+  }
+});

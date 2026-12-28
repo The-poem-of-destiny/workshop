@@ -1,5 +1,7 @@
 import { clsx } from "clsx";
 import { memo, useState } from "react";
+import { TabButton, useTabs } from "../../components/ui/tabs";
+import { formatDateTime } from "../../lib/formatDateTime";
 import { keyedItems } from "../../lib/keyedItems";
 import {
   bookLabel,
@@ -53,13 +55,6 @@ const RISK_CODE_CLASS =
   "rounded-[3px] bg-black/25 px-1.5 py-0.5 font-mono text-xs leading-normal text-ink whitespace-pre-wrap [overflow-wrap:anywhere]";
 const REPORT_META_DT = "text-xs text-muted";
 const REPORT_META_DD = "mt-0.5 ml-0 text-compact text-ink [overflow-wrap:anywhere]";
-
-function formatReportDate(value: string): string {
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime())
-    ? value
-    : parsed.toLocaleString("zh-CN", { dateStyle: "medium", timeStyle: "short" });
-}
 
 function targetFor(finding: CheckFinding): SourceTarget {
   return {
@@ -167,7 +162,7 @@ function FindingGroupBlock({
   onOpenSource: (open: OpenSource | null) => void;
 }) {
   const [open, setOpen] = useState(defaultOpen);
-  const blocking = group.findings.filter(isBlockingFinding).length;
+  const blocking = group.blockingCount;
   const entryKey = `${group.key}:entry`;
   const entryOpen = source?.groupKey === entryKey;
   const first = group.findings[0] ?? null;
@@ -179,7 +174,7 @@ function FindingGroupBlock({
     <div
       className={clsx(
         "overflow-hidden rounded-md border bg-surface-muted",
-        group.blocking ? "border-danger-border" : "border-border",
+        blocking ? "border-danger-border" : "border-border",
       )}
     >
       <button
@@ -264,9 +259,9 @@ function FindingGroupBlock({
 }
 
 /** Blocking-first findings workspace shared by local browser checks and server reports. */
-export function ReviewFindingsPanel({ submissionId, report }: { submissionId: string; report: CheckReport }) {
-  const blockingFindings = report.findings.filter(isBlockingFinding);
-  const advisoryFindings = report.findings.filter(
+export function ReviewFindingsPanel({ submissionId, findings }: { submissionId: string; findings: CheckFinding[] }) {
+  const blockingFindings = findings.filter(isBlockingFinding);
+  const advisoryFindings = findings.filter(
     (item) => !isBlockingFinding(item) && (item.severity === "warn" || item.severity === "hint"),
   );
   const defaultTab: FindingsFilterTab =
@@ -275,9 +270,9 @@ export function ReviewFindingsPanel({ submissionId, report }: { submissionId: st
   const [source, setSource] = useState<OpenSource | null>(null);
 
   const visibleFindings =
-    filter === "blocking" ? blockingFindings : filter === "advisory" ? advisoryFindings : report.findings;
+    filter === "blocking" ? blockingFindings : filter === "advisory" ? advisoryFindings : findings;
   const groups = groupFindings(visibleFindings);
-  const links = summarizeExternalLinks(report);
+  const links = summarizeExternalLinks(findings);
 
   const tabs: ReadonlyArray<{
     id: FindingsFilterTab;
@@ -287,8 +282,12 @@ export function ReviewFindingsPanel({ submissionId, report }: { submissionId: st
   }> = [
     { id: "blocking", label: "阻断项", count: blockingFindings.length, tone: "danger" },
     { id: "advisory", label: "警告与提示", count: advisoryFindings.length, tone: "warning" },
-    { id: "all", label: "全部", count: report.findings.length, tone: "neutral" },
+    { id: "all", label: "全部", count: findings.length, tone: "neutral" },
   ];
+  const { tabProps, panelProps } = useTabs(tabs, filter, (id) => {
+    setFilter(id);
+    setSource(null);
+  });
 
   return (
     <div className="grid gap-3">
@@ -297,15 +296,9 @@ export function ReviewFindingsPanel({ submissionId, report }: { submissionId: st
           {tabs.map((tab) => {
             const active = filter === tab.id;
             return (
-              <button
+              <TabButton
                 key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                onClick={() => {
-                  setFilter(tab.id);
-                  setSource(null);
-                }}
+                {...tabProps(tab.id)}
                 className={clsx(
                   "inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium transition-colors",
                   active
@@ -319,7 +312,7 @@ export function ReviewFindingsPanel({ submissionId, report }: { submissionId: st
               >
                 <span>{tab.label}</span>
                 <span className="tabular-nums opacity-85">{tab.count}</span>
-              </button>
+              </TabButton>
             );
           })}
         </div>
@@ -329,12 +322,12 @@ export function ReviewFindingsPanel({ submissionId, report }: { submissionId: st
       </div>
 
       {groups.length > 0 ? (
-        <div className="grid gap-2.5">
+        <div {...panelProps()} className="grid gap-2.5">
           {groups.map((group) => (
             <FindingGroupBlock
               key={`${filter}:${group.key}`}
               group={group}
-              defaultOpen={filter === "blocking" || group.blocking || groups.length <= 3}
+              defaultOpen={filter === "blocking" || group.blockingCount > 0 || groups.length <= 3}
               submissionId={submissionId}
               source={source}
               onOpenSource={setSource}
@@ -342,13 +335,13 @@ export function ReviewFindingsPanel({ submissionId, report }: { submissionId: st
           ))}
         </div>
       ) : (
-        <p className={REVIEW_MUTED_CLASS}>
+        <div {...panelProps()} className={REVIEW_MUTED_CLASS}>
           {filter === "blocking"
             ? "当前没有阻断项。"
             : filter === "advisory"
               ? "当前没有警告或提示项。"
               : "当前没有自动检查项。"}
-        </p>
+        </div>
       )}
 
       {links.length > 0 ? (
@@ -420,7 +413,7 @@ function ReportMetadata({ report }: { report: CheckReport }) {
         </div>
         <div className="min-w-0">
           <dt className={REPORT_META_DT}>生成时间</dt>
-          <dd className={REPORT_META_DD}>{report.generatedAt ? formatReportDate(report.generatedAt) : "未记录"}</dd>
+          <dd className={REPORT_META_DD}>{report.generatedAt ? formatDateTime(report.generatedAt) : "未记录"}</dd>
         </div>
       </dl>
 
@@ -487,7 +480,7 @@ export const CheckReportSection = memo(function CheckReportSection({
       {!report ? (
         <p className="m-0 text-compact leading-normal text-muted">
           {reportCleanedAt
-            ? `完整报告已清理（${formatReportDate(reportCleanedAt)}）；检查结论仍保留。`
+            ? `完整报告已清理（${formatDateTime(reportCleanedAt)}）；检查结论仍保留。`
             : checkStatus === "queued" || checkStatus === "running"
               ? "检查尚在排队或运行，报告完成后会自动刷新。"
               : "服务端尚未生成完整检查报告。"}
@@ -537,7 +530,7 @@ export const CheckReportSection = memo(function CheckReportSection({
             </section>
           ) : null}
 
-          <ReviewFindingsPanel key={`server:${submissionId}`} submissionId={submissionId} report={report} />
+          <ReviewFindingsPanel key={`server:${submissionId}`} submissionId={submissionId} findings={report.findings} />
 
           {report.removedFindings.length ? (
             <LazyDetails

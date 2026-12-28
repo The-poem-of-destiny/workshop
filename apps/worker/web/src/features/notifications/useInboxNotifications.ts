@@ -1,12 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   api,
   formatUserErrorDetail,
-  getSessionGeneration,
   type NotificationItem,
   type UnreadNotificationsByKind,
   type UserFacingError,
 } from "../../api";
+import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
 import {
   applyOptimisticReadAll,
   applyOptimisticReadIds,
@@ -18,13 +18,33 @@ import {
   type NotificationCategoryFilter,
   type NotificationCategoryId,
   type NotificationFilter,
+  type NotificationRead,
+  readAffectsCategory,
   readMutedDotCategories,
+  reconcileNotificationPage,
   toggleMutedDotCategory as toggleMutedCategoryList,
   writeMutedDotCategories,
 } from "./notificationModel";
 
 const UNREAD_REFRESH_THROTTLE_MS = 5 * 60 * 1000;
 const PAGE_LIMIT = 20;
+
+async function persistRead(read: NotificationRead, current: () => boolean) {
+  if (!("ids" in read)) {
+    return api.markNotificationsRead({
+      all: true,
+      before: read.before,
+      ...(read.kinds ? { kinds: [...read.kinds] } : {}),
+    });
+  }
+  const ids = [...read.ids];
+  let result: Awaited<ReturnType<typeof api.markNotificationsRead>> | undefined;
+  for (let index = 0; index < ids.length; index += 50) {
+    if (index && !current()) return;
+    result = await api.markNotificationsRead({ ids: ids.slice(index, index + 50) });
+  }
+  return result;
+}
 
 function useMutedDotPreferences(userId: string | null) {
   const [mutedDotCategories, setMutedDotCategories] = useState<NotificationCategoryId[]>(() =>
@@ -66,19 +86,20 @@ function useMutedDotPreferences(userId: string | null) {
 }
 
 export function useInboxNotifications({
-  me,
+  userId,
+  current,
   initialUnreadCount,
   initialUnreadByKind,
-  policyCompletedSeq = 0,
+  policyReceipt,
   open,
 }: {
-  me: { id: string; banned?: boolean } | null;
+  userId: string | null;
+  current?: () => boolean;
   initialUnreadCount: number;
   initialUnreadByKind?: UnreadNotificationsByKind;
-  policyCompletedSeq?: number;
+  policyReceipt?: symbol;
   open: boolean;
 }) {
-  const userId = me && !me.banned ? me.id : null;
   const { mutedDotCategories, toggleMutedDotCategory, resetMutedDotCategories } = useMutedDotPreferences(userId);
   const [unreadCount, setUnreadCount] = useState(0);
   const [unreadByKind, setUnreadByKind] = useState<UnreadNotificationsByKind | undefined>(undefined);
@@ -86,90 +107,78 @@ export function useInboxNotifications({
   const [category, setCategory] = useState<NotificationCategoryFilter>("all");
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
   const [markingAll, setMarkingAll] = useState(false);
   const [error, setError] = useState<UserFacingError | null>(null);
 
   const lastUnreadCheckAtRef = useRef(0);
-  const unreadInFlightRef = useRef(false);
-  const pendingReadIdsRef = useRef<Set<string>>(new Set());
-  const listRequestRef = useRef(0);
-  const mutationSeqRef = useRef(0);
-  const prevUserIdRef = useRef<string | null>(null);
+  const unreadRequest = useSessionRequestGuard();
+  // Settled actions are only needed while the page that overlapped them can still arrive.
+  const actions = useRef(new Map<NotificationRead, "writing" | "settled">());
+  const page = useRef<symbol | null>(null);
+  const replacePage = useCallback((next: symbol | null) => {
+    page.current = next;
+    for (const [read, state] of actions.current) if (state === "settled") actions.current.delete(read);
+  }, []);
+  const requestedPolicy = useRef<symbol | undefined>(undefined);
+  const listScope = useRef({ filter, category });
+  const previousAccount = useRef<(() => boolean) | undefined>(undefined);
   const openRef = useRef(open);
   openRef.current = open;
 
+  const noteUnreadCheck = useCallback(
+    (now: number) => {
+      if (policyReceipt) requestedPolicy.current = policyReceipt;
+      lastUnreadCheckAtRef.current = now;
+    },
+    [policyReceipt],
+  );
+
   const refreshUnread = useCallback(
     async (force = false): Promise<void> => {
-      if (!userId || unreadInFlightRef.current) return;
+      if (!current?.() || [...actions.current.values()].includes("writing")) return;
       const now = Date.now();
       if (!force && now - lastUnreadCheckAtRef.current < UNREAD_REFRESH_THROTTLE_MS) return;
-      const session = getSessionGeneration();
-      const mutation = mutationSeqRef.current;
-      unreadInFlightRef.current = true;
-      lastUnreadCheckAtRef.current = now;
+      noteUnreadCheck(now);
+      const request = unreadRequest.begin();
       try {
         const res = await api.unreadNotifications();
-        if (session === getSessionGeneration() && mutation === mutationSeqRef.current) {
+        if (request.isCurrent() && current()) {
           setUnreadCount(res.unreadCount);
           setUnreadByKind(res.unreadByKind);
         }
       } catch {
         // Silent background check; never disrupt browsing.
-      } finally {
-        if (session === getSessionGeneration()) unreadInFlightRef.current = false;
       }
     },
-    [userId],
+    [current, unreadRequest, noteUnreadCheck],
   );
 
-  // Sync unread count & dot preferences from /api/v1/me and reset all transient states on sign-out or account switch.
-  useEffect(() => {
-    if (!userId) {
-      prevUserIdRef.current = null;
-      listRequestRef.current += 1;
-      mutationSeqRef.current += 1;
-      unreadInFlightRef.current = false;
-      pendingReadIdsRef.current.clear();
-      lastUnreadCheckAtRef.current = 0;
-      setUnreadCount(0);
-      setUnreadByKind(undefined);
-      setItems([]);
-      setNextCursor(null);
-      setLoading(false);
-      setLoadingMore(false);
-      setMarkingAll(false);
-      setError(null);
-      setFilter("all");
-      setCategory("all");
-      return;
-    }
-    const switched = prevUserIdRef.current !== userId;
-    prevUserIdRef.current = userId;
-    if (switched) {
-      listRequestRef.current += 1;
-      mutationSeqRef.current += 1;
-      unreadInFlightRef.current = false;
-      pendingReadIdsRef.current.clear();
-      setItems([]);
-      setNextCursor(null);
-      setLoading(false);
-      setLoadingMore(false);
-      setMarkingAll(false);
-      setError(null);
-      setFilter("all");
-      setCategory("all");
-    }
-    setUnreadCount(initialUnreadCount);
-    setUnreadByKind(initialUnreadByKind);
-    lastUnreadCheckAtRef.current = Date.now();
-  }, [userId, initialUnreadCount, initialUnreadByKind]);
+  // The same user can sign in again while the previous session still has outstanding reads.
+  useLayoutEffect(() => {
+    if (previousAccount.current === current) return;
+    previousAccount.current = current;
+    page.current = null;
+    actions.current.clear();
+    unreadRequest.invalidate();
+    setItems([]);
+    setNextCursor(null);
+    setLoading(true);
+    setLoadingMore(false);
+    setMarkingAll(false);
+    setError(null);
+    setFilter("all");
+    setCategory("all");
+    setUnreadCount(userId ? initialUnreadCount : 0);
+    setUnreadByKind(userId ? initialUnreadByKind : undefined);
+    lastUnreadCheckAtRef.current = userId ? Date.now() : 0;
+  }, [userId, current, initialUnreadCount, initialUnreadByKind, unreadRequest]);
 
   useEffect(() => {
-    if (!userId || policyCompletedSeq <= 0) return;
+    if (!policyReceipt || requestedPolicy.current === policyReceipt) return;
     void refreshUnread(true);
-  }, [userId, policyCompletedSeq, refreshUnread]);
+  }, [policyReceipt, refreshUnread]);
 
   // Low-frequency visibility/focus check (5 min throttle).
   useEffect(() => {
@@ -192,18 +201,23 @@ export function useInboxNotifications({
       targetFilter: NotificationFilter,
       targetCategory: NotificationCategoryFilter,
       cursor: string | null = null,
+      readError: UserFacingError | null = null,
     ): Promise<void> => {
-      if (!userId) return;
-      const session = getSessionGeneration();
-      const requestId = ++listRequestRef.current;
+      if (!current?.()) return;
+      const request = Symbol();
+      replacePage(request);
+      // A separate badge check can supersede just the totals while this page is in flight.
+      const totals = unreadRequest.begin();
+      const activePage = () => page.current === request && current();
       if (cursor) {
         setLoadingMore(true);
       } else {
+        // Appending a page keeps pending read receipts in scope. Replacing the list does not.
+        listScope.current = { filter: targetFilter, category: targetCategory };
         setLoading(true);
         setLoadingMore(false);
-        setNextCursor(null);
       }
-      setError(null);
+      setError(readError);
       try {
         const res = await api.notifications({
           limit: PAGE_LIMIT,
@@ -211,23 +225,29 @@ export function useInboxNotifications({
           unreadOnly: targetFilter === "unread",
           kinds: getCategoryKinds(targetCategory),
         });
-        if (session !== getSessionGeneration() || requestId !== listRequestRef.current) return;
-        setItems((current) => (cursor ? mergeNotificationPages(current, res.items) : res.items));
+        if (!activePage()) return;
+        const incoming = reconcileNotificationPage(res.items, targetFilter, [...actions.current.keys()]);
+        setItems((previous) => (cursor ? mergeNotificationPages(previous, incoming) : incoming));
         setNextCursor(res.nextCursor);
-        setUnreadCount(res.unreadCount);
-        setUnreadByKind(res.unreadByKind);
-        lastUnreadCheckAtRef.current = Date.now();
+        if (!actions.current.size && totals.isCurrent()) {
+          setUnreadCount(res.unreadCount);
+          setUnreadByKind(res.unreadByKind);
+          lastUnreadCheckAtRef.current = Date.now();
+        }
       } catch (reason) {
-        if (session !== getSessionGeneration() || requestId !== listRequestRef.current) return;
+        if (!activePage()) return;
         setError(formatUserErrorDetail(reason));
       } finally {
-        if (session === getSessionGeneration() && requestId === listRequestRef.current) {
+        if (activePage()) {
+          const overlapping = actions.current.size > 0;
+          replacePage(null);
           setLoading(false);
           setLoadingMore(false);
+          if (overlapping && !actions.current.size) void refreshUnread(true);
         }
       }
     },
-    [userId],
+    [current, unreadRequest, refreshUnread, replacePage],
   );
 
   // Lazy-load page 1 whenever dialog opens, filter changes, or category changes while open.
@@ -236,58 +256,76 @@ export function useInboxNotifications({
     void loadPage(filter, category, null);
   }, [open, userId, filter, category, loadPage]);
 
+  const commitRead = useCallback(
+    async (read: NotificationRead) => {
+      if (!current) return;
+      const scope = listScope.current;
+      const pending = actions.current;
+      const concurrent = pending.size > 0 || page.current !== null;
+      pending.set(read, "writing");
+      const totals = unreadRequest.begin();
+      let result: Awaited<ReturnType<typeof persistRead>>;
+      try {
+        result = await persistRead(read, current);
+      } catch (reason) {
+        if (!current()) return;
+        pending.delete(read);
+        const active = listScope.current;
+        if (openRef.current && readAffectsCategory(read, active.category)) {
+          void loadPage(active.filter, active.category, null, scope === active ? formatUserErrorDetail(reason) : null);
+        } else void refreshUnread(true);
+        return;
+      }
+      if (!result || !current()) return;
+      if (page.current) {
+        pending.set(read, "settled");
+        return;
+      }
+      pending.delete(read);
+      if (pending.size) return;
+      const relist =
+        !("ids" in read) &&
+        scope === listScope.current &&
+        openRef.current &&
+        countUnreadForCategory(result.unreadByKind, scope.category, result.unreadCount) > 0;
+      if (!concurrent && totals.isCurrent()) {
+        setUnreadCount(result.unreadCount);
+        setUnreadByKind(result.unreadByKind);
+      } else if (relist) {
+        // The page supplies the totals. Keep the same policy and throttle window.
+        noteUnreadCheck(Date.now());
+      } else void refreshUnread(true);
+      if (relist) void loadPage(scope.filter, scope.category);
+    },
+    [current, unreadRequest, refreshUnread, loadPage, noteUnreadCheck],
+  );
+
   const markManyRead = useCallback(
-    async (ids: readonly string[]): Promise<void> => {
-      if (!userId || ids.length === 0) return;
-      const candidateIds = [...new Set(ids)].filter((id) => !pendingReadIdsRef.current.has(id));
-      if (candidateIds.length === 0) return;
-
-      const readAtIso = new Date().toISOString();
-      const optimistic = applyOptimisticReadIds(items, unreadCount, unreadByKind, candidateIds, filter, readAtIso);
-      if (optimistic.changedIds.length === 0) return;
-
-      for (const id of optimistic.changedIds) pendingReadIdsRef.current.add(id);
-      const mutation = ++mutationSeqRef.current;
+    async (ids: readonly string[]) => {
+      if (!current?.() || !ids.length) return;
+      const readAt = new Date().toISOString();
+      const candidates = new Set(ids);
+      for (const [read, state] of actions.current) {
+        if (state !== "writing") continue;
+        if ("ids" in read) for (const id of read.ids) candidates.delete(id);
+      }
+      const optimistic = applyOptimisticReadIds(items, unreadCount, unreadByKind, candidates, filter, readAt);
+      if (!optimistic.read.ids.size) return;
       setItems(optimistic.items);
       setUnreadCount(optimistic.unreadCount);
       if (optimistic.unreadByKind !== undefined) setUnreadByKind(optimistic.unreadByKind);
-
-      const session = getSessionGeneration();
-      try {
-        // API accepts at most 50 IDs per request; chunk defensively.
-        let latestRes: { unreadCount: number; unreadByKind: UnreadNotificationsByKind } | null = null;
-        for (let index = 0; index < optimistic.changedIds.length; index += 50) {
-          const chunk = optimistic.changedIds.slice(index, index + 50);
-          latestRes = await api.markNotificationsRead({ ids: chunk });
-        }
-        if (latestRes && session === getSessionGeneration() && mutation === mutationSeqRef.current) {
-          setUnreadCount(latestRes.unreadCount);
-          setUnreadByKind(latestRes.unreadByKind);
-        }
-      } catch (reason) {
-        if (session === getSessionGeneration()) {
-          setError(formatUserErrorDetail(reason));
-          if (openRef.current) void loadPage(filter, category, null);
-          else void refreshUnread(true);
-        }
-      } finally {
-        for (const id of optimistic.changedIds) pendingReadIdsRef.current.delete(id);
-      }
+      await commitRead(optimistic.read);
     },
-    [userId, items, unreadCount, unreadByKind, filter, category, loadPage, refreshUnread],
+    [current, items, unreadCount, unreadByKind, filter, commitRead],
   );
-
-  const markRead = useCallback((id: string) => markManyRead([id]), [markManyRead]);
 
   const markAllRead = useCallback(async (): Promise<void> => {
     const scopeUnread = countUnreadForCategory(unreadByKind, category, unreadCount);
-    if (!userId || markingAll || loading || scopeUnread <= 0) return;
-    const session = getSessionGeneration();
+    if (!current?.() || markingAll || loading || scopeUnread <= 0) return;
     // Invalidate any in-flight list fetch so stale pages cannot overwrite optimistic read-all state.
-    listRequestRef.current += 1;
+    replacePage(null);
+    listScope.current = { filter, category };
     setLoadingMore(false);
-    const mutation = ++mutationSeqRef.current;
-    const before = items[0]?.createdAt ?? new Date().toISOString();
     const readAtIso = new Date().toISOString();
     const categoryKinds = getCategoryKinds(category);
     setMarkingAll(true);
@@ -304,51 +342,21 @@ export function useInboxNotifications({
     if (filter === "unread") setNextCursor(null);
 
     try {
-      const res = await api.markNotificationsRead(
-        categoryKinds ? { all: true, before, kinds: [...categoryKinds] } : { all: true, before },
-      );
-      if (session !== getSessionGeneration()) return;
-      if (mutation === mutationSeqRef.current) {
-        setUnreadCount(res.unreadCount);
-        setUnreadByKind(res.unreadByKind);
-      }
-      const remainingInScope = countUnreadForCategory(res.unreadByKind, category, res.unreadCount);
-      if (remainingInScope > 0 && openRef.current) {
-        void loadPage(filter, category, null);
-      }
-    } catch (reason) {
-      if (session !== getSessionGeneration()) return;
-      setError(formatUserErrorDetail(reason));
-      if (openRef.current) void loadPage(filter, category, null);
-      else void refreshUnread(true);
+      await commitRead(snapshot.read);
     } finally {
-      if (session === getSessionGeneration()) setMarkingAll(false);
+      if (current()) setMarkingAll(false);
     }
-  }, [userId, markingAll, loading, unreadCount, unreadByKind, items, filter, category, loadPage, refreshUnread]);
+  }, [current, markingAll, loading, unreadCount, unreadByKind, items, filter, category, commitRead, replacePage]);
 
-  const changeFilter = useCallback(
-    (next: NotificationFilter) => {
-      if (next === filter) return;
-      setItems([]);
-      setNextCursor(null);
-      setError(null);
-      if (openRef.current && userId) setLoading(true);
-      setFilter(next);
-    },
-    [filter, userId],
-  );
-
-  const changeCategory = useCallback(
-    (next: NotificationCategoryFilter) => {
-      if (next === category) return;
-      setItems([]);
-      setNextCursor(null);
-      setError(null);
-      if (openRef.current && userId) setLoading(true);
-      setCategory(next);
-    },
-    [category, userId],
-  );
+  function changeList(next: NotificationFilter, group: NotificationCategoryFilter) {
+    if (next === filter && group === category) return;
+    setItems([]);
+    setNextCursor(null);
+    setError(null);
+    if (openRef.current && userId) setLoading(true);
+    setFilter(next);
+    setCategory(group);
+  }
 
   const badgeUnreadCount = useMemo(
     () => computeBadgeUnreadCount(unreadCount, unreadByKind, mutedDotCategories),
@@ -356,29 +364,30 @@ export function useInboxNotifications({
   );
 
   return {
-    unreadCount,
-    unreadByKind,
     badgeUnreadCount,
-    mutedDotCategories,
-    toggleMutedDotCategory,
-    resetMutedDotCategories,
-    filter,
-    setFilter: changeFilter,
-    category,
-    setCategory: changeCategory,
-    items,
-    nextCursor,
-    loading,
-    loadingMore,
-    markingAll,
-    error,
-    reload: () => void loadPage(filter, category, null),
-    loadMore: () => {
-      if (nextCursor && !loading && !loadingMore) void loadPage(filter, category, nextCursor);
+    dialog: {
+      items,
+      unreadCount,
+      unreadByKind,
+      mutedDotCategories,
+      filter,
+      category,
+      loading,
+      loadingMore,
+      markingAll,
+      error,
+      hasMore: nextCursor !== null,
+      onToggleMutedDotCategory: toggleMutedDotCategory,
+      onResetMutedDotCategories: resetMutedDotCategories,
+      onFilterChange: (next: NotificationFilter) => changeList(next, category),
+      onCategoryChange: (next: NotificationCategoryFilter) => changeList(filter, next),
+      onReload: () => void loadPage(filter, category),
+      onLoadMore: () => {
+        if (nextCursor && !loading && !loadingMore) void loadPage(filter, category, nextCursor);
+      },
+      onMarkRead: markManyRead,
+      onMarkAllRead: markAllRead,
     },
-    markRead,
-    markManyRead,
-    markAllRead,
     refreshUnread,
   };
 }

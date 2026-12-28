@@ -1,4 +1,5 @@
 import { type PointerEvent, useEffect, useRef, useState } from "react";
+import { capturePointer, releasePointer } from "./pointer-capture";
 import {
   dampSwipeOffset,
   readReleaseVelocity,
@@ -59,9 +60,7 @@ export function useHorizontalSwipe({
     const active = session.current;
     if (!active || active.id !== event.pointerId) return;
     session.current = null;
-    if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
-      event.currentTarget.releasePointerCapture(event.pointerId);
-    }
+    releasePointer(event);
     setDragOffset(0);
     setDragging(false);
     if (active.axis !== "horizontal") return;
@@ -120,11 +119,7 @@ export function useHorizontalSwipe({
           active.axis = resolved;
           if (resolved === "vertical") return;
           setDragging(true);
-          try {
-            event.currentTarget.setPointerCapture(event.pointerId);
-          } catch {
-            // Synthetic pointers cannot be captured.
-          }
+          capturePointer(event);
         }
         if (active.axis === "horizontal") {
           const clampedDx = (dx > 0 && !onPrev) || (dx < 0 && !onNext) ? 0 : dx;

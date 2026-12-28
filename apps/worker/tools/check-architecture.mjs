@@ -14,6 +14,32 @@ const policy = {
 const sections = ["dependencies", "devDependencies", "peerDependencies", "optionalDependencies"];
 const inside = (file, dir) => file === dir || file.startsWith(`${dir}/`);
 const ownerOf = (file) => Object.keys(policy).find((dir) => inside(file, dir));
+const webRoot = "apps/worker/web/src";
+const webModule = (file) => file.slice(webRoot.length + 1).replace(/\.[cm]?[jt]sx?$/, "");
+
+function webImportRemediation(from, to, typeOnly) {
+  const feature = inside(from, "features");
+  const shared = inside(from, "components") || inside(from, "hooks") || inside(from, "lib") || from === "api";
+  const startup = to === "App" || to === "main" || inside(to, "preview");
+  if (startup && (feature || shared || inside(from, "shell")))
+    return "Keep startup and preview wiring in App or main. Pass required inputs down as props or parameters.";
+  if ((feature || shared) && inside(to, "shell"))
+    return "Move feature state and its types into the owning feature. Pass shell actions down as callbacks.";
+  if (shared && inside(to, "features"))
+    return "Keep business logic in the feature. Pass data and callbacks to shared modules.";
+  if (inside(from, "lib") && (inside(to, "components") || inside(to, "hooks") || to === "api"))
+    return "Keep lib below components, hooks and api.ts. Pass values in or extract shared helpers into lib.";
+
+  const bridge = to === "lib/install-bridge" || to === "lib/worldbook-bridge";
+  if (from === "lib/host-transport" && bridge)
+    return "Keep protocol details in the bridge. Supply validators and error builders through HostTransportOptions.";
+  if (
+    !typeOnly &&
+    inside(from, "components/ui") &&
+    (to === "api" || to === "lib/api-client" || to === "lib/host-transport" || bridge)
+  )
+    return "Run HTTP and host operations in the caller. Pass callbacks to UI or use 'import type' for types alone.";
+}
 
 export function checkArchitecture(base = root) {
   const errors = [];
@@ -128,18 +154,21 @@ function scanFile(base, dir, file, names, errors, { options, resolutionCache }) 
         `Import via the workspace package name (e.g. '@workshop/domain' or '@workshop/contracts') instead of a relative path.`,
       );
     }
-    if (
-      inside(relative, "apps/worker/web/src") &&
-      inside(target, "apps/worker") &&
-      !inside(target, "apps/worker/web")
-    ) {
+    if (inside(relative, webRoot) && inside(target, webRoot)) {
+      const from = webModule(relative);
+      const to = webModule(target);
+      const erased = typeOnly || (ts.isImportEqualsDeclaration(node) && node.isTypeOnly);
+      const remediation = webImportRemediation(from, to, erased);
+      if (remediation) report(node, `forbidden Web dependency on '${specifier}' (${from} -> ${to})`, remediation);
+    }
+    if (inside(relative, webRoot) && inside(target, "apps/worker") && !inside(target, "apps/worker/web")) {
       report(
         node,
         `Web cannot import Worker implementation '${specifier}'`,
         `Call the Worker over HTTP APIs or import shared types with 'import type' from '@workshop/contracts' / pure rules from '@workshop/domain'.`,
       );
     }
-    if (inside(relative, "apps/worker/web/src") && owner === "packages/contracts" && !typeOnly) {
+    if (inside(relative, webRoot) && owner === "packages/contracts" && !typeOnly) {
       report(
         node,
         `Web may only import contracts as types: '${specifier}'`,

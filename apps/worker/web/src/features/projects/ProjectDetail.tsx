@@ -1,13 +1,11 @@
 import type { ProjectType } from "@workshop/domain";
 import { clsx } from "clsx";
 import {
+  ArrowLeft,
   Bookmark,
-  BookOpen,
   ChevronDown,
   ChevronRight,
   ChevronUp,
-  Code2,
-  Compass,
   Download,
   FileText,
   FolderOpen,
@@ -18,12 +16,14 @@ import {
   PanelRightOpen,
 } from "lucide-react";
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
-import type {
-  MeResponse,
-  ProjectDetail as ProjectDetailResponse,
-  ProjectSummary,
-  ReportRequiredError,
+import {
+  getSessionGeneration,
+  type MeResponse,
+  type ProjectDetail as ProjectDetailResponse,
+  type ProjectSummary,
+  type ReportRequiredError,
 } from "../../api";
+import { Avatar } from "../../components/ui/avatar";
 import { projectTypeBadgeClass } from "../../components/ui/badge";
 import {
   Dialog,
@@ -43,6 +43,7 @@ import {
   type InstallState,
 } from "../installed/projectInstallState";
 import type { DiscordPromptTarget } from "../policy/DiscordLinkPrompt";
+import type { ProjectRelations } from "../subscriptions/subscriptionUpdates";
 import {
   contentKindBadgeClass,
   DETAIL_ACTION_BTN_CLASS,
@@ -60,26 +61,30 @@ import { ProjectRequirements } from "./ProjectRequirements";
 import { ProjectSourcePreview } from "./ProjectSourcePreview";
 import { projectDate } from "./projectDate";
 import { UploadDateIcon } from "./projectDateIcons";
-import type { SubscriptionMutations } from "./subscriptionUpdates";
+import { PREVIEW_KIND_META, PREVIEW_KINDS } from "./projectKinds";
 import { TokenEstimateRailSection } from "./TokenEstimateRailSection";
 import type { ReportDetailExitState } from "./useDetailExitState";
 import { type ProjectInteractions, withInteractionCounts } from "./useProjectInteractions";
 import type { PublishedDetail } from "./usePublishedDetail";
 
-const installLabels: Record<InstallState, string> = {
-  notInstalled: "安装",
-  upToDate: "已是最新",
-  updateAvailable: "更新",
-  localChanged: "更新（覆盖本地修改）",
-  scanIncomplete: "修复安装",
-  needsRepair: "修复并重新安装",
-  versionUnknown: "预览应用当前版",
+const installPresentation: Record<InstallState, { label: string; hint?: string }> = {
+  notInstalled: { label: "安装到角色卡 / 世界书" },
+  upToDate: { label: "已是最新", hint: "当前已是最新版本" },
+  updateAvailable: { label: "更新", hint: "有新版本可更新" },
+  localChanged: { label: "更新（覆盖本地修改）", hint: "本地条目有改动，预览后可选择替换更新" },
+  scanIncomplete: { label: "修复安装", hint: "已安装（需重新核对内容）" },
+  needsRepair: { label: "修复并重新安装", hint: "检测到该作品存在异常或残留内容，可直接修复并重新安装" },
+  versionUnknown: { label: "预览应用当前版", hint: "已安装，本地版本未知" },
 };
-
+const countRows = [
+  ["downloads", Download, "下载"],
+  ["likes", Heart, "点赞"],
+  ["subscriptions", Bookmark, "订阅"],
+] as const;
 const DESCRIPTION_COLLAPSE_HEIGHT = 380;
 const CHANGELOG_COLLAPSE_HEIGHT = 240;
 const INSTALLED_STATUS_CLASS =
-  "m-0 border-l-2 border-l-accent bg-accent-soft px-2.5 py-2 text-compact leading-normal text-[#ddcfb9]";
+  "m-0 border-l-2 border-l-accent bg-accent-soft px-2.5 py-2 text-compact leading-normal text-[#ddcfb9] [overflow-wrap:anywhere]";
 
 function CollapsibleMarkdown({
   text,
@@ -252,20 +257,38 @@ function ArchivedProjectBanner({ archivedAt }: { archivedAt?: string | null }) {
   );
 }
 
-function DetailDialog({
+type DetailSurfaceKind = "page" | "overlay" | "embedded";
+
+function DetailSurface({
+  surface,
   opener,
   onClose,
   children,
 }: {
+  surface: DetailSurfaceKind;
   opener: RefObject<HTMLElement | null>;
   onClose: () => void;
   children: ReactNode;
 }) {
+  if (surface === "page")
+    return (
+      <article className="detail mx-auto max-w-[1320px]">
+        <button
+          type="button"
+          onClick={onClose}
+          className="mb-3 inline-flex min-h-10 items-center gap-2 rounded-md px-3 text-sm text-muted hover:bg-surface-hover hover:text-ink"
+        >
+          <ArrowLeft aria-hidden="true" className="size-4" />
+          返回工坊
+        </button>
+        <div className="overflow-hidden rounded-xl border border-border bg-surface">{children}</div>
+      </article>
+    );
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent
         maxWidth="max-w-[1320px]"
-        mobileSheet="dismissible"
+        mobileSheet={surface === "overlay" ? "fullscreen" : "dismissible"}
         onSheetDismiss={onClose}
         layout="stack"
         heightLimit="detail"
@@ -310,6 +333,7 @@ export function DetailInstallCard({
   installedWorldbook,
 }: DetailInstallation & { project: ProjectSummary; loggedIn: boolean; onLogin: () => void }) {
   const installState = installationState(project);
+  const { label, hint } = installPresentation[installState];
   const showInstallButton = canInstallToNewLocation(project, installState, installationScan);
   const hasInstalledInstance = installationScan
     ? installationScan.instances.some((instance) => instance.projectId === project.id)
@@ -320,19 +344,7 @@ export function DetailInstallCard({
       aria-label="安装与状态"
     >
       {installedWorldbook ? <p className={INSTALLED_STATUS_CLASS}>已安装至：{installedWorldbook}</p> : null}
-      {installState === "upToDate" ? (
-        <p className={INSTALLED_STATUS_CLASS}>当前已是最新版本</p>
-      ) : installState === "updateAvailable" ? (
-        <p className={INSTALLED_STATUS_CLASS}>有新版本可更新</p>
-      ) : installState === "localChanged" ? (
-        <p className={INSTALLED_STATUS_CLASS}>本地条目有改动，预览后可选择替换更新</p>
-      ) : installState === "versionUnknown" ? (
-        <p className={INSTALLED_STATUS_CLASS}>已安装，本地版本未知</p>
-      ) : installState === "needsRepair" ? (
-        <p className={INSTALLED_STATUS_CLASS}>检测到该作品存在异常或残留内容，可直接修复并重新安装</p>
-      ) : installState === "scanIncomplete" ? (
-        <p className={INSTALLED_STATUS_CLASS}>已安装（需重新核对内容）</p>
-      ) : null}
+      {hint ? <p className={INSTALLED_STATUS_CLASS}>{hint}</p> : null}
       {installBlock ? (
         <p className="m-0 text-compact leading-normal text-accent-strong" role="status">
           {installBlock}
@@ -352,7 +364,7 @@ export function DetailInstallCard({
               disabled={installing || installState === "upToDate"}
               onClick={() => (installState === "needsRepair" ? onInstall(project) : onUpdate(project))}
             >
-              {installing ? "处理中…" : installLabels[installState]}
+              {installing ? "处理中…" : label}
             </button>
           ) : null}
           {showInstallButton ? (
@@ -362,7 +374,7 @@ export function DetailInstallCard({
               disabled={installing}
               onClick={() => onInstall(project)}
             >
-              {installState === "notInstalled" ? "安装到角色卡 / 世界书" : "安装到新位置"}
+              {installState === "notInstalled" ? label : "安装到新位置"}
             </button>
           ) : null}
           {import.meta.env.VITE_WORKSHOP_MANUAL_ASSOCIATION === "1" ? (
@@ -385,6 +397,7 @@ export function DetailInstallCard({
 }
 
 export function ProjectDetail({
+  surface,
   published,
   onClose,
   onAuthor,
@@ -394,14 +407,14 @@ export function ProjectDetail({
   onProjectType,
   onLogin,
   onError,
-  subscriptionMutations,
+  relations,
   interactions,
-  loggedIn,
   currentUser,
   opener,
   reportDetailExitState,
   ...installation
 }: DetailInstallation & {
+  surface: DetailSurfaceKind;
   published: PublishedDetail;
   onClose: () => void;
   onAuthor: (author: { id: string; name: string }) => void;
@@ -411,14 +424,13 @@ export function ProjectDetail({
   onProjectType: (type: ProjectType) => void;
   onLogin: () => void;
   onError: ReportRequiredError;
-  subscriptionMutations: SubscriptionMutations;
+  relations: ProjectRelations;
   interactions: ProjectInteractions;
-  loggedIn: boolean;
   currentUser?: MeResponse["user"] | null;
   opener: RefObject<HTMLElement | null>;
   reportDetailExitState: ReportDetailExitState;
 }) {
-  const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
+  const loggedIn = !!currentUser;
   const [railCollapsed, setRailCollapsed] = useState(false);
 
   useEffect(() => {
@@ -428,6 +440,12 @@ export function ProjectDetail({
   }, [loggedIn]);
 
   const { detail, error, retry } = published;
+  const privateKey = JSON.stringify([
+    detail?.publishedVersionId,
+    currentUser?.id,
+    currentUser?.role,
+    getSessionGeneration(),
+  ]);
   const project = detail && withInteractionCounts(detail, interactions.interaction?.counts);
   const updatedDate = projectDate(detail?.updatedAt).full;
   const publishedDate = projectDate(detail?.publishedAt).full;
@@ -435,13 +453,15 @@ export function ProjectDetail({
   const description = detail?.description?.trim() ?? "";
   const changelog = detail?.changelog?.trim() ?? "";
 
+  const direct = surface === "page";
+  const Title = direct ? "h1" : DialogTitle;
   return (
-    <DetailDialog opener={opener} onClose={onClose}>
+    <DetailSurface surface={surface} opener={opener} onClose={onClose}>
       <DialogHeader className="flex-none border-b border-border bg-surface/95 py-3 pl-6 pr-13 max-sheet:px-3.5 max-sheet:pb-2.5 max-sheet:pt-1.5">
         <div className="flex min-w-0 items-center gap-2.5">
-          <DialogTitle className="m-0 min-w-0 pr-0 font-serif text-md font-semibold leading-tight tracking-[0.02em] text-ink [overflow-wrap:anywhere]">
+          <Title className="m-0 min-w-0 pr-0 font-serif text-md font-semibold leading-tight tracking-[0.02em] text-ink [overflow-wrap:anywhere]">
             {project?.title ?? "作品详情"}
-          </DialogTitle>
+          </Title>
           {project ? (
             <button
               type="button"
@@ -456,7 +476,7 @@ export function ProjectDetail({
             </button>
           ) : null}
         </div>
-        <DialogDescription className="sr-only">项目详情</DialogDescription>
+        {!direct && <DialogDescription className="sr-only">项目详情</DialogDescription>}
       </DialogHeader>
       {detail && project ? (
         <DialogBody className="flex flex-col gap-3.5 px-6 pb-7 pt-5 max-[900px]:p-3 max-sm:overflow-x-hidden max-sm:px-3.5 max-sm:pb-6 max-sm:pt-3">
@@ -533,18 +553,11 @@ export function ProjectDetail({
                     type="button"
                     onClick={() => onAuthor(project.author)}
                   >
-                    {project.author.avatarUrl && project.author.avatarUrl !== failedAvatarUrl ? (
-                      <img
-                        src={project.author.avatarUrl}
-                        alt=""
-                        className="size-7 rounded-full object-cover"
-                        onError={() => setFailedAvatarUrl(project.author.avatarUrl)}
-                      />
-                    ) : (
+                    <Avatar src={project.author.avatarUrl} className="size-7 rounded-full object-cover">
                       <span className="grid size-7 place-items-center rounded-full bg-border text-compact text-ink">
                         {project.author.name.slice(0, 1)}
                       </span>
-                    )}
+                    </Avatar>
                     <span>{project.author.name}</span>
                   </button>
                   <p className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1 text-compact text-muted empty:hidden [&_svg]:size-3.5 [&_svg]:flex-none">
@@ -560,48 +573,29 @@ export function ProjectDetail({
                   className="m-0 grid grid-cols-2 gap-x-3.5 gap-y-1.5 [&_svg]:size-3.5 [&_svg]:flex-none"
                   aria-label="项目数据"
                 >
-                  <div className="flex min-w-0 items-center justify-between gap-2">
-                    <dt className={contentKindBadgeClass("worldbook", "px-1.5 py-0.5")} data-kind="worldbook">
-                      <BookOpen aria-hidden="true" />
-                      世界书
-                    </dt>
-                    <dd className="m-0 text-compact text-ink">{project.entries.worldbook} 条</dd>
-                  </div>
-                  <div className="flex min-w-0 items-center justify-between gap-2">
-                    <dt className={contentKindBadgeClass("regex", "px-1.5 py-0.5")} data-kind="regex">
-                      <Code2 aria-hidden="true" />
-                      正则
-                    </dt>
-                    <dd className="m-0 text-compact text-ink">{project.entries.regex} 条</dd>
-                  </div>
-                  <div className="flex min-w-0 items-center justify-between gap-2">
-                    <dt className={contentKindBadgeClass("start", "px-1.5 py-0.5")} data-kind="start">
-                      <Compass aria-hidden="true" />
-                      开局设定
-                    </dt>
-                    <dd className="m-0 text-compact text-ink">{project.entries.start} 项</dd>
-                  </div>
-                  <div className="flex min-w-0 items-center justify-between gap-2">
-                    <dt className="inline-flex items-center gap-1.5 text-compact text-muted">
-                      <Download aria-hidden="true" />
-                      下载
-                    </dt>
-                    <dd className="m-0 text-compact text-ink">{project.counts.downloads}</dd>
-                  </div>
-                  <div className="flex min-w-0 items-center justify-between gap-2">
-                    <dt className="inline-flex items-center gap-1.5 text-compact text-muted">
-                      <Heart aria-hidden="true" />
-                      点赞
-                    </dt>
-                    <dd className="m-0 text-compact text-ink">{project.counts.likes}</dd>
-                  </div>
-                  <div className="flex min-w-0 items-center justify-between gap-2">
-                    <dt className="inline-flex items-center gap-1.5 text-compact text-muted">
-                      <Bookmark aria-hidden="true" />
-                      订阅
-                    </dt>
-                    <dd className="m-0 text-compact text-ink">{project.counts.subscriptions}</dd>
-                  </div>
+                  {PREVIEW_KINDS.map((kind) => {
+                    const { Icon, label, unit } = PREVIEW_KIND_META[kind];
+                    return (
+                      <div className="flex min-w-0 items-center justify-between gap-2" key={kind}>
+                        <dt className={contentKindBadgeClass(kind, "px-1.5 py-0.5")} data-kind={kind}>
+                          <Icon aria-hidden="true" />
+                          {label}
+                        </dt>
+                        <dd className="m-0 text-compact text-ink">
+                          {project.entries[kind]} {unit}
+                        </dd>
+                      </div>
+                    );
+                  })}
+                  {countRows.map(([key, Icon, label]) => (
+                    <div className="flex min-w-0 items-center justify-between gap-2" key={key}>
+                      <dt className="inline-flex items-center gap-1.5 text-compact text-muted">
+                        <Icon aria-hidden="true" />
+                        {label}
+                      </dt>
+                      <dd className="m-0 text-compact text-ink">{project.counts[key]}</dd>
+                    </div>
+                  ))}
                   <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
                     <dt className="inline-flex items-center gap-1.5 whitespace-nowrap text-compact text-muted">
                       <History aria-hidden="true" />
@@ -629,19 +623,18 @@ export function ProjectDetail({
               ) : null}
 
               <ProjectCommunity
+                key={`community:${privateKey}`}
                 project={project}
-                discordThreadUrl={detail.discordThreadUrl}
-                loggedIn={loggedIn}
                 currentUser={currentUser}
                 onLogin={onLogin}
                 onError={onError}
-                subscriptionMutations={subscriptionMutations}
+                relations={relations}
                 interactions={interactions}
                 reportDetailExitState={reportDetailExitState}
                 onDiscordPrompt={onDiscordPrompt}
               />
               <ProjectExperienceNotes
-                key={`${detail.id}:${detail.publishedVersionId}:${loggedIn}`}
+                key={`notes:${privateKey}`}
                 projectId={detail.id}
                 reportDetailExitState={reportDetailExitState}
                 loggedIn={loggedIn}
@@ -668,15 +661,7 @@ export function ProjectDetail({
                 versionLabel={versionLabel}
               />
               {detail.requirements ? <ProjectRequirements value={detail.requirements} /> : null}
-              <ProjectSourcePreview
-                key={`${detail.id}:${detail.publishedVersionId ?? ""}`}
-                project={detail}
-                projectType={project.projectType}
-                projectTitle={detail.title}
-                versionLabel={versionLabel}
-                loggedIn={loggedIn}
-                authorTokenEstimate={detail.authorTokenEstimate}
-              />
+              <ProjectSourcePreview key={privateKey} project={detail} loggedIn={loggedIn} />
             </section>
           </div>
         </DialogBody>
@@ -691,6 +676,6 @@ export function ProjectDetail({
           )}
         </DialogBody>
       )}
-    </DetailDialog>
+    </DetailSurface>
   );
 }

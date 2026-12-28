@@ -2,9 +2,9 @@ import type { VariableUsage } from "@workshop/domain";
 import { useEffect, useMemo, useState } from "react";
 import { type AuthorProject, formatUserError } from "../../../api";
 import { isCheckerAbortError } from "../../../lib/checkerWorkerClient";
-import type { useSavedEntries } from "./CurrentVersionEntries";
-import { collectCheckerFiles, type LocalCheck, runLocalCheck } from "./checker";
+import { type LocalCheck, runLocalCheck } from "./checker";
 import type { useDraftAssetSelection } from "./useDraftAssetSelection";
+import type { SavedEntries } from "./useSavedEntries";
 import type { VariableDeclarationPreview } from "./variableDeclarationPreview";
 
 interface DraftCheckOutcome {
@@ -16,7 +16,7 @@ export function useDraftChecks(
   entry: AuthorProject,
   context: { workingVersionId: string | null; rowVersion: number; readOnly: boolean; syncing?: boolean },
   assets: ReturnType<typeof useDraftAssetSelection>,
-  inventory: ReturnType<typeof useSavedEntries>,
+  inventory: SavedEntries,
   usage: VariableUsage,
 ): DraftCheckOutcome {
   const editable = !context.readOnly && Boolean(context.workingVersionId);
@@ -25,17 +25,15 @@ export function useDraftChecks(
     entry.rowVersion !== context.rowVersion ||
     inventory.provenance === "changed";
   const loading = inventory.loading || assets.parsingAssets > 0 || Boolean(context.syncing && changed);
-  const fileError = Boolean(assets.worldbookError || assets.startError || assets.regexError);
+  const fileError = assets.fileError;
   const saved = inventory.verifiedFiles;
-  const worldbook = assets.worldbookUploaded ? null : assets.worldbook;
-  const regex = assets.regexUploaded ? null : assets.regexAssets;
-  const start = assets.startUploaded ? null : assets.startAsset;
+  const { worldbook, regex, start } = assets.pending;
   const { worldbook: books, start: starts, regex: rules } = entry.project.entries;
 
   const projectId = entry.project.id;
   const job = useMemo(() => {
     if (!editable || loading || changed || fileError || !saved) return null;
-    return { projectId, saved, books, starts, rules, worldbook, regex, start, usage };
+    return { projectId, saved, books, starts, rules, pending: { worldbook, regex, start }, usage };
   }, [editable, projectId, loading, changed, fileError, saved, books, starts, rules, worldbook, regex, start, usage]);
 
   const [computed, setComputed] = useState<{
@@ -48,8 +46,7 @@ export function useDraftChecks(
     if (!job) return;
     const controller = new AbortController();
     const draft = { saved: job.saved, expectedCounts: { worldbook: job.books, start: job.starts, regex: job.rules } };
-    const pending = collectCheckerFiles(job.worldbook, job.regex ?? [], job.start);
-    void runLocalCheck(pending, job.usage, draft, controller.signal).then(
+    void runLocalCheck(job.pending, job.usage, draft, controller.signal).then(
       (result) => {
         if (!controller.signal.aborted) {
           setComputed({ projectId: job.projectId, job, result });

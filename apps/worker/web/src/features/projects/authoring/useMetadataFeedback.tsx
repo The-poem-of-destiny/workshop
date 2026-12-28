@@ -1,4 +1,3 @@
-import type { AuthorTokenEstimateContract } from "@workshop/contracts";
 import { hasOwn, WORKSHOP_LIMITS } from "@workshop/domain";
 import { useEffect, useId, useRef, useState } from "react";
 import { ApiError, formatApiErrorMessage } from "../../../api";
@@ -8,8 +7,8 @@ import {
   MAX_CHANGELOG_LENGTH,
   MAX_SUMMARY_LENGTH,
   type ProjectForm,
-  requirementStatus,
-  tokenEstimateError,
+  type requirementStatus,
+  type TokenEstimateInspection,
 } from "../projectMetadata";
 
 export type MetadataField = keyof ProjectForm;
@@ -125,7 +124,8 @@ function firstMetadataError(
 export function useMetadataFeedback(
   form: ProjectForm,
   identity: string,
-  previous?: AuthorTokenEstimateContract | null,
+  relations: ReturnType<typeof requirementStatus>,
+  estimate: TokenEstimateInspection,
   onBeforeLocate?: (field: Field | null) => BeforeLocateResult,
 ) {
   const id = useId();
@@ -141,8 +141,6 @@ export function useMetadataFeedback(
       if (form[field] === rejection.form[field]) errors[field] = rejection.errors[field];
     }
   }
-  const relations = requirementStatus(form.requirements);
-  const tokenError = tokenEstimateError(form.authorTokenEstimate, previous);
   if (identity !== "create") {
     if (!form.title.trim()) errors.title = "请填写作品标题。";
     if (!form.projectType) errors.projectType = "请选择主要分类。";
@@ -161,7 +159,7 @@ export function useMetadataFeedback(
 
   // The API field order differs from the visible form. The footer and
   // "去修改" must refer to the same field.
-  const firstEntry = firstMetadataError(errors, relations.firstError, tokenError);
+  const firstEntry = firstMetadataError(errors, relations.firstError, estimate.error);
   const firstField = firstEntry?.[0] ?? null;
   const first = firstEntry?.[1] ?? null;
   const firstFieldRef = useRef(firstField);
@@ -210,7 +208,7 @@ export function useMetadataFeedback(
     reject,
     first,
     firstField,
-    tokenError,
+    estimate,
     completed: relations.completed,
     coverError: message("coverPositionX") ?? message("coverPositionY") ?? message("coverZoom"),
     locate: locateFirst,

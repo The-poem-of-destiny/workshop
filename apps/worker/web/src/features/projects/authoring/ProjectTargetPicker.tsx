@@ -1,7 +1,7 @@
 import { clsx } from "clsx";
 import { Search, X } from "lucide-react";
 import { type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { api, formatUserErrorDetail, type ProjectSummary, type UserFacingError } from "../../../api";
+import { api, formatUserErrorDetail, type ProjectSummary, projectListPath, type UserFacingError } from "../../../api";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
 import { RequestIdBadge } from "../../../components/ui/error-state";
@@ -87,10 +87,10 @@ export function ProjectTargetPicker({
     let active = true;
     const timer = window.setTimeout(() => {
       void api
-        .projects({ search: trimmed, limit: 8 })
+        .projects(projectListPath({ search: trimmed, limit: 8 }))
         .then((res) => {
           if (active) {
-            setResults(res.items);
+            setResults(res.data.items);
             setSearchError(null);
           }
         })

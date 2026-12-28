@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { loadTurnstileScript, registerTurnstileInteractiveRequester, type TurnstileApi } from "../lib/turnstile";
+import { useEffect, useRef, useState } from "react";
+import { subscribeSessionChange } from "../lib/session";
+import { loadTurnstileScript, registerTurnstileInteractiveRequester } from "../lib/turnstile";
 import { Button } from "./ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./ui/dialog";
 
 interface PendingChallenge {
   siteKey: string;
-  attempt: number;
   resolve: (token: string) => void;
   reject: (reason: Error) => void;
 }
@@ -14,89 +14,94 @@ export function TurnstileDialog() {
   const [pending, setPending] = useState<PendingChallenge | null>(null);
   const [error, setError] = useState<string | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const pendingRef = useRef<PendingChallenge | null>(null);
-  pendingRef.current = pending;
+  const active = useRef<PendingChallenge | null>(null);
 
   useEffect(() => {
-    registerTurnstileInteractiveRequester(
-      (siteKey) =>
+    function cancel() {
+      active.current?.reject(new Error("人机验证已取消，请重试。"));
+      active.current = null;
+      setPending(null);
+    }
+    const unsubscribe = subscribeSessionChange(cancel);
+    const detach = registerTurnstileInteractiveRequester(
+      (siteKey, signal) =>
         new Promise<string>((resolve, reject) => {
-          if (pendingRef.current) {
-            pendingRef.current.reject(new Error("人机验证已取消，请重试。"));
-          }
+          cancel();
+          const abort = () => {
+            if (active.current?.resolve === request.resolve) cancel();
+          };
+          const request: PendingChallenge = {
+            siteKey,
+            resolve: (token) => {
+              signal?.removeEventListener("abort", abort);
+              resolve(token);
+            },
+            reject: (reason) => {
+              signal?.removeEventListener("abort", abort);
+              reject(reason);
+            },
+          };
+          signal?.addEventListener("abort", abort, { once: true });
+          active.current = request;
           setError(null);
-          setPending({ siteKey, attempt: 1, resolve, reject });
+          setPending(request);
         }),
     );
     return () => {
-      registerTurnstileInteractiveRequester(null);
-      if (pendingRef.current) {
-        pendingRef.current.reject(new Error("人机验证已取消，请重试。"));
-        pendingRef.current = null;
-      }
+      detach();
+      unsubscribe();
+      cancel();
     };
-  }, []);
-
-  const cancel = useCallback(() => {
-    const current = pendingRef.current;
-    setPending(null);
-    setError(null);
-    current?.reject(new Error("已取消人机验证。"));
   }, []);
 
   useEffect(() => {
     if (!pending) return;
-    let cancelled = false;
-    let apiRef: TurnstileApi | null = null;
-    let widgetId: string | null = null;
-
-    const mount = async () => {
-      setError(null);
-      try {
-        const turnstile = await loadTurnstileScript();
-        if (cancelled || !containerRef.current) return;
-        apiRef = turnstile;
-        containerRef.current.innerHTML = "";
-        widgetId = turnstile.render(containerRef.current, {
+    let live = true;
+    let remove: (() => void) | undefined;
+    const current = () => live && active.current === pending;
+    function fail(message: string) {
+      if (!current()) return;
+      live = false;
+      setError(message);
+    }
+    void loadTurnstileScript()
+      .then((api) => {
+        if (!current() || !containerRef.current) return;
+        containerRef.current.replaceChildren();
+        const id = api.render(containerRef.current, {
           sitekey: pending.siteKey,
           theme: "dark",
           language: "zh-CN",
           callback: (token) => {
-            if (cancelled) return;
-            const current = pendingRef.current;
+            if (!current()) return;
+            active.current = null;
             setPending(null);
-            setError(null);
-            current?.resolve(token);
+            pending.resolve(token);
           },
-          "error-callback": () => {
-            if (cancelled) return;
-            setError("人机验证未通过，请点击重试，或检查代理及广告拦截插件是否拦截了 challenges.cloudflare.com。");
-          },
-          "expired-callback": () => {
-            if (cancelled) return;
-            setError("验证已过期，请重新完成验证。");
-          },
+          "error-callback": () =>
+            fail("人机验证未通过，请点击重试，或检查代理及广告拦截插件是否拦截了 challenges.cloudflare.com。"),
+          "expired-callback": () => fail("验证已过期，请重新完成验证。"),
         });
-      } catch (reason) {
-        if (cancelled) return;
-        setError(reason instanceof Error ? reason.message : "人机验证组件加载失败，请重试。");
-      }
-    };
-
-    void mount();
+        remove = () => api.remove(id);
+      })
+      .catch((reason) => fail(reason instanceof Error ? reason.message : "人机验证组件加载失败，请重试。"));
     return () => {
-      cancelled = true;
-      if (apiRef && widgetId) {
-        try {
-          apiRef.remove(widgetId);
-        } catch {
-          /* ignore */
-        }
+      live = false;
+      try {
+        remove?.();
+      } catch {
+        /* already detached */
       }
     };
   }, [pending]);
 
   if (!pending) return null;
+  function cancel() {
+    if (pending !== active.current) return;
+    active.current = null;
+    setPending(null);
+    pending?.reject(new Error("已取消人机验证。"));
+  }
 
   return (
     <Dialog open onOpenChange={(open) => !open && cancel()}>
@@ -114,7 +119,12 @@ export function TurnstileDialog() {
             <Button
               type="button"
               variant="secondary"
-              onClick={() => setPending((current) => (current ? { ...current, attempt: current.attempt + 1 } : null))}
+              onClick={() => {
+                if (pending !== active.current) return;
+                setError(null);
+                active.current = { ...pending };
+                setPending(active.current);
+              }}
             >
               重试
             </Button>

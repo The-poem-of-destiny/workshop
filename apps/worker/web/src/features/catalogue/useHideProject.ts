@@ -4,6 +4,7 @@ import { canHideProject, resolveProjectRowVersion } from "./hideProject";
 
 export function useHideProject(
   me: MeResponse["user"] | null,
+  accountIsCurrent: (() => boolean) | undefined,
   setError: ReportError,
   onHidden: (project: ProjectSummary) => void,
 ) {
@@ -22,20 +23,21 @@ export function useHideProject(
   }, [me?.id, me?.role]);
 
   async function confirm() {
-    if (!me || !target || active.current || !canHideProject(target, me)) return;
+    if (!accountIsCurrent || !me || !target || active.current || !canHideProject(target, me)) return;
     const operation = Symbol();
     active.current = operation;
+    const current = () => active.current === operation && accountIsCurrent();
     setBusy(true);
     setError(null);
     try {
-      const version = await resolveProjectRowVersion(target, me);
-      if (active.current !== operation) return;
+      const version = await resolveProjectRowVersion(target, me, current);
+      if (version === null || !current()) return;
       await api.setVisibility(target.id, version, "private");
-      if (active.current !== operation) return;
+      if (!current()) return;
       setTarget(null);
       onHidden(target);
     } catch (reason) {
-      if (active.current === operation) setError(formatUserErrorDetail(reason));
+      if (current()) setError(formatUserErrorDetail(reason));
     } finally {
       if (active.current === operation) {
         active.current = null;

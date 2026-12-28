@@ -5,40 +5,41 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useRef,
   useState,
 } from "react";
 import {
+  ApiError,
   api,
   formatEmbeddedApiError,
   formatUserErrorDetail,
   type ProjectListResponse,
-  type ProjectPeriod,
   type ProjectSummary,
+  projectListPath,
   type ReportError,
   type UserFacingError,
   withErrorPrefix,
 } from "../../api";
-import type { HomeLoadState, PublicRefresh } from "../../shell/useWorkshopHome";
 import { withInteractionCounts } from "../projects/useProjectInteractions";
-import { catalogueHeaderBottom } from "./catalogueViewport";
+import type { CatalogueQuery } from "./catalogueQuery";
+import { type CatalogueReady, catalogueHeaderBottom } from "./catalogueViewport";
 import { type CatalogueFilters, useCatalogueFilters } from "./useCatalogueFilters";
 import { type CatalogueFirstPage, cataloguePublicationKey, useCatalogueUpdates } from "./useCatalogueUpdates";
+import type { HomeLoadState, Publication, useWorkshopHome } from "./useWorkshopHome";
 
-type CatalogueRequest = { queryKey: string; retry: number; refresh: PublicRefresh };
+type CatalogueRequest = { queryKey: string; retry: number; refresh: Publication | undefined };
 type SettledCatalogue = CatalogueRequest & { firstPage: CatalogueFirstPage | null };
 
 export interface CatalogueState extends CatalogueFilters {
   total: number;
-  period: ProjectPeriod;
-  setPeriod: Dispatch<SetStateAction<CatalogueState["period"]>>;
   pageTags: string[];
   listLoading: boolean;
   refreshingPublications: boolean;
   loadingMore: boolean;
   loadMoreError: UserFacingError | null;
   listError: UserFacingError | null;
-  loadedQuery: string;
+  loaded: boolean;
   queryKey: string;
   projects: ProjectSummary[];
   updateCounts: (id: string, counts: Pick<ProjectSummary["counts"], "likes" | "subscriptions">) => void;
@@ -49,20 +50,6 @@ export interface CatalogueState extends CatalogueFilters {
   gridRef: RefObject<HTMLDivElement | null>;
   hasUpdate: boolean;
   applyUpdate: (prepare: (ids: readonly string[]) => void) => void;
-}
-
-function buildProjectRequest(filters: CatalogueFilters, period: ProjectPeriod, cursor?: string) {
-  return {
-    search: filters.search,
-    sort: filters.sort,
-    period,
-    projectTypes: filters.projectTypes,
-    includeContained: filters.includeContained,
-    authorId: filters.author?.id,
-    collectionId: filters.collection?.id,
-    tags: filters.tags,
-    cursor,
-  };
 }
 
 function reportListError(
@@ -85,129 +72,27 @@ function appendUniqueProjects(previous: ProjectSummary[], incoming: ProjectSumma
 }
 
 export function useCatalogue({
+  query,
+  setQuery,
+  onReady,
   enabled,
   setError,
   home,
-  refresh,
+  refresh: { publication: refresh, seed, wake, nextPeriodicRefreshAt },
 }: {
+  query: CatalogueQuery;
+  onReady: CatalogueReady;
+  setQuery: Dispatch<SetStateAction<CatalogueQuery>>;
   enabled: boolean;
   setError: ReportError;
   home: HomeLoadState;
-  refresh: PublicRefresh;
+  refresh: ReturnType<typeof useWorkshopHome>["refresh"];
 }): CatalogueState {
   const [listRetry, setListRetry] = useState(0);
-  const [period, setPeriod] = useState<ProjectPeriod>("7d");
-  const filters = useCatalogueFilters();
-  const { search, sort, projectTypes, includeContained, author, collection, tags } = filters;
-  const effectivePeriod = sort === "downloads" || sort === "likes" ? period : "all";
-  const queryKey = JSON.stringify([
-    search.trim(),
-    sort,
-    effectivePeriod,
-    projectTypes,
-    includeContained,
-    author?.id,
-    collection?.id,
-    tags,
-  ]);
-  const initialHome =
-    !search.trim() &&
-    sort === "published" &&
-    projectTypes.length === 0 &&
-    !includeContained &&
-    !author &&
-    !collection &&
-    tags.length === 0 &&
-    listRetry === 0 &&
-    !refresh
-      ? home
-      : null;
-  const {
-    projects,
-    setProjects,
-    nextCursor,
-    total,
-    listLoading,
-    refreshingPublications,
-    loadingMore,
-    loadMoreError,
-    listError,
-    loadedQuery,
-    loadMore,
-    toolbarRef,
-    gridRef,
-    hasUpdate,
-    applyUpdate,
-  } = useCatalogueProjects({
-    enabled,
-    setError,
-    initialHome,
-    listRetry,
-    refresh,
-    queryKey,
-    filters,
-    effectivePeriod,
-  });
-  const updateCounts = useCallback<CatalogueState["updateCounts"]>(
-    (id, counts) => {
-      setProjects((previous) => {
-        const index = previous.findIndex((project) => project.id === id);
-        const project = previous[index];
-        if (!project) return previous;
-        const updated = withInteractionCounts(project, counts);
-        if (updated === project) return previous;
-        const next = previous.slice();
-        next[index] = updated;
-        return next;
-      });
-    },
-    [setProjects],
-  );
-  const pageTags = [...new Set(projects.flatMap((project) => project.tags))].slice(0, 10);
-  return {
-    ...filters,
-    total,
-    period,
-    setPeriod,
-    pageTags,
-    listLoading,
-    refreshingPublications,
-    loadingMore,
-    loadMoreError,
-    listError,
-    loadedQuery,
-    queryKey,
-    projects,
-    updateCounts,
-    setListRetry,
-    loadMore,
-    nextCursor,
-    toolbarRef,
-    gridRef,
-    hasUpdate,
-    applyUpdate,
-  };
-}
-
-function useCatalogueProjects({
-  enabled,
-  setError,
-  initialHome,
-  listRetry,
-  refresh,
-  queryKey,
-  filters,
-  effectivePeriod,
-}: {
-  enabled: boolean;
-  setError: ReportError;
-  initialHome: HomeLoadState | null;
-  listRetry: number;
-  refresh: PublicRefresh;
-  queryKey: string;
-  filters: CatalogueFilters;
-  effectivePeriod: ProjectPeriod;
-}) {
+  const filters = useCatalogueFilters(query, setQuery);
+  const path = projectListPath({ ...query, authorId: query.author?.id, collectionId: query.collection?.id });
+  const queryKey = path ?? "invalid-tags";
+  const initialHome = queryKey === "/api/v1/projects" && !listRetry && !refresh ? home : null;
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
   const [total, setTotal] = useState(0);
@@ -218,20 +103,17 @@ function useCatalogueProjects({
   const [loadingMore, setLoadingMore] = useState(false);
   const [loadMoreError, setLoadMoreError] = useState<UserFacingError | null>(null);
   const [listError, setListError] = useState<UserFacingError | null>(null);
-  const loadedQuery = settled?.firstPage ? settled.queryKey : "";
+  const loaded = Boolean(settled?.firstPage && settled.queryKey === queryKey);
   const generationRef = useRef(0);
   const getSettled = useEffectEvent(() => settled);
   const loadingMoreRef = useRef(false);
-  const hasMorePagesRef = useRef(false);
+  const loadedCursors = useRef(new Set<string>());
   const toolbarRef = useRef<HTMLDivElement | null>(null);
   const gridRef = useRef<HTMLDivElement | null>(null);
-  const initialHomeAvailable = useRef(true);
-  const filtersRef = useRef(filters);
-  filtersRef.current = filters;
 
   const accept = useCallback(
     (request: CatalogueRequest, result: ProjectListResponse, checkedAt: number, freshUntil: number) => {
-      hasMorePagesRef.current = false;
+      loadedCursors.current.clear();
       setProjects(result.items);
       setNextCursor(result.nextCursor);
       setTotal(result.total);
@@ -246,13 +128,15 @@ function useCatalogueProjects({
   );
 
   const updates = useCatalogueUpdates({
+    enabled,
+    wake,
+    nextPeriodicRefreshAt,
     current: enabled && !listLoading && !refreshingPublications ? (settled?.firstPage ?? null) : null,
-    read: (signal, deadline) =>
-      api.projects(buildProjectRequest(filtersRef.current, effectivePeriod), deadline, { signal }),
+    read: (signal) => api.projects(path, { signal, revalidate: true }),
     canReplace: () => !loadingMoreRef.current,
     canApplyQuietly: () => {
       const toolbar = toolbarRef.current;
-      if (!toolbar || hasMorePagesRef.current || toolbar.closest("[inert]")) return false;
+      if (!toolbar || loadedCursors.current.size > 0 || toolbar.closest("[inert]")) return false;
       if (gridRef.current?.contains(document.activeElement)) return false;
       if (document.querySelector('[aria-modal="true"], dialog[open], .card-more[open]')) return false;
       return toolbar.getBoundingClientRect().top >= catalogueHeaderBottom(toolbar);
@@ -280,85 +164,114 @@ function useCatalogueProjects({
     setLoadMoreError(null);
     setListError(null);
     setError(null);
-    if (initialHome && initialHomeAvailable.current) {
+    if (initialHome && seed.current !== null) {
       if (initialHome.status === "loading") return cancel;
-      initialHomeAvailable.current = false;
-      if (initialHome.status === "ready") {
-        const snapshot = initialHome.data.projects;
+      const snapshot = seed.current;
+      seed.current = null;
+      if (snapshot) {
         if (snapshot.ok) {
           accept(request, snapshot.data, Date.now(), 0);
           return cancel;
         }
         reportListError(setError, setListError, formatEmbeddedApiError(snapshot.error));
-      } else {
+      } else if (initialHome.status === "error") {
         reportListError(setError, setListError, formatUserErrorDetail(initialHome.error));
       }
       setSettled({ ...request, firstPage: null });
       return cancel;
     }
-    initialHomeAvailable.current = false;
+    seed.current = null;
     timer = setTimeout(() => {
-      const reportFreshUntil = previous?.refresh === refresh ? undefined : refresh;
-      let freshUntil = 0;
+      const publication = previous?.refresh === refresh ? undefined : refresh;
       api
-        .projects(
-          buildProjectRequest(filtersRef.current, effectivePeriod),
-          (deadline) => {
-            if (generation !== generationRef.current) return;
-            freshUntil = deadline;
-            reportFreshUntil?.(deadline);
-          },
-          { revalidate: Boolean(reportFreshUntil) },
-        )
-        .then((result) => {
-          if (generation === generationRef.current) accept(request, result, Date.now(), freshUntil);
+        .projects(path, { revalidate: Boolean(publication) })
+        .then(({ data, freshUntil = 0 }) => {
+          if (generation !== generationRef.current) return;
+          if (publication) publication.freshUntil = Math.max(publication.freshUntil, freshUntil);
+          accept(request, data, Date.now(), freshUntil);
         })
         .catch((err: unknown) => {
           if (generation !== generationRef.current) return;
-          reportFreshUntil?.(Date.now());
+          if (publication) publication.freshUntil = Math.max(publication.freshUntil, Date.now());
           reportListError(setError, setListError, formatUserErrorDetail(err));
           setSettled({ ...request, firstPage: sameQuery ? { ...sameQuery } : null });
         });
     }, 50);
     return cancel;
-  }, [enabled, effectivePeriod, queryKey, listRetry, refresh, initialHome, setError, accept]);
+  }, [enabled, path, queryKey, listRetry, refresh, initialHome, seed, setError, accept]);
 
   const loadMore = useCallback(() => {
-    if (
-      !enabled ||
-      listLoading ||
-      refreshingPublications ||
-      loadingMoreRef.current ||
-      loadedQuery !== queryKey ||
-      !nextCursor
-    )
-      return;
+    if (!enabled || listLoading || refreshingPublications || loadingMoreRef.current || !loaded || !nextCursor) return;
     const generation = generationRef.current;
     loadingMoreRef.current = true;
     setLoadingMore(true);
     setLoadMoreError(null);
     api
-      .projects(buildProjectRequest(filtersRef.current, effectivePeriod, nextCursor))
-      .then((result) => {
+      .projects(path, { cursor: nextCursor })
+      .then(({ data: result }) => {
         if (generation !== generationRef.current) return;
-        hasMorePagesRef.current = true;
+        loadedCursors.current.add(nextCursor);
         setProjects((previous) => appendUniqueProjects(previous, result.items));
-        setNextCursor(result.nextCursor);
         setTotal(result.total);
-        loadingMoreRef.current = false;
-        setLoadingMore(false);
+        if (result.nextCursor && loadedCursors.current.has(result.nextCursor)) {
+          setNextCursor(null);
+          setLoadMoreError({ message: "列表已经变化，请从第一页重新加载。", detail: null });
+        } else setNextCursor(result.nextCursor);
       })
       .catch((err: unknown) => {
         if (generation !== generationRef.current) return;
+        if (err instanceof ApiError && err.status === 400) setNextCursor(null);
         setLoadMoreError(withErrorPrefix("加载更多失败：", err));
+      })
+      .finally(() => {
+        if (generation !== generationRef.current) return;
         loadingMoreRef.current = false;
         setLoadingMore(false);
       });
-  }, [enabled, listLoading, refreshingPublications, loadedQuery, queryKey, nextCursor, effectivePeriod]);
+  }, [enabled, listLoading, refreshingPublications, loaded, nextCursor, path]);
 
-  return {
+  useLayoutEffect(() => {
+    if (!enabled || listLoading || refreshingPublications || loadingMore || !loaded) return;
+    onReady(1 + loadedCursors.current.size, (id) => {
+      // A return may read only fresh cursors in this query. Never retry a failed page automatically.
+      if (!nextCursor || loadMoreError || loadedCursors.current.has(nextCursor) || projects.some((p) => p.id === id))
+        return false;
+      loadMore();
+      return true;
+    });
+  }, [
+    enabled,
+    listLoading,
+    refreshingPublications,
+    loadingMore,
+    loaded,
+    onReady,
+    nextCursor,
+    loadMoreError,
     projects,
-    setProjects,
+    loadMore,
+  ]);
+
+  const updateCounts = useCallback<CatalogueState["updateCounts"]>((id, counts) => {
+    setProjects((previous) => {
+      const index = previous.findIndex((project) => project.id === id);
+      const project = previous[index];
+      if (!project) return previous;
+      const updated = withInteractionCounts(project, counts);
+      if (updated === project) return previous;
+      const next = previous.slice();
+      next[index] = updated;
+      return next;
+    });
+  }, []);
+  const pageTags = [...new Set(projects.flatMap((project) => project.tags))].slice(0, 10);
+  return {
+    ...filters,
+    projects,
+    updateCounts,
+    pageTags,
+    setListRetry,
+    queryKey: JSON.stringify([queryKey, filters.projectTypes, filters.tags]),
     nextCursor,
     total,
     listLoading,
@@ -366,7 +279,7 @@ function useCatalogueProjects({
     loadingMore,
     loadMoreError,
     listError,
-    loadedQuery,
+    loaded,
     loadMore,
     toolbarRef,
     gridRef,

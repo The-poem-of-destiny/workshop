@@ -1,4 +1,5 @@
 import { type PointerEvent as ReactPointerEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { capturePointer, releasePointer } from "./pointer-capture";
 import {
   computeSheetDismissProgress,
   computeSheetDismissThreshold,
@@ -202,9 +203,7 @@ export function useSheetPullDismiss({ enabled, onDismiss }: { enabled: boolean; 
       const active = pointerSession.current;
       if (!active || active.id !== event.pointerId) return;
       pointerSession.current = null;
-      if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
-        event.currentTarget.releasePointerCapture(event.pointerId);
-      }
+      releasePointer(event);
       finishDrag(active, event.clientY, event.timeStamp, cancel);
     },
     [finishDrag],
@@ -243,11 +242,7 @@ export function useSheetPullDismiss({ enabled, onDismiss }: { enabled: boolean; 
           active.axis = resolved;
           if (resolved !== "pull") return;
           setDragging(true);
-          try {
-            event.currentTarget.setPointerCapture(event.pointerId);
-          } catch {
-            // Synthetic pointers cannot be captured.
-          }
+          capturePointer(event);
         }
         if (active.axis === "pull") {
           setOffsetY(computeSheetPullOffset(dy));

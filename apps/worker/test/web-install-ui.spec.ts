@@ -11,15 +11,27 @@ import type {
 import { type ComponentType, createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { confirmBatchPreview } from "../web/src/features/installed/batchQueue";
-import { toConfirmConflictOptions } from "../web/src/features/installed/conflictSelection";
-import { installedCopyChoices } from "../web/src/features/installed/installReview";
+import { runBatchQueue } from "../web/src/features/installed/batchQueue";
+import {
+  filterConflictCandidates,
+  initialConflictSelection,
+  toConfirmConflictOptions,
+} from "../web/src/features/installed/conflictSelection";
+import {
+  displayRepairText,
+  installedCopyChoices,
+  installReviewMode,
+  matchesInstallIntent,
+  previewNotices,
+  previewOperations,
+} from "../web/src/features/installed/installReview";
 import {
   canInstallToNewLocation,
   createInstallationStateLookup,
   type InstallScanRegexScope,
   type InstallState,
 } from "../web/src/features/installed/projectInstallState";
+import { buildWorldbookGroups } from "../web/src/features/installed/worldbookTarget";
 import { filterRegexSummaries } from "../web/src/features/worldbook-manager/worldbookManagerModel";
 
 // Dynamic path indirection keeps apps/worker/tsconfig.json (non-JSX) clean while web/tsconfig.json typechecks .tsx.
@@ -37,14 +49,7 @@ const { reviewActions } = (await import(installDialogPath)) as {
     duplicateCollisions?: { total: number; selected: number },
   ) => { keep: string; confirm: string; keepStyle: string; confirmStyle: string };
 };
-const { buildWorldbookGroups, diffEntryTitle, InstallPreviewStep } = (await import(installDialogStepsPath)) as {
-  buildWorldbookGroups: (worldbooks: {
-    primary?: string;
-    additional?: string[];
-    chat?: string;
-    global?: string[];
-    available: string[];
-  }) => { bound: Array<{ name: string; label: string }>; unbound: Array<{ name: string; label: string }> };
+const { diffEntryTitle, InstallPreviewStep } = (await import(installDialogStepsPath)) as {
   diffEntryTitle: (change: InstallDiff, fallbackIndex: number) => string;
   InstallPreviewStep: ComponentType<Record<string, unknown>>;
 };
@@ -98,12 +103,48 @@ function makeInstance(overrides: Partial<InstallInstance> = {}): InstallInstance
   };
 }
 
+function makePreview(action: InstallPreview["action"], extra: Partial<InstallPreview>): InstallPreview {
+  return {
+    previewId: "preview-1",
+    instanceId: "inst-1",
+    action,
+    instance: action === "install" ? null : makeInstance(),
+    target: { worldbook: "主世界书", character: null },
+    playerChanges: [],
+    changes: [],
+    ...extra,
+  };
+}
+
 function makeScan(character: string | null, instances: InstallInstance[]): InstallScanRegexScope {
   return {
     scope: { worldbooks: ["主世界书"], character, regex: "current-character-only", otherCharacters: "not-scanned" },
     instances,
   };
 }
+
+it("checks the exact installation target and only allows updates from the current scan", () => {
+  const source = makeInstance({ location: { worldbook: "主世界书", character: null } });
+  const intent: InstallIntent = { action: "update", instanceId: source.instanceId, files: { worldbook: "{}" } };
+  const rules = makeInstance({ location: { worldbook: null, character: "card-a.png" }, entryCount: 0, regexCount: 1 });
+  expect(installReviewMode(intent, source, [])).toBe("rescan");
+  expect(installReviewMode(intent, source, [rules])).toBe("rescan");
+  expect(installReviewMode(intent, rules, [rules])).toBe("target");
+
+  const install: InstallIntent = { action: "install", files: intent.files, targetWorldbook: "主世界书" };
+  expect(matchesInstallIntent(install, makePreview("install", {}), null)).toBe(true);
+  expect(matchesInstallIntent({ ...install, targetWorldbook: "主世界书 " }, makePreview("install", {}), null)).toBe(
+    false,
+  );
+
+  const move = makePreview("update", {
+    instance: source,
+    target: { ...source.location, worldbook: "另一册" },
+  });
+  expect(matchesInstallIntent(intent, move, source)).toBe(false);
+  const migrate: InstallIntent = { action: "migrate", instanceId: source.instanceId, targetWorldbook: "另一册" };
+  expect(matchesInstallIntent(migrate, { ...move, action: "migrate" }, source)).toBe(true);
+});
 
 function renderInstallCard(
   entries: ProjectSummary["entries"],
@@ -229,15 +270,15 @@ describe("DetailInstallCard & canInstallToNewLocation", () => {
         },
       ],
     };
-    const lookupWithInstance = createInstallationStateLookup(withInstanceScan);
-    expect(lookupWithInstance(project)).toBe("needsRepair");
+    const { installationState } = createInstallationStateLookup(withInstanceScan);
+    expect(installationState(project)).toBe("needsRepair");
     const markupWithInstance = renderInstallCard(project.entries, "needsRepair", withInstanceScan);
     expect(markupWithInstance).toContain("修复并重新安装");
     expect(markupWithInstance).not.toContain('disabled=""');
     expect(markupWithInstance).toContain("卸载");
 
     const orphanAmbiguousScan = { ...withInstanceScan, instances: [] };
-    expect(createInstallationStateLookup(orphanAmbiguousScan)(project)).toBe("needsRepair");
+    expect(createInstallationStateLookup(orphanAmbiguousScan).installationState(project)).toBe("needsRepair");
     const markupOrphan = renderInstallCard(project.entries, "needsRepair", orphanAmbiguousScan);
     expect(markupOrphan).toContain("修复并重新安装");
     expect(markupOrphan).not.toContain("卸载");
@@ -266,7 +307,7 @@ describe("DetailInstallCard & canInstallToNewLocation", () => {
 
 describe("InstallPreviewStep anomalies, notices, and worldbook switch reset notice", () => {
   function renderPreview(
-    action: "install" | "update" | "uninstall" | "migrate",
+    action: InstallPreview["action"],
     changes: InstallDiff[],
     extra: Partial<InstallPreview> = {},
   ): string {
@@ -274,16 +315,7 @@ describe("InstallPreviewStep anomalies, notices, and worldbook switch reset noti
       createElement(InstallPreviewStep, {
         label: action === "update" ? "更新" : action === "install" ? "安装" : action === "migrate" ? "迁移" : "卸载",
         stale: false,
-        preview: {
-          previewId: "preview-1",
-          instanceId: "inst-1",
-          action,
-          instance: action === "install" ? null : makeInstance(),
-          target: { worldbook: "主世界书", character: null },
-          playerChanges: [],
-          changes,
-          ...extra,
-        },
+        preview: makePreview(action, { changes, ...extra }),
         risk: null,
         intent: {
           action,
@@ -293,7 +325,7 @@ describe("InstallPreviewStep anomalies, notices, and worldbook switch reset noti
         worldbookTarget: false,
         create: false,
         isTargetAlreadyBound: true,
-        conflictSelection: {},
+        conflictSelection: [],
         onToggleConflict: () => {},
         onSetAllAutoConflicts: () => {},
       }),
@@ -394,6 +426,106 @@ describe("InstallPreviewStep anomalies, notices, and worldbook switch reset noti
     expect(legacyMarkup).toContain("世界书条目开关提示");
   });
 
+  it("distinguishes an update target from a literal lookalike when reviewing and finding conflicts", () => {
+    const target = { worldbook: "北岸  副本", character: null };
+    const location = "北岸〔2个空格〕副本";
+    const label = "北岸〔原文·2个空格〕副本";
+    const match = { entryKind: "worldbook" as const, location, uid: 4, entryName: "归港基础规则" };
+    const markup = renderPreview("update", [{ kind: "worldbook", key: "港", before: "旧", after: "新" }], {
+      target,
+      instance: makeInstance({ location: target }),
+      conflictPlan: [
+        {
+          ruleIndex: 0,
+          mode: "override",
+          targetKind: "original-entry",
+          label: match.entryName,
+          status: "will_disable",
+          matches: [match],
+        },
+      ],
+    });
+    expect(markup).toContain(`世界书「${location}」`);
+    expect(markup).toContain(label);
+    const regex = { entryKind: "regex" as const, location, regexId: "r", entryName: "角色正则" };
+    expect(filterConflictCandidates([match, regex], label).filtered).toEqual([match]);
+    expect(filterConflictCandidates([match], location).filtered).toEqual([match]);
+  });
+
+  it("labels ownership notices only for a unique book and avoids duplicating a legacy warning", () => {
+    const label = "北岸〔2个空格〕副本";
+    const message = `世界书「${label}」存在无法确认唯一归属的异常条目，工坊已原样保留未改动，将继续正常操作。`;
+    const target = { worldbook: label, character: null };
+    const update = makePreview("update", {
+      instance: makeInstance({ location: target }),
+      target,
+      notices: [{ kind: "unknown_ownership", message }],
+      warnings: [message],
+    });
+    expect(previewNotices(update)).toEqual([
+      { kind: "unknown_ownership", message: message.replace(label, "北岸〔原文·2个空格〕副本") },
+    ]);
+
+    const collision = message.replace(label, "北岸 副本");
+    const migration = makePreview("migrate", {
+      target: { worldbook: "北岸 副本", character: null },
+      instance: makeInstance({ location: { worldbook: "北岸  副本", character: null } }),
+      notices: [{ kind: "unknown_ownership", message: collision }],
+    });
+    expect(previewNotices(migration)).toEqual([{ kind: "unknown_ownership", message: collision }]);
+  });
+
+  it("identifies the actual repair target without rewriting entry names or custom warnings", () => {
+    const book = "北岸〔2个空格〕副本";
+    const heading = `世界书「${book}」· 条目「${book}」`;
+    const summary = `移除世界书「${book}」中的异常条目「${book}」，保留其他条目`;
+    const label = "北岸〔原文·2个空格〕副本";
+    expect(displayRepairText(heading, book)).toBe(heading.replace(book, label));
+    expect(displayRepairText(summary, book)).toBe(summary.replace(book, label));
+    expect(displayRepairText("移除世界书「北岸 副本」中的重复副本", "北岸  副本")).toBe(
+      `移除世界书「${book}」中的重复副本`,
+    );
+    expect(displayRepairText(heading)).toBe(heading);
+    expect(displayRepairText("请先备份", book)).toContain("请先备份");
+  });
+
+  it("keeps the failed conflict location and the host write warning consistent", async () => {
+    const path = "../web/src/features/installed/InstallConflictSection.tsx";
+    const { InstallConflictReportSection } = await import(path);
+    const location = " 北岸";
+    const reason = `写入世界书「${location}」失败，请手动关闭该条目。`;
+    const item = { location, label: "归港规则", mode: "override", status: "not_disabled" };
+    const other = "请核对「 北岸」的内容。";
+    const markup = renderToStaticMarkup(
+      createElement(InstallConflictReportSection, {
+        report: [
+          { ...item, reason },
+          { ...item, label: "港口规则", reason: other },
+        ],
+      }),
+    );
+    expect(markup).toContain("写入世界书「〔空格〕北岸」失败，请手动关闭该条目。");
+    expect(markup).not.toContain(reason);
+    expect(markup).toContain(other);
+  });
+
+  const prefix = "海".repeat(39) + "🌊";
+  it.each([
+    [" 主世界书", "主世界书", "〔空格〕主世界书"],
+    [`${prefix}南`, `${prefix}…`, `${prefix}南`],
+  ])("names the exact overwrite target %s and retains distinct warnings", (worldbook, location, label) => {
+    const summary = `目标世界书「${location}」已存在该作品的 1 条旧条目，确认后将清理旧条目并重新写入。`;
+    const otherWarning = "目标世界书「主世界书」还有旧版脚本写入风险。";
+    const markup = renderPreview("install", [], {
+      target: { worldbook, character: null },
+      anomalies: [{ kind: "existing_copy", scope: "worldbook", location, count: 1, summary }],
+      warnings: [summary, otherWarning],
+    });
+    expect(markup).toContain(label);
+    expect(markup).not.toContain(summary);
+    expect(markup).toContain(otherWarning);
+  });
+
   it("switches confirmation actions to explicit destructive copy when anomalies are disclosed", () => {
     expect(reviewActions("install", null, true)).toEqual({
       keep: "取消，保留现状",
@@ -417,30 +549,37 @@ describe("InstallPreviewStep anomalies, notices, and worldbook switch reset noti
 });
 
 describe("selecting among historical copies", () => {
+  it("labels a scanned copy without needing a full directory or changing its identity", () => {
+    const instance = makeInstance({ location: { worldbook: "远洋  航线", character: null } });
+    const [choice] = installedCopyChoices([instance], { publishedVersionId: "next", versionLabel: "3" });
+    expect(choice?.label).toContain("远洋〔2个空格〕航线");
+    expect(choice?.instance).toBe(instance);
+  });
+
   it("distinguishes same-card copies using local versions, or stable references when their descriptions coincide", () => {
     const project = { publishedVersionId: "next", versionLabel: "3" };
     const choices = (versions: string[]) =>
       installedCopyChoices(
-        versions.map((version, i) => ({
-          instance: makeInstance({
+        versions.map((version, i) =>
+          makeInstance({
             instanceId: `copy-${i}-sametail`,
             version,
             location: { worldbook: null, character: "旅人" },
             entryCount: 0,
             regexCount: 1,
           }),
-        })),
+        ),
         project,
       );
-    const emptyBook = installedCopyChoices([{ instance: makeInstance({ entryCount: 0, regexCount: 1 }) }], project)[0];
+    const emptyBook = installedCopyChoices([makeInstance({ entryCount: 0, regexCount: 1 })], project)[0];
     expect(emptyBook?.label).toMatch(/主世界书.*无条目/);
     const known = choices(["v1", "v2"]);
     expect(known[0]?.label).toContain("v1");
     expect(known[1]?.label).toContain("v2");
-    for (const { label, item } of known) expect(label).not.toContain(item.instance.instanceId);
+    for (const { label, instance } of known) expect(label).not.toContain(instance.instanceId);
     const unknown = choices(["unknown", "unknown"]);
     expect(new Set(unknown.map((c) => c.label)).size).toBe(2);
-    for (const { label, item } of unknown) expect(label).toContain(item.instance.instanceId);
+    for (const { label, instance } of unknown) expect(label).toContain(instance.instanceId);
   });
 });
 
@@ -560,7 +699,6 @@ describe("unmanaged workshop discovery UI and jump filters", () => {
         search: "",
         status: "all",
         workshopOnly: true,
-        projectId: null,
       }).map((item) => item.id),
     ).toEqual(["rx-unmanaged"]);
   });
@@ -572,7 +710,7 @@ describe("cross-project duplicateCollisions & duplicate_name_overwrite preview/b
     instanceId: "inst-new",
     action: "install",
     instance: null,
-    target: { worldbook: "主世界书", character: "主角.png" },
+    target: { worldbook: " 主世界书", character: "主角.png" },
     playerChanges: [],
     changes: [
       {
@@ -594,7 +732,7 @@ describe("cross-project duplicateCollisions & duplicate_name_overwrite preview/b
       {
         token: "tok-known",
         kind: "worldbook",
-        location: "主世界书",
+        location: " 主世界书",
         entryName: "[工坊][DLC][角色][A]重名条目",
         ownerProjectId: "proj-known",
         count: 2,
@@ -624,7 +762,7 @@ describe("cross-project duplicateCollisions & duplicate_name_overwrite preview/b
           worldbookTarget: false,
           create: false,
           isTargetAlreadyBound: true,
-          conflictSelection: {},
+          conflictSelection: [],
           onToggleConflict: () => {},
           onSetAllAutoConflicts: () => {},
           projectTitleMap,
@@ -633,6 +771,7 @@ describe("cross-project duplicateCollisions & duplicate_name_overwrite preview/b
       );
 
     const defaultMarkup = renderPreview(new Set());
+    expect(defaultMarkup).toContain("位置：〔空格〕主世界书");
     expect(defaultMarkup).toContain("世界书条目开关提示");
     expect(defaultMarkup).toContain("含 2 项跨作品同名冲突，默认保留");
     expect(defaultMarkup).toContain("归属：已知作品A");
@@ -645,8 +784,8 @@ describe("cross-project duplicateCollisions & duplicate_name_overwrite preview/b
   });
 
   it("omits overwriteDuplicateTokens when unchecked, sends checked tokens, and merges cleanly with conflict selections", () => {
-    expect(toConfirmConflictOptions(duplicatePreview, {}, new Set())).toBeUndefined();
-    expect(toConfirmConflictOptions(duplicatePreview, {}, new Set(["tok-known"]))).toEqual({
+    expect(toConfirmConflictOptions(duplicatePreview, [], new Set())).toBeUndefined();
+    expect(toConfirmConflictOptions(duplicatePreview, [], new Set(["tok-known"]))).toEqual({
       overwriteDuplicateTokens: ["tok-known"],
     });
 
@@ -664,9 +803,7 @@ describe("cross-project duplicateCollisions & duplicate_name_overwrite preview/b
         },
       ],
     };
-    const conflictSelection = {
-      "0:worldbook:主世界书\x007": { entryKind: "worldbook" as const, location: "主世界书", uid: 7, ruleIndex: 0 },
-    };
+    const conflictSelection = initialConflictSelection(withConflictPlan);
     expect(toConfirmConflictOptions(withConflictPlan, conflictSelection, new Set())).toEqual({
       disableConflictTargets: [{ entryKind: "worldbook", location: "主世界书", uid: 7, ruleIndex: 0 }],
     });
@@ -690,17 +827,23 @@ describe("cross-project duplicateCollisions & duplicate_name_overwrite preview/b
       ...duplicatePreview,
       anomalies: undefined,
     };
-    const step = await confirmBatchPreview(
+    const result = await runBatchQueue(
+      [
+        {
+          id: "P",
+          title: "作品",
+          project: "P",
+          target: { targetWorldbook: " 主世界书", targetCharacter: "主角.png", allowOverwriteAnomalies: true },
+        },
+      ],
       {
-        preview: vi.fn(),
-        cancel,
-        confirm,
+        ...previewOperations({ preview: async () => previewOnlyCollision, cancel, confirm }, () => null),
+        load: async (id) => ({ project: { id, version: "1" }, files: { worldbook: "[]", regex: "[]" } }),
+        isCancelled: () => false,
+        onCompleted: vi.fn(),
       },
-      previewOnlyCollision,
-      { allowedAnomalyKinds: "all" },
     );
-
-    expect(step).toEqual({
+    expect(result.skipped[0]).toMatchObject({
       status: "skipped",
       detail: "检测到与其他已安装作品同名的条目冲突，请单独预览并确认是否覆盖。",
     });
@@ -716,9 +859,9 @@ it("classifies install targets using current effective worldbooks", () => {
     global: ["main", "global", "gone"],
     available: ["main", "global", "other"],
   });
-  expect(groups.bound).toEqual([
+  expect(groups.optionGroups[0]?.options).toEqual([
     { name: "main", label: "main（主世界书 / 全局世界书）" },
     { name: "global", label: "global（全局世界书）" },
   ]);
-  expect(groups.unbound.map((book) => book.name)).toEqual(["other"]);
+  expect(groups.optionGroups[1]?.options.map((book) => book.name)).toEqual(["other"]);
 });

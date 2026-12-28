@@ -4,6 +4,7 @@ import { clsx } from "clsx";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { memo } from "react";
 import { Badge } from "../../components/ui/badge";
+import type { NameLabels } from "../../lib/worldbookNames";
 import { formatTokenCountShort, worldbookEntryKey } from "./worldbookManagerModel";
 
 const WorldbookEntryRow = memo(function WorldbookEntryRow({
@@ -13,6 +14,7 @@ const WorldbookEntryRow = memo(function WorldbookEntryRow({
   isPending,
   isSelected,
   showBookBadge,
+  bookLabels,
   saving,
   projectTitle,
   onToggleEntry,
@@ -24,6 +26,7 @@ const WorldbookEntryRow = memo(function WorldbookEntryRow({
   isPending: boolean;
   isSelected: boolean;
   showBookBadge: boolean;
+  bookLabels: NameLabels;
   saving: boolean;
   projectTitle: string | null;
   onToggleEntry: (entry: WorldbookManagerEntrySummary, enabled: boolean) => void;
@@ -94,7 +97,7 @@ const WorldbookEntryRow = memo(function WorldbookEntryRow({
           ) : null}
         </div>
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-dim tabular-nums">
-          {showBookBadge ? <span className="text-kind-worldbook">{summary.bookName}</span> : null}
+          {showBookBadge ? <span className="text-kind-worldbook">{bookLabels.display(summary.bookName)}</span> : null}
           {projectTitle ? <span className="text-accent-strong">模组：{projectTitle}</span> : null}
           {author ? <span className="max-w-[160px] truncate text-muted">作者：{author}</span> : null}
           {summary.keys.length > 0 ? (
@@ -113,11 +116,13 @@ const WorldbookEntryRow = memo(function WorldbookEntryRow({
 
 export const WorldbookTreeBranch = memo(function WorldbookTreeBranch({
   node,
+  targets,
   expandedIds,
   forceExpand,
   pending,
   selectedEntryKey,
   showBookBadge,
+  bookLabels,
   saving,
   projectTitleMap,
   relationCountMap,
@@ -127,11 +132,13 @@ export const WorldbookTreeBranch = memo(function WorldbookTreeBranch({
   onSelectEntry,
 }: {
   node: WorldbookTreeNode;
+  targets: ReadonlyMap<string, WorldbookManagerEntrySummary>;
   expandedIds: ReadonlySet<string>;
   forceExpand: boolean;
   pending: ReadonlyMap<string, boolean>;
   selectedEntryKey: string | null;
   showBookBadge: boolean;
+  bookLabels: NameLabels;
   saving: boolean;
   projectTitleMap: ReadonlyMap<string, string>;
   relationCountMap: ReadonlyMap<string, number>;
@@ -172,11 +179,12 @@ export const WorldbookTreeBranch = memo(function WorldbookTreeBranch({
           )}
           <span
             className={clsx(
-              "min-w-0 truncate",
+              "min-w-0",
+              node.bookName ? "[overflow-wrap:anywhere]" : "truncate",
               node.depth === 0 ? "text-sm font-semibold text-ink" : "text-compact font-medium text-ink",
             )}
           >
-            {node.label}
+            {node.bookName ? bookLabels.display(node.bookName) : node.label}
           </span>
           {node.bookName ? (
             <Badge tone="worldbook" size="xs">
@@ -220,10 +228,12 @@ export const WorldbookTreeBranch = memo(function WorldbookTreeBranch({
             <WorldbookTreeBranch
               key={child.id}
               node={child}
+              targets={targets}
               expandedIds={expandedIds}
               forceExpand={forceExpand}
               pending={pending}
               selectedEntryKey={selectedEntryKey}
+              bookLabels={bookLabels}
               showBookBadge={showBookBadge}
               saving={saving}
               projectTitleMap={projectTitleMap}
@@ -237,7 +247,7 @@ export const WorldbookTreeBranch = memo(function WorldbookTreeBranch({
 
           {node.entries.length > 0 ? (
             <ul className="m-0 flex list-none flex-col gap-1 p-0">
-              {node.entries.map(({ entry, parsed }) => {
+              {node.entries.map(({ entry, parsed }, index) => {
                 const summary = entry as WorldbookManagerEntrySummary;
                 const key = worldbookEntryKey(summary.bookName, summary.uid);
                 const projectTitle = summary.workshopProjectId
@@ -245,14 +255,15 @@ export const WorldbookTreeBranch = memo(function WorldbookTreeBranch({
                   : null;
                 return (
                   <WorldbookEntryRow
-                    key={key}
+                    key={targets.has(key) ? key : `${key}\0${index}`}
                     summary={summary}
                     parsed={parsed}
                     relationCount={relationCountMap.get(key) ?? 0}
                     isPending={pending.has(key)}
                     isSelected={selectedEntryKey === key}
+                    bookLabels={bookLabels}
                     showBookBadge={showBookBadge}
-                    saving={saving}
+                    saving={saving || !targets.has(key)}
                     projectTitle={projectTitle}
                     onToggleEntry={onToggleEntry}
                     onSelectEntry={onSelectEntry}

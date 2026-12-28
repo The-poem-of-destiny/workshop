@@ -7,9 +7,9 @@ import type {
   UserFacingError,
 } from "../../api";
 import { api, formatUserErrorDetail, subscribeSessionChange } from "../../api";
+import { useAsyncAction } from "../../hooks/useAsyncAction";
 import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
-import { useReviewPolling } from "./useReviewPolling";
-import { useReviewSelection } from "./useReviewSelection";
+import { useReviewTask } from "./useReviewTask";
 
 type QueueCheckStatus = AdminSubmissionListItem["checkStatus"];
 
@@ -41,169 +41,203 @@ function mergeUniqueQueueItems(
 
 function nextVisibleItem(visibleItems: AdminSubmissionListItem[], currentId: string): AdminSubmissionListItem | null {
   const index = visibleItems.findIndex((item) => item.id === currentId);
-  const remaining = visibleItems.filter((item) => item.id !== currentId);
-  return remaining.length > 0 ? (remaining[Math.min(Math.max(index, 0), remaining.length - 1)] ?? null) : null;
+  return visibleItems[index + 1] ?? visibleItems[index - 1] ?? null;
 }
 
-type ReviewQueueOptions = { onError: ReportRequiredError; onNotice: (message: string) => void };
-export function useReviewQueue({ onError, onNotice }: ReviewQueueOptions) {
-  const [items, setItems] = useState<AdminSubmissionListItem[]>([]);
-  const [polling, setPolling] = useState(false);
-  const [counts, setCounts] = useState<AdminSubmissionListResponse["counts"] | null>(null);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [loadingQueue, setLoadingQueue] = useState(true);
+type Queue = {
+  items: AdminSubmissionListItem[];
+  counts: AdminSubmissionListResponse["counts"] | null;
+  nextCursor: string | null;
+  query: string;
+  continuation: { resolvedId: string; nextId: string | null } | null;
+};
+
+const emptyQueue: Queue = { items: [], counts: null, nextCursor: null, query: "", continuation: null };
+
+function applyDecision(queue: Queue, id: string, decision: "approve" | "reject"): Queue {
+  const { items, counts, query } = queue;
+  const next = nextVisibleItem(filterQueueItems(items, query), id);
+  const status = decision === "approve" ? "approved" : "rejected";
+  return {
+    ...queue,
+    items: items.filter((item) => item.id !== id),
+    counts: counts && { ...counts, pending: Math.max(0, counts.pending - 1), [status]: counts[status] + 1 },
+    continuation: { resolvedId: id, nextId: next?.id ?? null },
+  };
+}
+
+type ReviewQueueOptions = {
+  accountIsCurrent: () => boolean;
+  onError: ReportRequiredError;
+  onNotice: (message: string) => void;
+};
+export function useReviewQueue({ onError, onNotice, accountIsCurrent }: ReviewQueueOptions) {
+  const [queue, setQueue] = useState(emptyQueue);
+  const { items, counts, nextCursor, query, continuation } = queue;
+  const [loading, setLoading] = useState<"refresh" | "more" | null>("refresh");
   const [queueError, setQueueError] = useState<UserFacingError | null>(null);
-  const [query, setQuery] = useState("");
+  const { busy, run } = useAsyncAction(onError, accountIsCurrent);
   const queueGuard = useSessionRequestGuard();
-  const loadMoreGuard = useSessionRequestGuard();
-  const loadingMoreRef = useRef(false);
+  const pendingPage = useRef<{ acceptCounts: boolean } | null>(null);
 
   function syncRow({ submission }: AdminSubmissionDetail) {
     const gate = submission.routeGate ?? submission.clientGate;
     const status = toQueueCheckStatus(submission.checkStatus);
-    setItems((previous) =>
-      previous.map((item) =>
+    setQueue((previous) => ({
+      ...previous,
+      items: previous.items.map((item) =>
         item.id === submission.id ? { ...item, gate, checkStatus: status ?? item.checkStatus } : item,
       ),
-    );
+    }));
   }
 
   const visibleItems = useMemo(() => filterQueueItems(items, query), [items, query]);
-  const selection = useReviewSelection({
+  const selection = useReviewTask({
     syncRow,
     onResolved: () => void refresh(),
     items,
-    visibleItems,
-    setPolling,
+    onNotice,
     onError,
   });
-  const { selectedRef, clearSelection, select, selectedId, setDetail, setDiff, setDiffError, invalidateDetail } =
-    selection;
+  const { selected, clearSelection, select, selectedId, invalidateDetail } = selection;
   const position = selectedId ? visibleItems.findIndex((item) => item.id === selectedId) + 1 : 0;
-  const clearHiddenSelection = useEffectEvent(clearSelection);
+  function moveSelection(direction: -1 | 1) {
+    const next = visibleItems[Math.min(Math.max(position - 1 + direction, 0), visibleItems.length - 1)];
+    if (next) void select(next.id);
+  }
+  const leaveHiddenRow = useEffectEvent(() => {
+    if (!continuation || continuation.resolvedId !== selectedId) return clearSelection();
+    if (continuation.nextId) void select(continuation.nextId);
+    else clearSelection();
+    if (items.length < 5) void loadMore();
+  });
   useLayoutEffect(() => {
-    if (selectedId && position === 0) clearHiddenSelection();
+    if (selectedId && position === 0) leaveHiddenRow();
   }, [selectedId, position]);
   useEffect(
     () =>
       subscribeSessionChange(() => {
         queueGuard.invalidate();
-        loadMoreGuard.invalidate();
-        loadingMoreRef.current = false;
-        setItems([]);
-        setCounts(null);
-        setNextCursor(null);
+        pendingPage.current = null;
+        setQueue(emptyQueue);
         setQueueError(null);
-        setLoadingQueue(false);
-        setLoadingMore(false);
+        setLoading(null);
       }),
-    [queueGuard, loadMoreGuard],
+    [queueGuard],
   );
 
-  async function refresh(): Promise<void> {
+  async function load(cursor?: string): Promise<void> {
+    if (cursor && pendingPage.current) return;
     const req = queueGuard.begin();
-    loadMoreGuard.invalidate();
-    loadingMoreRef.current = false;
-    setLoadingMore(false);
-    setLoadingQueue(true);
-    setQueueError(null);
+    const page = { acceptCounts: !busy };
+    pendingPage.current = page;
+    setLoading(cursor ? "more" : "refresh");
+    if (!cursor) setQueueError(null);
     try {
-      const result = await api.adminSubmissions("pending");
+      const result = await api.adminSubmissions("pending", cursor);
       if (!req.isCurrent()) return;
-      setItems(result.items);
-      setCounts(result.counts);
-      setNextCursor(result.nextCursor);
+      if (cursor) {
+        const { acceptCounts } = page;
+        setQueue((current) => ({
+          ...current,
+          items: mergeUniqueQueueItems(current.items, result.items),
+          counts: acceptCounts ? result.counts : current.counts,
+          nextCursor: result.nextCursor,
+        }));
+        return;
+      }
+      setQueue((current) => ({ ...current, ...result, continuation: null }));
       // A fresh queue can reflect another reviewer's recheck, even for prefetched rows.
       selection.clearCache();
-      const current = selectedRef.current;
+      const current = selected.current?.id;
       if (current && result.items.some((item) => item.id === current)) void select(current);
       else if (current) clearSelection();
     } catch (value) {
       if (!req.isCurrent()) return;
       const formatted = formatUserErrorDetail(value);
-      setQueueError(formatted);
-      onError(formatted);
-    } finally {
-      if (req.isCurrent()) setLoadingQueue(false);
-    }
-  }
-
-  async function loadMore(): Promise<void> {
-    if (!nextCursor || loadingMoreRef.current) return;
-    const req = loadMoreGuard.begin();
-    loadingMoreRef.current = true;
-    setLoadingMore(true);
-    try {
-      const result = await api.adminSubmissions("pending", nextCursor);
-      if (!req.isCurrent()) return;
-      setItems((previous) => mergeUniqueQueueItems(previous, result.items));
-      setCounts(result.counts);
-      setNextCursor(result.nextCursor);
-    } catch (value) {
-      if (!req.isCurrent()) return;
-      onError(formatUserErrorDetail(value));
+      if (cursor) onError(formatted);
+      else setQueueError(formatted);
     } finally {
       if (req.isCurrent()) {
-        loadingMoreRef.current = false;
-        setLoadingMore(false);
+        pendingPage.current = null;
+        setLoading(null);
       }
     }
   }
 
-  function advance(currentId: string): void {
-    const next = nextVisibleItem(visibleItems, currentId);
-    const remaining = items.filter((item) => item.id !== currentId);
-    setItems(remaining);
-    if (next) void select(next.id);
-    else clearSelection();
-    if (remaining.length < 5 && nextCursor) void loadMore();
+  function refresh() {
+    return load();
   }
-  useReviewPolling({
-    polling,
-    selectedId,
-    selectedRef,
-    setDetail,
-    setDiff,
-    setDiffError,
-    invalidateDetail,
-    syncRow,
-    clearSelection,
-    setPolling,
-    refresh,
-    onError,
-    onNotice,
-  });
+
+  async function loadMore() {
+    if (nextCursor) await load(nextCursor);
+  }
+
+  function runReview(task: (isCurrent: () => boolean) => Promise<void>) {
+    // A concurrent page can include the decision before its receipt or predate it.
+    // Accept its rows, but only let the receipt adjust counts for this decision.
+    if (pendingPage.current) pendingPage.current.acceptCounts = false;
+    return run(task);
+  }
+
+  async function recheck(): Promise<void> {
+    const { detail } = selection;
+    if (!detail || detail.submission.id !== selectedId || selection.checking || loading === "refresh") return;
+    const id = detail.submission.id;
+    await run(async (isCurrent) => {
+      invalidateDetail(id);
+      try {
+        const result = await api.adminRecheck(id);
+        if (isCurrent() && selection.acceptRecheck(detail, toQueueCheckStatus(result.status) ?? "queued")) {
+          onNotice("已重新排队检查，完成后会自动刷新当前提交。");
+        }
+      } catch (reason) {
+        if (isCurrent() && selected.current?.id === id) onError(formatUserErrorDetail(reason));
+      }
+    });
+  }
+
+  function advance(currentId: string, decision: "approve" | "reject"): void {
+    invalidateDetail(currentId);
+    setQueue((current) => applyDecision(current, currentId, decision));
+  }
+  const loadInitial = useEffectEvent(refresh);
+  useEffect(() => {
+    void loadInitial();
+  }, []);
 
   function snooze(): void {
     if (!selectedId) return;
     const current = items.find((item) => item.id === selectedId);
     if (!current) return;
     const next = nextVisibleItem(visibleItems, selectedId);
-    setItems((previous) => [...previous.filter((item) => item.id !== selectedId), current]);
+    setQueue((previous) => ({
+      ...previous,
+      items: [...previous.items.filter((item) => item.id !== selectedId), current],
+    }));
     if (next) void select(next.id);
     onNotice("已把当前提交移到队列末尾，稍后再处理。");
   }
 
   return {
     ...selection,
-    polling,
     refresh,
-    loadingQueue,
+    loadingQueue: loading === "refresh",
     counts,
     query,
-    setQuery,
+    setQuery: (query: string) => setQueue((current) => ({ ...current, query })),
     visibleItems,
     items,
     queueError,
     nextCursor,
-    loadingMore,
+    loadingMore: loading !== null,
     loadMore,
     snooze,
+    moveSelection,
     position,
-    setCounts,
     advance,
-    setItems,
-    setPolling,
+    busy,
+    runReview,
+    recheck,
   };
 }

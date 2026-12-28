@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   type AuthorCollection,
   type AuthorProject,
@@ -9,154 +9,167 @@ import {
   type UserFacingError,
 } from "../../api";
 import { useConfirm } from "../../components/ui/confirm-dialog";
-import { type EditorRefresh, needsDraftRead, noteWrite, readDraft } from "./authoring/draftWrite";
+import {
+  confirmedDraftVersion,
+  type EditorRefresh,
+  needsDraftRead,
+  readDraft,
+  reconcileDraftWrites,
+} from "./authoring/draftWrite";
 import type { EditorTabId } from "./authoring/editorState";
 import { useArchiveReload } from "./authoring/useArchiveReload";
 import { type CoverWrite, coverListItem, type useCoverWrites } from "./authoring/useCoverWrites";
+import type { RecordWithdrawal } from "./authoring/useDraftSubmissionActions";
 import { projectState, publicPublicationSignature } from "./projectList";
-import { refreshedProjects, verifyProjectWrite } from "./projectRefresh";
+import {
+  afterWithdrawal,
+  reconcileListedProject,
+  refreshedProjects,
+  updateListedProject,
+  verifyProjectWrite,
+} from "./projectRefresh";
 
-function useProjectCoverRows(
+export type EditorRequest = Readonly<{ id: string; tab: EditorTabId; session: number }>;
+
+function useProjectSelection(
   listed: AuthorProject[],
+  accountIsCurrent: () => boolean,
   coverWrites: ReturnType<typeof useCoverWrites>,
-  initialSelectedId: string | null,
-  initialSelectedTab: EditorTabId,
-  initialSelectedNonce: number | undefined,
+  initialSelection: EditorRequest | null,
+  onInitialSelectionConsumed: (request: EditorRequest) => void,
   onError: ReportRequiredError,
   onRead: (draft: AuthorProject) => void,
 ) {
   const confirm = useConfirm();
-  const [selection, select] = useState<{ id: string; tab: EditorTabId; nonce: number } | null>(null);
+  const [selection, select] = useState<EditorRequest | null>(null);
+  const [missingDraft, setMissingDraft] = useState<AuthorProject | null>(null);
   const selectedId = selection?.id ?? null;
   const clearSelection = useCallback((keep?: (id: string) => boolean) => {
+    if (!keep) setMissingDraft(null);
     select((current) => (current && keep?.(current.id) ? current : null));
   }, []);
   const [dirty, setDirty] = useState(false);
 
-  const initialSelection = useRef(initialSelectedId);
-  const initialSelectionTab = useRef(initialSelectedTab);
-  const lastInitialNonce = useRef<number | undefined>(undefined);
-  const selectionNonceRef = useRef(0);
-  const selectedIdRef = useRef(selectedId);
-  selectedIdRef.current = selectedId;
-  const dirtyRef = useRef(dirty);
-  dirtyRef.current = dirty;
-  const openingRequest = useRef(0);
-  useEffect(
-    () => () => {
-      openingRequest.current += 1;
+  const pending = useRef<EditorRequest | null>(null);
+  const consume = useEffectEvent(onInitialSelectionConsumed);
+  const opening = useRef<EditorRequest | null>(null);
+  const collectionDialogOpen = useRef(false);
+  const cancelPendingOpen = useCallback(() => {
+    pending.current = null;
+    opening.current = null;
+  }, []);
+  // A later dialog takes priority over both automatic and manual project opens.
+  // Let the read finish so the row can still show the latest cover.
+  const setCollectionDialogOpen = useCallback(
+    (open: boolean) => {
+      collectionDialogOpen.current = open;
+      if (open) cancelPendingOpen();
     },
-    [],
+    [cancelPendingOpen],
   );
+  useLayoutEffect(() => cancelPendingOpen, [cancelPendingOpen]);
   const session = getSessionGeneration();
   const writes = coverWrites.writes;
+  useEffect(() => reconcileDraftWrites(listed), [listed]);
   const items = useMemo(
     () =>
-      listed.flatMap((item) => {
+      listed.map((item) => {
         const write = writes.get(item.project.id);
-        if (write?.session !== session) return [item];
-        return write.snapshot === null ? [] : [coverListItem(item, write)];
+        return write?.session === session ? coverListItem(item, write) : item;
       }),
     [listed, writes, session],
   );
-  useEffect(() => {
-    if (
-      initialSelectedId &&
-      (initialSelectedNonce === undefined || initialSelectedNonce !== lastInitialNonce.current)
-    ) {
-      lastInitialNonce.current = initialSelectedNonce;
-      initialSelection.current = initialSelectedId;
-      initialSelectionTab.current = initialSelectedTab;
-    }
-    const targetId = initialSelection.current;
-    if (!targetId) return;
-    const item = items.find((entry) => entry.project.id === targetId);
-    if (!item) return;
-    const write = writes.get(item.project.id);
-    if ((write?.session === session && coverRowStatus(item, write)) || needsDraftRead(item)) return;
-    initialSelection.current = null;
-    const targetTab = initialSelectionTab.current;
-    if (selectedIdRef.current && selectedIdRef.current !== item.project.id && dirtyRef.current) {
-      const request = ++openingRequest.current;
-      void confirm({
-        title: "放弃未保存的修改并切换项目？",
-        description: "当前项目还有未保存的修改或未上传的文件，切换后这些内容会丢失。",
-        confirmLabel: "放弃并切换",
-        tone: "danger",
-        dedupeKey: `switch-project:${item.project.id}`,
-      }).then((ok) => {
-        if (!ok || openingRequest.current !== request || session !== getSessionGeneration()) return;
-        setDirty(false);
-        selectionNonceRef.current += 1;
-        select({ id: item.project.id, tab: targetTab, nonce: selectionNonceRef.current });
-      });
-      return;
-    }
-    openingRequest.current += 1;
-    selectionNonceRef.current += 1;
-    select({ id: item.project.id, tab: targetTab, nonce: selectionNonceRef.current });
-  }, [confirm, initialSelectedId, initialSelectedTab, initialSelectedNonce, items, session, writes]);
+  const editing = useRef<AuthorProject | null>(null);
   function controls(item: AuthorProject) {
     const id = item.project.id;
     const candidate = writes.get(id);
     const write = candidate?.session === session ? candidate : undefined;
     const status = write && coverRowStatus(item, write);
-    const verify = needsDraftRead(item);
+
+    async function readBeforeOpen(current: () => boolean) {
+      const cover = status === "read" && write;
+      const snapshot = cover ? await coverWrites.reconcile(id, cover) : await readDraft(id).catch(() => undefined);
+      if (!current()) return false;
+      if (!snapshot || snapshot.rowVersion < Math.max(item.rowVersion, confirmedDraftVersion(id))) {
+        onError(cover ? "无法读取已保存的封面状态，请重试。" : "暂时无法核对草稿，请稍后再试。");
+        return false;
+      }
+      if (!cover) onRead(snapshot);
+      return true;
+    }
+    async function attemptOpen(target: EditorRequest) {
+      if (status === "pending" || collectionDialogOpen.current || target.session !== session) return;
+      pending.current = null;
+      opening.current = target;
+      const current = () =>
+        opening.current === target && accountIsCurrent() && target.session === getSessionGeneration();
+      if ((status === "read" || needsDraftRead(item)) && !(await readBeforeOpen(current))) return;
+      if (editing.current && editing.current.project.id !== id) {
+        const ok = await confirm({
+          title: "放弃未保存的修改并切换项目？",
+          description: "当前项目还有未保存的修改或未上传的文件，切换后这些内容会丢失。",
+          confirmLabel: "放弃并切换",
+          tone: "danger",
+          dedupeKey: "switch-project:" + id,
+        });
+        if (!ok || !current()) return;
+        setDirty(false);
+      }
+      if (current()) select(target);
+    }
     return {
       uploading: status === "pending",
-      status:
-        status === "pending"
-          ? "封面保存中…"
-          : status === "read"
-            ? "核对封面状态并打开"
-            : verify
-              ? "核对草稿并打开"
-              : null,
-      activate: () => {
-        if (status === "pending") return;
-        initialSelection.current = null;
-        const request = ++openingRequest.current;
-        if (status === "read" && write) {
-          void coverWrites.reconcile(id, write).then((snapshot) => {
-            if (openingRequest.current !== request || session !== getSessionGeneration()) return;
-            if (snapshot) {
-              selectionNonceRef.current += 1;
-              select({ id, tab: "profile", nonce: selectionNonceRef.current });
-            } else onError("无法读取已保存的封面状态，请重试。");
-          });
-        } else if (verify) {
-          void readDraft(id)
-            .then((snapshot) => {
-              if (openingRequest.current !== request || session !== getSessionGeneration()) return;
-              if (!snapshot || snapshot.rowVersion < item.rowVersion) {
-                onError("暂时无法核对草稿，请稍后再试。");
-                return;
-              }
-              onRead(snapshot);
-              selectionNonceRef.current += 1;
-              select({ id, tab: "profile", nonce: selectionNonceRef.current });
-            })
-            .catch(() => {
-              if (openingRequest.current === request && session === getSessionGeneration())
-                onError("读取草稿失败，请稍后重试。");
-            });
-        } else {
-          selectionNonceRef.current += 1;
-          select({ id, tab: "profile", nonce: selectionNonceRef.current });
-        }
-      },
+      status: status === "pending" ? "封面保存中…" : status === "read" ? "核对封面状态并打开" : null,
+      activate: () => void attemptOpen({ id, tab: "profile", session }),
+      attemptOpen,
     };
   }
+  const resumeOpen = useEffectEvent(
+    (item: AuthorProject, target: EditorRequest) => void controls(item).attemptOpen(target),
+  );
+  useEffect(() => {
+    if (initialSelection) {
+      cancelPendingOpen();
+      consume(initialSelection);
+      if (collectionDialogOpen.current) return;
+      pending.current = initialSelection;
+    }
+    const target = pending.current;
+    if (!target || target.session !== session) return;
+    const item = items.find((entry) => entry.project.id === target.id);
+    if (item) resumeOpen(item, target);
+  }, [initialSelection, items, session, cancelPendingOpen]);
+  // A list can omit an open project during a refresh. Keep a dirty editor
+  // mounted for recovery without putting a missing project back in the list.
+  const selectedRow = items.find((item) => item.project.id === selectedId);
+  const selected = selectedRow ?? (missingDraft?.project.id === selectedId ? missingDraft : null);
+  useLayoutEffect(() => {
+    editing.current = dirty ? selected : null;
+  }, [dirty, selected]);
+  const reconcileSelection = useCallback(
+    (next: AuthorProject[], deletedId?: string) => {
+      const open = editing.current;
+      const present = (id: string) => next.some((item) => item.project.id === id);
+      const missing = open && open.project.id !== deletedId && !present(open.project.id) ? open : null;
+      setMissingDraft(missing);
+      clearSelection((id) => id === missing?.project.id || present(id));
+    },
+    [clearSelection],
+  );
   const selectedWrite = selectedId ? writes.get(selectedId) : undefined;
   return {
     items,
     controls,
+    setCollectionDialogOpen,
+    cancelPendingOpen,
+    selected,
+    projectMissing: !!selected && !selectedRow,
+    reconcileSelection,
     selectedId,
     clearSelection,
     dirty,
     setDirty,
-    initialTab: selection?.tab ?? "profile",
-    initialTabNonce: selection?.nonce ?? 0,
+    editorRequest: selection,
     checkCover: selectedWrite?.session === session && selectedWrite.state === "unverified",
   };
 }
@@ -217,6 +230,16 @@ function useObservedPublication(listedItems: readonly AuthorProject[], hasLoaded
   }, [hasLoaded, listedItems]);
 }
 
+// A project-specific verification can finish while a complete list is still
+// in flight. Keep newer receipts without resurrecting absent or deleted rows.
+function mergeProjectRead(current: AuthorProject[], incoming: AuthorProject[], source: "refresh" | "poll") {
+  const known = new Map(current.map((item) => [item.project.id, item]));
+  return incoming.map((item) => {
+    const previous = known.get(item.project.id);
+    return previous ? reconcileListedProject(previous, item, source) : item;
+  });
+}
+
 function usePendingSubmissionPoll(
   pendingId: string | null | undefined,
   loading: boolean,
@@ -239,7 +262,7 @@ function usePendingSubmissionPoll(
         const result = await api.myProjects();
         if (cancelled || session !== getSessionGeneration()) return;
         if (generation === refreshGeneration.current) {
-          setItems(result.items);
+          setItems((current) => mergeProjectRead(current, result.items, "poll"));
           const resolved = result.items.some((item) => {
             const sub = item.latestSubmission;
             return sub !== null && sub.id === pendingId && (sub.status === "approved" || sub.status === "rejected");
@@ -259,7 +282,19 @@ function usePendingSubmissionPoll(
   }, [loading, pendingId, refreshGeneration, setItems]);
 }
 
-type RefreshScope = "visibility" | "collection" | "collectionWrite" | EditorRefresh;
+type RefreshScope = "visibility" | "collection" | "collectionWrite" | { collection: AuthorCollection } | EditorRefresh;
+function applyCollection(current: AuthorCollection[], collection: AuthorCollection) {
+  const index = current.findIndex((item) => item.id === collection.id);
+  if (index === -1) return [collection, ...current];
+  const next = current.slice();
+  next[index] = collection;
+  return next;
+}
+
+function applyMembership(items: AuthorProject[], membership: string, collectionIds: string[]) {
+  return items.map((item) => (item.project.id === membership ? { ...item, collectionIds } : item));
+}
+
 function confirmWrite(
   items: AuthorProject[],
   receipt: Extract<EditorRefresh, { written: string }>,
@@ -267,7 +302,6 @@ function confirmWrite(
 ) {
   const status = verifyProjectWrite(items, receipt);
   if (status === "confirmed") return true;
-  noteWrite(receipt.id, receipt.rowVersion);
   report(
     status === "superseded"
       ? "原版本的操作已成功，项目已有新版。请保留未保存的文字，返回「我的项目」刷新后查看。"
@@ -278,10 +312,10 @@ function confirmWrite(
 
 function handleRefreshFailure(scope: RefreshScope | undefined, reason: unknown, report: ReportRequiredError) {
   // Collection writes already invalidated the list. Its retry action only performs reads.
-  if (scope === "collectionWrite" || (typeof scope === "object" && "membership" in scope)) return;
+  if (scope === "collectionWrite" || (typeof scope === "object" && ("membership" in scope || "collection" in scope)))
+    return;
   if (scope === "collection" || scope === "visibility") throw reason;
   if (typeof scope === "object" && !("confirmed" in scope)) {
-    if ("written" in scope) noteWrite(scope.id, scope.rowVersion);
     report(("deleted" in scope ? "项目已删除。" : scope.written) + "列表刷新失败，请稍后点击「刷新」，不用重复操作。");
     return;
   }
@@ -289,10 +323,9 @@ function handleRefreshFailure(scope: RefreshScope | undefined, reason: unknown, 
 }
 
 export function useProjectList({
+  accountIsCurrent,
   coverWrites,
-  initialSelectedId,
-  initialSelectedTab = "profile",
-  initialSelectedNonce,
+  initialSelection,
   onError,
   onNotice,
   onPublication,
@@ -300,13 +333,12 @@ export function useProjectList({
   onInitialSelectionConsumed,
 }: {
   coverWrites: ReturnType<typeof useCoverWrites>;
+  accountIsCurrent: () => boolean;
   onError: ReportRequiredError;
   onNotice: (message: string) => void;
-  initialSelectedId?: string | null;
-  initialSelectedTab?: EditorTabId;
-  initialSelectedNonce?: number;
+  initialSelection: EditorRequest | null;
   onPublication: () => void;
-  onInitialSelectionConsumed?: () => void;
+  onInitialSelectionConsumed: (request: EditorRequest) => void;
   onPendingSubmissionResolved?: () => void;
 }) {
   const [listedItems, setItems] = useState<AuthorProject[]>([]);
@@ -319,19 +351,23 @@ export function useProjectList({
   const {
     items,
     controls: coverControls,
+    setCollectionDialogOpen,
+    cancelPendingOpen,
+    selected,
+    projectMissing,
+    reconcileSelection,
     selectedId,
     clearSelection,
     dirty,
     setDirty,
-    initialTab,
-    initialTabNonce,
+    editorRequest,
     checkCover,
-  } = useProjectCoverRows(
+  } = useProjectSelection(
     survivingItems,
+    accountIsCurrent,
     coverWrites,
-    initialSelectedId ?? null,
-    initialSelectedTab,
-    initialSelectedNonce,
+    initialSelection,
+    onInitialSelectionConsumed,
     onError,
     (draft) => {
       void refresh({ confirmed: draft });
@@ -342,74 +378,77 @@ export function useProjectList({
   const [returnedId, setReturnedId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const refreshGeneration = useRef(0);
+  const listMounted = useRef(true);
+  useLayoutEffect(() => {
+    listMounted.current = true;
+    return () => {
+      listMounted.current = false;
+      refreshGeneration.current += 1;
+    };
+  }, []);
   const reportError = useRef(onError);
   useEffect(() => {
     reportError.current = onError;
   }, [onError]);
 
+  const acceptCollectionWrite = useCallback((scope?: RefreshScope) => {
+    // Invalidate before reading so a superseding refresh must also obtain a fresh list.
+    if (typeof scope === "object" && "membership" in scope) {
+      // The PUT receipt confirms membership even if either follow-up read fails.
+      setItems((current) => applyMembership(current, scope.membership, scope.collectionIds));
+      setCollectionsStale(true);
+    } else if (typeof scope === "object" && "collection" in scope) {
+      const { collection } = scope;
+      setCollections((current) => applyCollection(current, collection));
+      setCollectionsStale(true);
+    } else if (scope === "collectionWrite") setCollectionsStale(true);
+  }, []);
   const refresh = useCallback(
     async (scope?: RefreshScope): Promise<void> => {
+      // Confirmed writes can outlive an editor. Only its live list should reload private data.
+      const deleted = typeof scope === "object" && "deleted" in scope ? scope : null;
+      if (scope === "publication" || deleted?.publication) onPublication();
+      if (!listMounted.current) return;
       if (typeof scope === "object" && "confirmed" in scope) {
-        const draft = scope.confirmed;
-        setItems((current) =>
-          current.map((item) =>
-            item.project.id === draft.project.id && item.rowVersion <= draft.rowVersion ? draft : item,
-          ),
-        );
+        setItems((current) => updateListedProject(current, scope.confirmed));
         return;
       }
-      const deleted = typeof scope === "object" && "deleted" in scope ? scope : null;
       const receipt = typeof scope === "object" && "written" in scope ? scope : null;
       if (deleted) {
         setItems((current) => current.filter((it) => it.project.id !== deleted.deleted));
         clearSelection((id) => id !== deleted.deleted);
       }
-      if (scope === "publication" || deleted?.publication) onPublication();
       const generation = ++refreshGeneration.current;
       const sessionGeneration = getSessionGeneration();
       const isCurrent = () => generation === refreshGeneration.current && sessionGeneration === getSessionGeneration();
-      // Invalidate before reading so a superseding refresh must also obtain a fresh list.
-      if (typeof scope === "object" && "membership" in scope) {
-        // The PUT receipt confirms membership even if either follow-up read fails.
-        setItems((current) =>
-          current.map((item) =>
-            item.project.id === scope.membership ? { ...item, collectionIds: scope.collectionIds } : item,
-          ),
-        );
-        setCollectionsStale(true);
-      } else if (scope === "collectionWrite") setCollectionsStale(true);
+      acceptCollectionWrite(scope);
       setLoading(true);
       setLoadError(null);
       setCollectionsError(null);
       try {
         const [projectsSettled, collectionsSettled] = await Promise.allSettled([api.myProjects(), api.myCollections()]);
         if (!isCurrent()) return;
+        if (collectionsSettled.status === "fulfilled") {
+          setCollections(collectionsSettled.value.items);
+          setCollectionsError(null);
+        } else {
+          setCollectionsError(formatUserErrorDetail(collectionsSettled.reason));
+        }
+        if (receipt && !receipt.isCurrent()) return;
         if (projectsSettled.status === "fulfilled") {
           const projectResult = projectsSettled.value;
           if (receipt && !confirmWrite(projectResult.items, receipt, reportError.current)) return;
+          if (collectionsSettled.status === "fulfilled") setCollectionsStale(false);
           const nextItems = refreshedProjects(projectResult.items, deleted?.deleted);
-          setItems(nextItems);
+          setItems((current) => mergeProjectRead(current, nextItems, "refresh"));
           setHasLoaded(true);
           setLoadError(null);
           setStaleVisibility(new Set());
-          if (collectionsSettled.status === "fulfilled") {
-            setCollections(collectionsSettled.value.items);
-            setCollectionsStale(false);
-            setCollectionsError(null);
-          } else {
-            setCollectionsError(formatUserErrorDetail(collectionsSettled.reason));
-          }
-          clearSelection((id) => nextItems.some((item) => item.project.id === id));
+          reconcileSelection(nextItems, deleted?.deleted);
           if (collectionsSettled.status === "rejected" && scope === "collection") {
             throw collectionsSettled.reason;
           }
         } else {
-          if (collectionsSettled.status === "fulfilled") {
-            setCollections(collectionsSettled.value.items);
-            setCollectionsError(null);
-          } else {
-            setCollectionsError(formatUserErrorDetail(collectionsSettled.reason));
-          }
           setLoadError(formatUserErrorDetail(projectsSettled.reason));
           handleRefreshFailure(scope, projectsSettled.reason, reportError.current);
         }
@@ -419,17 +458,13 @@ export function useProjectList({
         }
       }
     },
-    [onPublication, clearSelection],
+    [acceptCollectionWrite, onPublication, clearSelection, reconcileSelection],
   );
 
   useObservedPublication(listedItems, hasLoaded, onPublication);
 
   function updateCheckedDraft(latest: AuthorProject) {
-    setItems((current) =>
-      current.map((item) =>
-        item.project.id === latest.project.id && item.rowVersion < latest.rowVersion ? latest : item,
-      ),
-    );
+    setItems((current) => updateListedProject(current, latest));
     onNotice("项目已更新，请核对后再操作。");
   }
 
@@ -451,7 +486,7 @@ export function useProjectList({
         .map((item) => item.id);
       setCollections(updatedCollections);
       setCollectionsError(null);
-      setItems((current) => current.map((item) => (item.project.id === projectId ? { ...item, collectionIds } : item)));
+      setItems((current) => applyMembership(current, projectId, collectionIds));
     } catch (reason) {
       if (generation === refreshGeneration.current && sessionGeneration === getSessionGeneration()) {
         setCollectionsError(formatUserErrorDetail(reason));
@@ -460,53 +495,21 @@ export function useProjectList({
     }
   }
 
-  const consumeInitialSelection = useEffectEvent(() => onInitialSelectionConsumed?.());
-  const consumedSelectionNonce = useRef<number | undefined>(undefined);
   useEffect(() => {
     void refresh();
-    return () => {
-      refreshGeneration.current += 1;
-    };
   }, [refresh]);
-  useEffect(() => {
-    if (
-      initialSelectedId &&
-      (initialSelectedNonce === undefined || initialSelectedNonce !== consumedSelectionNonce.current)
-    ) {
-      consumedSelectionNonce.current = initialSelectedNonce;
-      consumeInitialSelection();
-    }
-  }, [initialSelectedId, initialSelectedNonce]);
-
-  const selected = items.find((item) => item.project.id === selectedId) ?? null;
 
   const returned = !selectedId && items.find((item) => item.project.id === returnedId);
   const pendingId =
     returned && projectState(returned).progress.includes("review") ? returned.latestSubmission?.id : null;
   usePendingSubmissionPoll(pendingId, loading, refreshGeneration, setItems, onPendingSubmissionResolved);
 
-  function recordWithdrawal(
-    entry: AuthorProject,
-    submission: NonNullable<AuthorProject["latestSubmission"]>,
-    withdrawn: Awaited<ReturnType<typeof api.withdrawSubmission>>,
-  ) {
-    const receipt = {
-      ...submission,
-      status: withdrawn.status,
-      withdrawnAt: withdrawn.withdrawnAt,
-      resolvedAt: withdrawn.withdrawnAt,
-    };
-    setItems((current) =>
-      current.map((item) =>
-        item.project.id === entry.project.id &&
-        item.rowVersion === entry.rowVersion &&
-        item.latestSubmission?.id === submission.id
-          ? { ...item, rowVersion: withdrawn.rowVersion, latestSubmission: receipt }
-          : item,
-      ),
-    );
-  }
+  const recordWithdrawal: RecordWithdrawal = (projectId, receipt) => {
+    setItems((current) => current.map((item) => afterWithdrawal(item, projectId, receipt)));
+  };
+
   function returnToList() {
+    cancelPendingOpen();
     setReturnedId(selectedId);
     setDirty(false);
     clearSelection();
@@ -514,11 +517,12 @@ export function useProjectList({
   return {
     items,
     selected,
+    projectMissing,
     selectedId,
-    initialTab,
-    initialTabNonce,
+    editorRequest,
     checkCover,
     coverControls,
+    setCollectionDialogOpen,
     dirty,
     setDirty,
     returnedId,

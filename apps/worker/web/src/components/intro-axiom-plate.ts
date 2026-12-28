@@ -121,13 +121,13 @@ export function preloadAxiomPlate(): Promise<void> {
   return inflightLoad;
 }
 
-function hash(a: number, b: number, c = 0): number {
+export function hash(a: number, b: number, c = 0): number {
   let h = (a * 374761393 + b * 668265263 + c * 2147483647) | 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
-const code = (g: number, color: number) => g * 8 + color;
+export const code = (g: number, color: number) => g * 8 + color;
 const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
 const easeOut = (v: number) => 1 - (1 - clamp01(v)) ** 3;
 const inClimax = (t: number) => t >= 1450 && t <= 1720;

@@ -7,6 +7,7 @@ import { Input } from "./input";
 /** Modal confirmation for destructive or consequential actions. Children render between description and buttons. */
 export function ConfirmDialog({
   open,
+  requestId,
   title,
   description,
   confirmLabel,
@@ -22,6 +23,7 @@ export function ConfirmDialog({
   children,
 }: {
   open: boolean;
+  requestId?: number | undefined;
   title: string;
   description?: ReactNode;
   confirmLabel: string;
@@ -86,8 +88,14 @@ export function ConfirmDialog({
             ) : null}
           </div>
         ) : null}
-        <div className="flex justify-end gap-2 px-5 py-4">
-          <Button type="button" variant="secondary" onClick={onCancel} disabled={busy}>
+        <div key={requestId} className="flex justify-end gap-2 px-5 py-4">
+          <Button
+            autoFocus={requestId !== undefined}
+            type="button"
+            variant="secondary"
+            onClick={onCancel}
+            disabled={busy}
+          >
             {cancelLabel}
           </Button>
           <Button
@@ -110,48 +118,62 @@ type ConfirmFn = (options: ConfirmOptions) => Promise<boolean>;
 const ConfirmContext = createContext<ConfirmFn | null>(null);
 
 function focusIfReachable(target: HTMLElement | null): void {
-  if (target?.isConnected && !target.closest("[inert]")) {
+  if (target?.isConnected && !target.closest('[inert], [hidden], [aria-hidden="true"]')) {
     target.focus({ preventScroll: true });
   }
 }
 
-export function ConfirmProvider({ children }: { children: ReactNode }) {
+export function ConfirmProvider({
+  children,
+  subscribeReset,
+}: {
+  children: ReactNode;
+  subscribeReset: (reset: () => void) => () => void;
+}) {
   const [active, setActive] = useState<ConfirmEntry | null>(null);
-  const controllerRef = useRef<ReturnType<typeof createConfirmController> | null>(null);
-  if (!controllerRef.current) {
-    controllerRef.current = createConfirmController(setActive);
-  }
+  const [controller] = useState(() => createConfirmController(setActive));
   const lastClosedRef = useRef<{ returnFocus: HTMLElement | null; confirmed: boolean } | null>(null);
 
-  useEffect(() => () => controllerRef.current?.cancelAll(), []);
+  useEffect(() => {
+    const reset = () => {
+      lastClosedRef.current = null;
+      controller.cancelAll();
+    };
+    const unsubscribe = subscribeReset(reset);
+    return () => {
+      unsubscribe();
+      reset();
+    };
+  }, [controller, subscribeReset]);
 
-  const confirm = useCallback<ConfirmFn>((options) => {
-    const returnFocus =
-      typeof document !== "undefined" && document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    return controllerRef.current!.request(options, returnFocus);
-  }, []);
+  const confirm = useCallback<ConfirmFn>(
+    (options) => {
+      const focus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      const opener = controller.getActive() ?? lastClosedRef.current;
+      lastClosedRef.current = null;
+      return controller.request(options, opener && focus?.closest(".confirm-dialog") ? opener.returnFocus : focus);
+    },
+    [controller],
+  );
 
-  const settle = useCallback((confirmed: boolean) => {
-    const settled = controllerRef.current?.settle(confirmed) ?? null;
-    if (settled) {
-      lastClosedRef.current = { returnFocus: settled.returnFocus, confirmed };
-    }
-  }, []);
+  function settle(confirmed: boolean) {
+    const settled = controller.settle(active, confirmed);
+    if (settled && !controller.getActive()) lastClosedRef.current = { returnFocus: settled.returnFocus, confirmed };
+  }
 
   const handleCloseAutoFocus = useCallback((event: Event) => {
-    const closed = lastClosedRef.current;
-    lastClosedRef.current = null;
-    if (!closed) return;
     event.preventDefault();
-    if (!closed.confirmed) {
-      focusIfReachable(closed.returnFocus);
-      return;
-    }
-    queueMicrotask(() => {
-      if (document.activeElement === document.body || document.activeElement === null) {
+    const closed = lastClosedRef.current;
+    if (!closed) return;
+    function restore() {
+      if (!closed || lastClosedRef.current !== closed) return;
+      lastClosedRef.current = null;
+      if (!closed.confirmed || !document.activeElement || document.activeElement === document.body) {
         focusIfReachable(closed.returnFocus);
       }
-    });
+    }
+    if (closed.confirmed) queueMicrotask(restore);
+    else restore();
   }, []);
 
   return (
@@ -159,6 +181,7 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
       {children}
       <ConfirmDialog
         open={active !== null}
+        requestId={active?.id}
         title={active?.options.title ?? ""}
         description={active?.options.description}
         confirmLabel={active?.options.confirmLabel ?? "确认"}

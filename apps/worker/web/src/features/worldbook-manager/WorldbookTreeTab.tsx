@@ -6,40 +6,35 @@ import {
   type WorldbookTreeMode,
   type WorldbookTreeNode,
 } from "@workshop/domain/worldbook-tree";
-import { BookOpen, RefreshCcw, RotateCcw, Save } from "lucide-react";
+import { BookOpen, RefreshCcw } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { formatUserErrorDetail, type UserFacingError } from "../../api";
 import { Button } from "../../components/ui/button";
 import { useConfirm } from "../../components/ui/confirm-dialog";
 import type { WorldbookBridge } from "../../lib/worldbook-bridge";
+import { knownWorldbookNames, whitespaceLabels } from "../../lib/worldbookNames";
 import { type HostWorldbooks, resolveEffectiveWorldbooks } from "../installed/scanScope";
+import { PendingToggles, ToggleFeedback } from "./LocalToggleControls";
+import { useLocalToggles } from "./useLocalToggles";
 import { WorldbookEntryInspector } from "./WorldbookEntryInspector";
 import { WorldbookFilterBar } from "./WorldbookFilterBar";
 import { type PendingImpactModalState, WorldbookImpactDialog } from "./WorldbookImpactDialog";
 import { WorldbookScopeSection, WorldbookStatusBanners } from "./WorldbookScopeSection";
 import { WorldbookTreeBranch } from "./WorldbookTreeBranch";
 import {
-  applyPendingWorldbookToggles,
-  applyWorldbookToggleResultToLocalState,
-  buildParsedWorldbookEntryMap,
   buildWorldbookLinkedSuggestions,
-  buildWorldbookPendingChanges,
-  buildWorldbookRelationCountMap,
-  buildWorldbookTogglePayload,
   collectAllTreeNodeIds,
   collectSubtreeEntryKeys,
-  countHiddenWorldbookEntries,
   filterWorldbookEntries,
-  findMultiCoreEntriesFromParsed,
+  findMultiCoreEntries,
   findNewlyBrokenIndentWarnings,
   mergeWorldbookLinkedSuggestions,
-  reconcilePendingAfterSnapshotRefresh,
+  projectToggles,
   reconcilePendingToggle,
-  resolveAvailableWorldbooks,
-  toggleSaveFeedback,
+  uniqueToggleTargets,
+  type WorldbookFilterState,
   type WorldbookOriginFilter,
-  type WorldbookStatusFilter,
   worldbookEntryKey,
+  worldbookEntryMetadata,
 } from "./worldbookManagerModel";
 
 export interface WorldbookInitialProjectFilter {
@@ -48,7 +43,6 @@ export interface WorldbookInitialProjectFilter {
   worldbook?: string | null;
   origin?: WorldbookOriginFilter;
   search?: string;
-  nonce: number;
 }
 
 export function WorldbookTreeTab({
@@ -61,57 +55,78 @@ export function WorldbookTreeTab({
   onDirtyChange,
   onHostMutated,
 }: {
-  bridge: WorldbookBridge;
+  bridge: WorldbookBridge | null;
   worldbooks: HostWorldbooks | null | undefined;
   projectTitleMap: ReadonlyMap<string, string>;
   initialProjectFilter: WorldbookInitialProjectFilter | null;
   onClearInitialProjectFilter: () => void;
   isMobile: boolean;
   onDirtyChange: (dirty: boolean) => void;
-  onHostMutated: () => void;
+  onHostMutated: (uncertain: boolean) => void;
 }) {
   const confirm = useConfirm();
-  const [snapshot, setSnapshot] = useState<WorldbookManagerSnapshot | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const busy = loading || saving;
-  const [error, setError] = useState<UserFacingError | null>(null);
-  const [saveNotice, setSaveNotice] = useState<string | null>(null);
+  const {
+    snapshot,
+    pending,
+    setPending,
+    atRead,
+    requireVerification,
+    load,
+    commit,
+    loading,
+    saving,
+    busy,
+    error,
+    setError,
+    saveNotice,
+    setSaveNotice,
+  } = useLocalToggles<WorldbookManagerSnapshot>(bridge, onDirtyChange, onHostMutated, worldbooks);
+  const effectiveBindings = worldbooks && atRead !== worldbooks ? worldbooks : (snapshot?.worldbooks ?? worldbooks);
 
-  const effectiveBindings = snapshot?.worldbooks ?? worldbooks;
-  const availableBooks = useMemo(() => resolveAvailableWorldbooks(effectiveBindings), [effectiveBindings]);
+  const availableBooks = useMemo(() => knownWorldbookNames(effectiveBindings).sort(), [effectiveBindings]);
+  // An open tree can outlive a migration. Label its entries against both
+  // catalogues without moving any pending edit to the new book.
+  const bookLabels = useMemo(() => {
+    const loaded = snapshot?.books.map((book) => book.name) ?? [];
+    const current = snapshot ? knownWorldbookNames(worldbooks) : [];
+    return whitespaceLabels([...availableBooks, ...loaded, ...current]);
+  }, [availableBooks, snapshot, worldbooks]);
   const effectiveBooks = useMemo(() => resolveEffectiveWorldbooks(effectiveBindings), [effectiveBindings]);
 
-  const [selectedBooks, setSelectedBooks] = useState<string[]>(() => resolveEffectiveWorldbooks(worldbooks));
-  const hasCustomizedBooks = useRef(false);
-
-  useEffect(() => {
-    if (!hasCustomizedBooks.current && effectiveBooks.length > 0) {
-      setSelectedBooks(effectiveBooks);
-    }
-  }, [effectiveBooks]);
+  // The picker describes the next read. Changing it never moves a pending
+  // edit to another book. An empty current binding must stay empty.
+  const [selection, setSelection] = useState<string[] | null>(null);
+  const selectedBooks = useMemo(() => {
+    if (selection === null) return effectiveBooks;
+    const available = new Set(availableBooks);
+    return selection.filter((name) => available.has(name));
+  }, [selection, availableBooks, effectiveBooks]);
+  const differentScope = useMemo(() => {
+    if (!snapshot?.books.length) return false;
+    const selected = new Set(selectedBooks);
+    return snapshot.books.length !== selected.size || snapshot.books.some(({ name }) => !selected.has(name));
+  }, [selectedBooks, snapshot]);
 
   const [treeMode, setTreeMode] = useState<WorldbookTreeMode>("merged");
-  const [search, setSearch] = useState("");
-  const [originFilter, setOriginFilter] = useState<WorldbookOriginFilter>("all");
-  const [statusFilter, setStatusFilter] = useState<WorldbookStatusFilter>("all");
-  const [projectFilter, setProjectFilter] = useState<{ id: string; title?: string } | null>(null);
-  const [showInternalAndControl, setShowInternalAndControl] = useState(false);
+  const [filters, setFilters] = useState<WorldbookFilterState>({
+    search: "",
+    origin: "all",
+    status: "all",
+    projectId: null,
+    showInternalAndControl: false,
+  });
+  const { showInternalAndControl } = filters;
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
-  const [pending, setPending] = useState<Map<string, boolean>>(() => new Map());
   const [selectedEntryRef, setSelectedEntryRef] = useState<{ bookName: string; uid: number } | null>(null);
   const [impactModal, setImpactModal] = useState<PendingImpactModalState | null>(null);
   const [checkedSuggestions, setCheckedSuggestions] = useState<Set<string>>(() => new Set());
 
-  const loadSeqRef = useRef(0);
+  useEffect(() => {
+    if (!bridge) setImpactModal(null);
+  }, [bridge]);
+
   const pendingCountRef = useRef(0);
   pendingCountRef.current = pending.size;
-
-  useEffect(() => {
-    onDirtyChange(pending.size > 0);
-  }, [pending.size, onDirtyChange]);
-
-  useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
 
   const confirmDiscardPending = useCallback(async (): Promise<boolean> => {
     const count = pendingCountRef.current;
@@ -126,36 +141,34 @@ export function WorldbookTreeTab({
   }, [confirm]);
 
   const loadSnapshot = useCallback(
-    async (booksToLoad: string[]) => {
+    async (booksToLoad: string[], intent: "refresh" | "jump" = "refresh") => {
+      if (!bridge) return;
       if (booksToLoad.length === 0) {
         setError({ message: "请至少勾选一本世界书再加载。", detail: null });
         return;
       }
-      const seq = ++loadSeqRef.current;
-      setLoading(true);
-      setError(null);
-      setSaveNotice(null);
-      try {
-        const next = await bridge.snapshotWorldbooks(booksToLoad);
-        if (seq !== loadSeqRef.current) return;
-        setSnapshot(next);
-        setPending(new Map());
+      const jump = intent === "jump";
+      if (jump) {
         setSelectedEntryRef(null);
         setImpactModal(null);
-        const built = buildWorldbookTree(next.entries, {
-          mode: treeMode,
-          hideInternal: !showInternalAndControl,
-          hideControl: !showInternalAndControl,
-        });
-        setExpandedIds(new Set(collectAllTreeNodeIds(built.roots, 0)));
-      } catch (reason) {
-        if (seq !== loadSeqRef.current) return;
-        setError(formatUserErrorDetail(reason));
-      } finally {
-        if (seq === loadSeqRef.current) setLoading(false);
       }
+      setSaveNotice(null);
+      const next = await load(() => bridge.snapshotWorldbooks(booksToLoad), jump);
+      if (!next) return;
+      setSelectedEntryRef(null);
+      setImpactModal(null);
+      if (!next.books.length && !next.failures.length) {
+        setSelection([]);
+        setError({ message: "所选世界书已不可用，请重新选择或回到工坊模组重新扫描。", detail: null });
+      }
+      const built = buildWorldbookTree(next.entries, {
+        mode: treeMode,
+        hideInternal: !showInternalAndControl,
+        hideControl: !showInternalAndControl,
+      });
+      setExpandedIds(new Set(collectAllTreeNodeIds(built.roots, 0)));
     },
-    [bridge, showInternalAndControl, treeMode],
+    [bridge, load, showInternalAndControl, treeMode, setError, setSaveNotice],
   );
 
   const handleRequestLoad = useCallback(
@@ -167,31 +180,33 @@ export function WorldbookTreeTab({
   );
 
   // Consume explicit jump from "已安装 -> 查看条目".
-  const handledFilterNonce = useRef<number | null>(null);
+  const handled = useRef<WorldbookInitialProjectFilter | null>(null);
   useEffect(() => {
-    if (busy || !initialProjectFilter || initialProjectFilter.nonce === handledFilterNonce.current) return;
-    handledFilterNonce.current = initialProjectFilter.nonce;
+    if (busy || !initialProjectFilter || initialProjectFilter === handled.current) return;
+    handled.current = initialProjectFilter;
     const filterToApply = initialProjectFilter;
     onClearInitialProjectFilter();
-    const targetBooks =
-      filterToApply.worldbook && availableBooks.includes(filterToApply.worldbook)
-        ? [filterToApply.worldbook]
-        : effectiveBooks.length > 0
-          ? effectiveBooks
-          : availableBooks.slice(0, 1);
+    // A prior snapshot cannot tell us whether a newly installed book exists.
+    // Only the host can resolve the exact name requested by the clicked row.
+    const targetBooks = filterToApply.worldbook
+      ? [filterToApply.worldbook]
+      : effectiveBooks.length > 0
+        ? effectiveBooks
+        : availableBooks.slice(0, 1);
 
     void (async () => {
       if (targetBooks.length > 0 && !(await confirmDiscardPending())) return;
-      setProjectFilter(
-        filterToApply.projectId ? { id: filterToApply.projectId, title: filterToApply.projectTitle } : null,
-      );
-      setOriginFilter(filterToApply.origin ?? "all");
-      setStatusFilter("all");
-      setSearch(filterToApply.search ?? "");
+      setFilters((prev) => ({
+        ...prev,
+        projectId: filterToApply.projectId || null,
+        projectTitle: filterToApply.projectTitle,
+        origin: filterToApply.origin ?? "all",
+        status: "all",
+        search: filterToApply.search ?? "",
+      }));
       if (targetBooks.length > 0) {
-        hasCustomizedBooks.current = true;
-        setSelectedBooks(targetBooks);
-        await loadSnapshot(targetBooks);
+        setSelection(targetBooks);
+        await loadSnapshot(targetBooks, "jump");
       }
     })();
   }, [
@@ -205,29 +220,21 @@ export function WorldbookTreeTab({
   ]);
 
   const baseEntries = snapshot?.entries ?? [];
-  const baseEntriesRef = useRef(baseEntries);
-  baseEntriesRef.current = baseEntries;
+  const targets = useMemo(() => uniqueToggleTargets(baseEntries), [baseEntries]);
 
-  // Precompute entry name parsing, relation counts, and hidden counts once per snapshot (independent of pending toggles).
-  const parsedMap = useMemo(() => buildParsedWorldbookEntryMap(baseEntries), [baseEntries]);
-  const relationCountMap = useMemo(() => buildWorldbookRelationCountMap(baseEntries), [baseEntries]);
-  const fullHiddenCounts = useMemo(() => countHiddenWorldbookEntries(baseEntries, parsedMap), [baseEntries, parsedMap]);
-
-  const effectiveEntries = useMemo(() => applyPendingWorldbookToggles(baseEntries, pending), [baseEntries, pending]);
+  const { parsedMap, relationCountMap, hidden, coreIndices } = useMemo(
+    () => worldbookEntryMetadata(baseEntries),
+    [baseEntries],
+  );
+  const { rows: effectiveEntries, changes: pendingChanges } = useMemo(
+    () => projectToggles(baseEntries, pending, targets),
+    [baseEntries, pending, targets],
+  );
+  // The picker can already point at a different book. Name the actual pending targets.
+  const pendingBooks = [...new Set(pendingChanges.map((change) => change.bookName))];
   const filteredEntries = useMemo(
-    () =>
-      filterWorldbookEntries(
-        effectiveEntries,
-        {
-          search,
-          origin: originFilter,
-          status: statusFilter,
-          projectId: projectFilter?.id ?? null,
-          showInternalAndControl,
-        },
-        parsedMap,
-      ),
-    [effectiveEntries, search, originFilter, statusFilter, projectFilter, showInternalAndControl, parsedMap],
+    () => filterWorldbookEntries(effectiveEntries, filters, parsedMap),
+    [effectiveEntries, filters, parsedMap],
   );
   const tree = useMemo(
     () =>
@@ -240,8 +247,8 @@ export function WorldbookTreeTab({
   );
 
   const multiCoreWarnings = useMemo(
-    () => findMultiCoreEntriesFromParsed(effectiveEntries, parsedMap),
-    [effectiveEntries, parsedMap],
+    () => findMultiCoreEntries(effectiveEntries, coreIndices),
+    [effectiveEntries, coreIndices],
   );
   const indentWarnings = useMemo(() => findIndentAttachWarnings(effectiveEntries), [effectiveEntries]);
   const selectedEntry = useMemo(() => {
@@ -253,33 +260,45 @@ export function WorldbookTreeTab({
     );
   }, [effectiveEntries, selectedEntryRef]);
 
-  const hasActiveSearchOrProject = Boolean(search.trim() || projectFilter);
-  const showBookBadge = treeMode === "merged" && (snapshot?.books.length ?? 0) > 1;
+  const hasActiveSearchOrProject = Boolean(filters.search.trim() || filters.projectId);
+  const showBookBadge =
+    treeMode === "merged" &&
+    Boolean(
+      snapshot &&
+        (differentScope || snapshot.books.length > 1 || snapshot.books.some((book) => bookLabels.ambiguous(book.name))),
+    );
   const selectedEntryKey = selectedEntryRef ? worldbookEntryKey(selectedEntryRef.bookName, selectedEntryRef.uid) : null;
 
-  const toggleBookChoice = useCallback((name: string) => {
-    hasCustomizedBooks.current = true;
-    setSelectedBooks((prev) => (prev.includes(name) ? prev.filter((item) => item !== name) : [...prev, name].sort()));
-  }, []);
-
-  const handleToggleEntry = useCallback((entry: WorldbookManagerEntrySummary, enabled: boolean) => {
-    setSaveNotice(null);
-    setPending((prev) =>
-      reconcilePendingToggle(baseEntriesRef.current, prev, [{ bookName: entry.bookName, uid: entry.uid, enabled }]),
+  function toggleBookChoice(name: string) {
+    setSelection(
+      selectedBooks.includes(name) ? selectedBooks.filter((item) => item !== name) : [...selectedBooks, name].sort(),
     );
-  }, []);
+  }
 
-  const handleToggleBranch = useCallback((node: WorldbookTreeNode, enabled: boolean) => {
-    setSaveNotice(null);
-    const keys = collectSubtreeEntryKeys(node);
-    setPending((prev) =>
-      reconcilePendingToggle(
-        baseEntriesRef.current,
-        prev,
-        keys.map((item) => ({ ...item, enabled })),
-      ),
-    );
-  }, []);
+  const handleToggleEntry = useCallback(
+    (entry: WorldbookManagerEntrySummary, enabled: boolean) => {
+      setSaveNotice(null);
+      setPending((prev) =>
+        reconcilePendingToggle(targets, prev, [{ bookName: entry.bookName, uid: entry.uid, enabled }]),
+      );
+    },
+    [targets, setPending, setSaveNotice],
+  );
+
+  const handleToggleBranch = useCallback(
+    (node: WorldbookTreeNode, enabled: boolean) => {
+      setSaveNotice(null);
+      const keys = collectSubtreeEntryKeys(node);
+      setPending((prev) =>
+        reconcilePendingToggle(
+          targets,
+          prev,
+          keys.map((item) => ({ ...item, enabled })),
+        ),
+      );
+    },
+    [targets, setPending, setSaveNotice],
+  );
 
   const handleToggleExpand = useCallback((id: string) => {
     setExpandedIds((prev) => {
@@ -307,60 +326,25 @@ export function WorldbookTreeTab({
     [filteredEntries, showInternalAndControl],
   );
 
-  async function commitChanges(effectivePending: ReadonlyMap<string, boolean>): Promise<void> {
-    const changes = buildWorldbookTogglePayload(baseEntries, effectivePending);
-    if (changes.length === 0 || busy) return;
-    const seq = ++loadSeqRef.current;
-    setSaving(true);
-    setError(null);
-    setSaveNotice(null);
-    try {
-      const result = await bridge.toggleWorldbooks(changes);
-      const reconciled = applyWorldbookToggleResultToLocalState(snapshot, effectivePending, result);
-      if (seq === loadSeqRef.current) {
-        const feedback = toggleSaveFeedback(result);
-        setSaveNotice(feedback.notice);
-        setError(feedback.error);
-        setSnapshot(reconciled.nextSnapshot);
-        setPending(reconciled.nextPending);
-      }
-      if (result.updated.length > 0) {
-        onHostMutated();
-      }
-      setImpactModal(null);
-      const loadedBooks = snapshot?.books.map((book) => book.name) ?? selectedBooks;
-      if (loadedBooks.length > 0) {
-        try {
-          const refreshed = await bridge.snapshotWorldbooks(loadedBooks);
-          if (seq !== loadSeqRef.current) return;
-          setSnapshot(refreshed);
-          setPending(
-            result.failures.length === 0
-              ? new Map()
-              : reconcilePendingAfterSnapshotRefresh(refreshed.entries, reconciled.nextPending),
-          );
-        } catch (refreshReason) {
-          if (seq !== loadSeqRef.current) return;
-          setError(toggleSaveFeedback(result, formatUserErrorDetail(refreshReason)).error);
-        }
-      }
-    } catch (reason) {
-      if (seq !== loadSeqRef.current) return;
-      setImpactModal(null);
-      setPending(new Map(effectivePending));
-      const error = formatUserErrorDetail(reason);
-      setError({ ...error, message: `${error.message} 请展开「世界书范围」，点击「刷新所选世界书」核对最新状态。` });
-    } finally {
-      setSaving(false);
-    }
+  async function commitChanges(edits: ReadonlyMap<string, boolean>) {
+    if (!snapshot || !bridge || busy) return;
+    const changes = edits === pending ? pendingChanges : projectToggles(baseEntries, edits, targets).changes;
+    if (!changes.length) return;
+    await commit(
+      edits,
+      () => bridge.toggleWorldbooks(changes),
+      () => bridge.snapshotWorldbooks(snapshot.books.map((book) => book.name)),
+      [...new Set(changes.map((change) => change.bookName))],
+      bookLabels,
+    );
+    setImpactModal(null);
   }
 
   function handleRequestSave(): void {
-    const pendingChanges = buildWorldbookPendingChanges(baseEntries, pending);
     if (pendingChanges.length === 0) return;
     setError(null);
     const impact = evaluateWorldbookToggleImpact(baseEntries, pendingChanges);
-    const brokenIndents = findNewlyBrokenIndentWarnings(baseEntries, pending);
+    const brokenIndents = findNewlyBrokenIndentWarnings(baseEntries, indentWarnings);
     const hasWarnings =
       impact.protectedCoreDisabled.length > 0 ||
       impact.multiCoreEnabled.length > 0 ||
@@ -370,7 +354,7 @@ export function WorldbookTreeTab({
       void commitChanges(pending);
       return;
     }
-    const suggestions = buildWorldbookLinkedSuggestions(impact, brokenIndents, baseEntries, pending);
+    const suggestions = buildWorldbookLinkedSuggestions(impact, brokenIndents, targets, pending);
     setCheckedSuggestions(new Set());
     setImpactModal({ impact, brokenIndents, suggestions });
   }
@@ -378,7 +362,7 @@ export function WorldbookTreeTab({
   function handleConfirmImpactSave(): void {
     if (!impactModal) return;
     const effectivePending = mergeWorldbookLinkedSuggestions(
-      baseEntries,
+      targets,
       pending,
       impactModal.suggestions,
       checkedSuggestions,
@@ -386,31 +370,39 @@ export function WorldbookTreeTab({
     void commitChanges(effectivePending);
   }
 
+  if (!bridge && !snapshot) return null;
   return (
-    <div className="flex min-w-0 flex-col gap-4">
+    <div className="flex min-w-0 flex-col gap-4 [overflow-wrap:anywhere]">
       <WorldbookScopeSection
+        bookLabels={bookLabels}
         snapshot={snapshot}
         effectiveBindings={effectiveBindings}
         availableBooks={availableBooks}
         effectiveBooks={effectiveBooks}
         selectedBooks={selectedBooks}
         loading={loading}
-        saving={saving}
-        onSelectEffective={() => {
-          hasCustomizedBooks.current = false;
-          setSelectedBooks(effectiveBooks);
-        }}
-        onSelectAll={() => {
-          hasCustomizedBooks.current = true;
-          setSelectedBooks([...availableBooks]);
-        }}
+        saving={saving || !bridge}
+        onSelectEffective={() => setSelection(null)}
+        onSelectAll={() => setSelection(availableBooks)}
         onToggleBook={toggleBookChoice}
         onLoad={() => void handleRequestLoad(selectedBooks)}
       />
 
+      {differentScope && snapshot ? (
+        <p role="status" className="m-0 max-h-[min(7rem,22dvh)] overflow-y-auto text-compact text-warning">
+          当前编辑的世界书：{snapshot.books.map(({ name }) => bookLabels.display(name)).join("、")}
+          。勾选的范围将在加载后生效。
+        </p>
+      ) : null}
+
+      {targets.size !== baseEntries.length ? (
+        <p role="status" className="m-0 text-compact text-warning">
+          同一本书内编号重复的条目无法安全切换，请在酒馆核对后刷新。
+        </p>
+      ) : null}
+      <ToggleFeedback error={error} saveNotice={saveNotice} />
       <WorldbookStatusBanners
-        error={error}
-        saveNotice={saveNotice}
+        bookLabels={bookLabels}
         snapshot={snapshot}
         multiCoreWarnings={multiCoreWarnings}
         indentWarnings={indentWarnings}
@@ -437,41 +429,30 @@ export function WorldbookTreeTab({
       ) : (
         <>
           {pending.size > 0 ? (
-            <section
-              aria-label="待保存的世界书改动"
-              className="sticky top-[calc(var(--header-height)_+_8px)] z-20 flex flex-wrap items-center justify-between gap-2 rounded-[10px] border border-accent bg-surface-raised px-4 py-2.5 shadow-lg"
+            <PendingToggles
+              label="待保存的世界书改动"
+              busy={busy}
+              saving={saving}
+              onUndo={() => setPending(new Map())}
+              onSave={handleRequestSave}
             >
-              <span className="text-compact font-medium text-accent-strong">
-                待保存 {pending.size} 项开关改动（确认后写入酒馆）
-              </span>
-              <div className="flex flex-wrap items-center gap-2">
-                <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => setPending(new Map())}>
-                  <RotateCcw className="size-3.5" aria-hidden="true" />
-                  撤销改动
-                </Button>
-                <Button type="button" size="sm" variant="default" disabled={busy} onClick={handleRequestSave}>
-                  <Save className="size-3.5" aria-hidden="true" />
-                  {saving ? "保存中…" : "确认保存"}
-                </Button>
-              </div>
-            </section>
+              待保存 {pending.size} 项开关改动（确认后写入酒馆）
+              {pendingBooks.length > 0 ? (
+                <span className="block max-h-[min(7rem,22dvh)] overflow-y-auto">
+                  {pendingBooks.some(bookLabels.ambiguous) ? "涉及同名世界书" : "将写入世界书"}：
+                  {pendingBooks.map(bookLabels.display).join("、")}
+                </span>
+              ) : null}
+            </PendingToggles>
           ) : null}
 
           <WorldbookFilterBar
             treeMode={treeMode}
             onSwitchTreeMode={switchTreeMode}
-            search={search}
-            onSearchChange={setSearch}
-            originFilter={originFilter}
-            onOriginFilterChange={setOriginFilter}
-            statusFilter={statusFilter}
-            onStatusFilterChange={setStatusFilter}
-            showInternalAndControl={showInternalAndControl}
-            onShowInternalChange={setShowInternalAndControl}
-            hiddenCount={fullHiddenCounts.internal + fullHiddenCounts.control}
-            projectFilter={projectFilter}
+            filters={filters}
+            onChange={(patch) => setFilters((prev) => ({ ...prev, ...patch }))}
+            hiddenCount={hidden.internal + hidden.control}
             projectTitleMap={projectTitleMap}
-            onClearProjectFilter={() => setProjectFilter(null)}
             stats={tree.stats}
             onExpandAll={() => setExpandedIds(new Set(collectAllTreeNodeIds(tree.roots)))}
             onCollapseAll={() => setExpandedIds(new Set())}
@@ -486,7 +467,9 @@ export function WorldbookTreeTab({
               ) : (
                 tree.roots.map((root) => (
                   <WorldbookTreeBranch
+                    bookLabels={bookLabels}
                     key={root.id}
+                    targets={targets}
                     node={root}
                     expandedIds={expandedIds}
                     forceExpand={hasActiveSearchOrProject}
@@ -506,11 +489,12 @@ export function WorldbookTreeTab({
             </div>
 
             <WorldbookEntryInspector
+              bookLabels={bookLabels}
               entry={selectedEntry}
-              effectiveEnabled={selectedEntry?.enabled ?? false}
               bridge={bridge}
               projectTitleMap={projectTitleMap}
               mobile={isMobile}
+              onEntryChanged={requireVerification}
               onClose={() => setSelectedEntryRef(null)}
             />
           </div>
@@ -518,6 +502,7 @@ export function WorldbookTreeTab({
       )}
 
       <WorldbookImpactDialog
+        bookLabels={bookLabels}
         impactModal={impactModal}
         checkedSuggestions={checkedSuggestions}
         saving={busy}

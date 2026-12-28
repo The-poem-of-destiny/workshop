@@ -2,7 +2,6 @@ import { validateProjectContent } from "@workshop/domain";
 import { describe, expect, it } from "vitest";
 import { loadRegexAsset, mergedRegexUpload } from "../web/src/features/projects/authoring/preview";
 import {
-  draftFileErrorBlockReason,
   formatRegexBatchPickError,
   regexReplacementNotice,
   regexUploadBlockReason,
@@ -48,31 +47,15 @@ describe("authoring regex container loading and upload serialization", () => {
 });
 
 describe("authoring regex partial-failure blocking and replacement notice", () => {
-  it("blocks regex upload and draft submission whenever partial batch pick errors are unresolved", () => {
+  it("blocks regex upload whenever partial batch pick errors are unresolved", () => {
     const partialError = formatRegexBatchPickError(5, 4, ["bad.json：不是有效的 JSON"]);
     expect(partialError).toContain("5 个文件");
     expect(partialError).toContain("1 个读取失败");
 
     expect(regexUploadBlockReason({ regexError: partialError, hasPendingRegex: true })).toBeTruthy();
-    expect(
-      draftFileErrorBlockReason({
-        worldbookError: null,
-        regexError: partialError,
-        startError: null,
-        hasPendingRegex: true,
-      }),
-    ).toBeTruthy();
 
     // Once resolved/dismissed, blocking clears.
     expect(regexUploadBlockReason({ regexError: null, hasPendingRegex: true })).toBeNull();
-    expect(
-      draftFileErrorBlockReason({
-        worldbookError: null,
-        regexError: null,
-        startError: null,
-        hasPendingRegex: true,
-      }),
-    ).toBeNull();
   });
 
   it("warns about full replacement only when saved regexes exist alongside pending new regexes", () => {

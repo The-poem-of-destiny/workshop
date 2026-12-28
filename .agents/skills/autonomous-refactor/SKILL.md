@@ -56,7 +56,7 @@ description: Use when an agent must independently plan, execute, verify, or resu
 
 参见决策记录 [`ai-native-architecture-and-verification-convergence.md`](../../notes/implemented/ai-native-architecture-and-verification-convergence.md)：
 
-- **深模块优于微文件**：将内聚业务逻辑保留在单一 300–1,000 行文件中，不把 20–50 行私有逻辑强拆到碎文件或纯转发包装层；触及已有 1–50 行碎文件时可就地合并，不做无痛点的全仓大合并。
+- **按变化原因划分模块**　参考 [ai-native-architecture](../ai-native-architecture/SKILL.md)，共同变化的私有逻辑尽量放在一起，删掉纯转发层。拆分前说明它能隔离哪项决策、生命周期或失败恢复。
 - **控制跨文件跳数与显式组装**：坚持入口显式接线、纯数据 + 判别联合类型 + 边界解析（Parse, Don't Validate），不引入隐式 DI/反射魔法，不新建无意义的 `index.ts` 桶文件；同时尊重 `check-data-boundary.mjs` 的安全隔离边界。
 - **护栏注入修复指令**：新加架构检查报错须附带 `REMEDIATION:` 可执行修复动作，缩短 Agent 验证闭环。
 
@@ -76,7 +76,7 @@ description: Use when an agent must independently plan, execute, verify, or resu
 
 写代码前先建立 oracle。没有 oracle 时，规范就是 oracle；有旧系统时，旧系统只是**部分 oracle**。
 
-至少产出（保存在 `<TASK_DIR>/` 或指定参考位置）：
+按实际触及的边界选取证据，保存在 `<TASK_DIR>/` 或指定参考位置。纯界面改动记录入口、状态有效期、离开保护和失败恢复。涉及接口、权限或存储时补齐对应项目。
 
 - 路由矩阵：method、path、auth、角色、可见性、输入、输出、错误码、缓存头。
 - 权限矩阵：匿名 / 登录 / 作者 / 审核者 / owner 分别能做什么。
@@ -87,7 +87,7 @@ description: Use when an agent must independently plan, execute, verify, or resu
 
 样本只覆盖“产品语义”，不覆盖旧实现的偶然行为。旧系统有 bug 时，以已确认的决策记录为准。
 
-完成条件：路由矩阵、权限矩阵、数据清单、已知缺陷清单与带引用证据的删除清单均已落盘，且无未决的产品语义冲突。
+完成前核对所有适用证据已落盘，已知缺陷与预期行为能区分，删除候选有引用证据，产品语义冲突已解决。
 
 ## 3. 冻结规范
 
@@ -116,9 +116,8 @@ identity → projects read → catalog/search → install/files
 
 - 输入/输出契约
 - 涉及文件与**禁止修改**文件
-- 数据表与查询预算
-- 权限矩阵
-- 失败语义
+- 涉及存储时列数据表与查询预算，涉及权限时列权限矩阵
+- 失败语义与恢复边界
 - 验收命令
 - 回滚方式
 

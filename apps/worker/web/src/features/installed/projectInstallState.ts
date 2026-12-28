@@ -1,5 +1,5 @@
 import type { InstallInstance, InstallScan, ProjectSummary } from "@workshop/contracts";
-import { hasPublishedUpdate, isInstalledVersionUnknown } from "./version-match";
+import { installedVersionState } from "./version-match";
 
 export type InstallState =
   | "notInstalled"
@@ -48,15 +48,21 @@ export function createInstallationStateLookup(
     if (item.projectId) ambiguousProjects.add(item.projectId);
   }
   const incomplete = Boolean(scan?.failures.length);
-  return (project: ProjectVersion): InstallState => {
-    const instances = byProject.get(project.id);
-    const hasAmbiguous = ambiguousProjects.has(project.id);
-    if (!instances) return hasAmbiguous ? "needsRepair" : "notInstalled";
-    if (hasAmbiguous) return "needsRepair";
-    if (instances.some((instance) => hasPublishedUpdate(instance, project))) return "updateAvailable";
-    if (instances.some((instance) => instance.state === "localChanged")) return "localChanged";
-    if (instances.some(isInstalledVersionUnknown)) return "versionUnknown";
-    if (incomplete || instances.some((instance) => instance.state === "baselineUnknown")) return "scanIncomplete";
-    return "upToDate";
-  };
+  const empty: readonly InstallInstance[] = [];
+  const copiesFor = (id: string) => byProject.get(id) ?? empty;
+  function installationState(project: ProjectVersion): InstallState {
+    if (ambiguousProjects.has(project.id)) return "needsRepair";
+    const instances = copiesFor(project.id);
+    if (!instances.length) return "notInstalled";
+    let state: InstallState = incomplete ? "scanIncomplete" : "upToDate";
+    for (const instance of instances) {
+      const version = installedVersionState(instance, project);
+      if (version === "update") return "updateAvailable";
+      if (instance.state === "localChanged") state = "localChanged";
+      else if (version === "unknown" && state !== "localChanged") state = "versionUnknown";
+      else if (instance.state === "baselineUnknown" && state === "upToDate") state = "scanIncomplete";
+    }
+    return state;
+  }
+  return { installationState, copiesFor };
 }

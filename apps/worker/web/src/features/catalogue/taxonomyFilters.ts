@@ -1,4 +1,10 @@
-import { MAX_SELECTED_TAGS, PROJECT_TYPES, type ProjectType } from "@workshop/domain";
+import {
+  MAX_SELECTED_TAGS,
+  PRESET_TAG_GROUPS,
+  PROJECT_TYPES,
+  type ProjectType,
+  presetTagGroup,
+} from "@workshop/domain";
 
 export type TaxonomyFilters = {
   projectTypes: ProjectType[];
@@ -7,7 +13,7 @@ export type TaxonomyFilters = {
   tagLimitMessage: string | null;
 };
 
-type TaxonomyAction =
+export type TaxonomyAction =
   | { type: "primary"; values: readonly ProjectType[] }
   | { type: "contained"; value: boolean }
   | { type: "addTags"; values: readonly string[] }
@@ -24,15 +30,30 @@ export const emptyTaxonomy: TaxonomyFilters = {
 
 export function taxonomyFilters(state: TaxonomyFilters, action: TaxonomyAction): TaxonomyFilters {
   if (action.type === "clear") return emptyTaxonomy;
-  if (action.type === "primary") {
-    const normalized = PROJECT_TYPES.filter((type) => action.values.includes(type));
-    return { ...state, projectTypes: state.includeContained ? normalized : normalized.slice(0, 1) };
-  }
-  if (action.type === "contained") {
+  if (action.type === "primary" || action.type === "contained") {
+    const includeContained = action.type === "contained" ? action.value : state.includeContained;
+    const requested = action.type === "primary" ? action.values : state.projectTypes;
+    const normalized = PROJECT_TYPES.filter((type) => requested.includes(type));
+    const projectTypes = includeContained ? normalized : normalized.slice(0, 1);
+    const narrow =
+      projectTypes.length && (action.type === "primary" || projectTypes.length < state.projectTypes.length);
+    const tags = narrow
+      ? state.tags.filter(
+          (tag) =>
+            !presetTagGroup(tag) ||
+            PRESET_TAG_GROUPS.some(
+              (group) =>
+                group.tags.includes(tag) &&
+                (!group.projectTypes.length || group.projectTypes.some((type) => projectTypes.includes(type))),
+            ),
+        )
+      : state.tags;
     return {
       ...state,
-      includeContained: action.value,
-      projectTypes: action.value ? state.projectTypes : state.projectTypes.slice(0, 1),
+      projectTypes,
+      includeContained,
+      tags,
+      tagLimitMessage: tags.length < state.tags.length ? null : state.tagLimitMessage,
     };
   }
   if (action.type === "removeTag" || (action.type === "toggleTag" && state.tags.includes(action.value.trim()))) {

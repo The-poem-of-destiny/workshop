@@ -1,4 +1,3 @@
-import { clsx } from "clsx";
 import { type PointerEvent as ReactPointerEvent, useCallback, useEffect, useRef, useState } from "react";
 import {
   computeDragScrollTop,
@@ -10,7 +9,6 @@ import {
   type LongcatLayout,
 } from "./longcatScrollbarMath";
 
-const DESKTOP_FINE_POINTER_QUERY = "(hover: hover) and (pointer: fine) and (min-width: 769px)";
 const SCROLL_IDLE_DELAY_MS = 220;
 const MIN_PRESS_VISUAL_MS = 180;
 
@@ -19,29 +17,6 @@ interface DragSession {
   startClientY: number;
   startLocalHeadTop: number;
   captureTarget: HTMLElement | null;
-}
-
-function useDesktopFinePointer(active: boolean): boolean {
-  const [matches, setMatches] = useState<boolean>(() => {
-    if (!active || typeof window === "undefined" || typeof window.matchMedia !== "function") {
-      return false;
-    }
-    return window.matchMedia(DESKTOP_FINE_POINTER_QUERY).matches;
-  });
-
-  useEffect(() => {
-    if (!active || typeof window === "undefined" || typeof window.matchMedia !== "function") {
-      setMatches(false);
-      return;
-    }
-    const media = window.matchMedia(DESKTOP_FINE_POINTER_QUERY);
-    setMatches(media.matches);
-    const onChange = (event: MediaQueryListEvent) => setMatches(event.matches);
-    media.addEventListener("change", onChange);
-    return () => media.removeEventListener("change", onChange);
-  }, [active]);
-
-  return matches;
 }
 
 function setGlobalDraggingCursor(active: boolean): void {
@@ -79,11 +54,6 @@ function isViewportScrollLocked(): boolean {
   return document.body?.hasAttribute("data-scroll-locked") ?? false;
 }
 
-interface LongcatViewportScrollbarProps {
-  className?: string;
-  disabled?: boolean;
-}
-
 interface StaticLayerGeometry {
   catWidth: number;
   headHeight: number;
@@ -92,13 +62,7 @@ interface StaticLayerGeometry {
   feetTop: number;
 }
 
-/**
- * Full-viewport longcat scrollbar mounted once in the application shell.
- * Activates only on desktop fine-pointer viewports (>= 769px) and degrades
- * cleanly to the native scrollbar on touch/mobile, very short windows, or when disabled.
- */
-export function LongcatViewportScrollbar({ className, disabled = false }: LongcatViewportScrollbarProps) {
-  const desktopEnabled = useDesktopFinePointer(!disabled);
+export function LongcatViewportScrollbar() {
   const [canFit, setCanFit] = useState<boolean>(true);
 
   const trackRef = useRef<HTMLDivElement | null>(null);
@@ -117,11 +81,9 @@ export function LongcatViewportScrollbar({ className, disabled = false }: Longca
   const dragStartedAtRef = useRef<number>(0);
   const rafIdRef = useRef<number | null>(null);
 
-  const viewportActive = desktopEnabled && canFit;
-
   useEffect(() => {
     if (typeof document === "undefined") return;
-    if (viewportActive) {
+    if (canFit) {
       document.documentElement.dataset.longcatViewport = "enabled";
     } else {
       delete document.documentElement.dataset.longcatViewport;
@@ -129,7 +91,7 @@ export function LongcatViewportScrollbar({ className, disabled = false }: Longca
     return () => {
       delete document.documentElement.dataset.longcatViewport;
     };
-  }, [viewportActive]);
+  }, [canFit]);
 
   const endDrag = useCallback(() => {
     const session = dragSessionRef.current;
@@ -271,13 +233,6 @@ export function LongcatViewportScrollbar({ className, disabled = false }: Longca
   }, []);
 
   useEffect(() => {
-    if (!desktopEnabled) {
-      endDrag();
-      lastStaticRef.current = null;
-      lastCanFitRef.current = null;
-      return;
-    }
-
     const onScroll = () => {
       markScrolling();
       scheduleSync();
@@ -332,11 +287,9 @@ export function LongcatViewportScrollbar({ className, disabled = false }: Longca
       }
       lastStaticRef.current = null;
     };
-  }, [desktopEnabled, endDrag, markScrolling, scheduleSync, syncNow]);
+  }, [endDrag, markScrolling, scheduleSync, syncNow]);
 
   useEffect(() => {
-    if (!desktopEnabled) return;
-
     const onWindowPointerMove = (event: PointerEvent) => {
       const session = dragSessionRef.current;
       if (!session || session.pointerId !== event.pointerId) return;
@@ -387,7 +340,7 @@ export function LongcatViewportScrollbar({ className, disabled = false }: Longca
       window.removeEventListener("pointercancel", onWindowPointerEnd);
       window.removeEventListener("blur", onWindowBlur);
     };
-  }, [desktopEnabled, endDrag, markScrolling, scheduleSync]);
+  }, [endDrag, markScrolling, scheduleSync]);
 
   const startDrag = useCallback((event: ReactPointerEvent<HTMLElement>, startLocalHeadTop: number) => {
     const captureTarget = event.currentTarget;
@@ -451,18 +404,13 @@ export function LongcatViewportScrollbar({ className, disabled = false }: Longca
     [markScrolling, startDrag, syncNow],
   );
 
-  if (!desktopEnabled) return null;
-
   return (
     <div
       ref={trackRef}
       data-longcat-track=""
       aria-hidden="true"
       onPointerDown={handleTrackPointerDown}
-      className={clsx(
-        "longcat-scrollbar-track fixed inset-y-0 right-0 z-[45] w-[52px] select-none touch-none opacity-0 transition-opacity duration-150",
-        className,
-      )}
+      className="longcat-scrollbar-track fixed inset-y-0 right-0 z-[45] w-[52px] select-none touch-none opacity-0 transition-opacity duration-150"
       style={{
         contain: "layout style",
         visibility: "hidden",

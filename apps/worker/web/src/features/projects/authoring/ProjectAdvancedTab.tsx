@@ -1,4 +1,3 @@
-import type { AuthorTokenEstimateContract } from "@workshop/contracts";
 import type { WorldbookEntryTokenSummary, WorldbookTokenEstimate } from "@workshop/domain";
 import { clsx } from "clsx";
 import type { Dispatch, SetStateAction } from "react";
@@ -20,7 +19,6 @@ export function ProjectAdvancedTab({
   creating = false,
   variablePreview,
   onRetryVariables,
-  previousEstimate,
   systemTokenEstimate,
   worldbookEntries,
   worldbookPending,
@@ -38,7 +36,6 @@ export function ProjectAdvancedTab({
   creating?: boolean;
   variablePreview?: VariableDeclarationPreview | null;
   onRetryVariables?: () => void;
-  previousEstimate?: AuthorTokenEstimateContract | null;
   systemTokenEstimate?: WorldbookTokenEstimate | null;
   worldbookEntries?: readonly WorldbookEntryTokenSummary[];
   worldbookPending?: boolean;
@@ -199,7 +196,7 @@ export function ProjectAdvancedTab({
             idPrefix={creating ? "create" : "editor"}
             value={form.authorTokenEstimate}
             disabled={disabled}
-            previousEstimate={previousEstimate}
+            estimate={feedback.estimate}
             systemEstimate={systemTokenEstimate}
             worldbookEntries={worldbookEntries}
             wholeTarget={inlineWholeEstimate}

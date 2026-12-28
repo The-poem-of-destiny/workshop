@@ -61,7 +61,10 @@ function makeWideScopeWarning(finding: CheckerFinding): WideScopeWarningItem | n
   };
   const risk = classifyVariableWriteRisk(candidate);
   if (!risk) return null;
-  const canConfirm = risk.tier !== "red" && finding.riskEvidence?.variableDeclarationAction === "confirm_wide_scope";
+  const canConfirm =
+    risk.tier !== "red" &&
+    (finding.riskEvidence?.variableDeclarationAction === "confirm_wide_scope" ||
+      finding.riskEvidence?.wideScopeTier !== "red");
   return {
     key: variableEntryKey(candidate),
     scope: target.scope,

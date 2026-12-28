@@ -1,21 +1,18 @@
 import { Megaphone, ShieldAlert } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import type { MeResponse, SiteSettings, UserFacingError } from "../api";
+import type { MeResponse, UserFacingError } from "../api";
 import { DiagnosticDetails } from "../components/ui/diagnostic-details";
 import { RequestIdBadge } from "../components/ui/error-state";
-import { copyToClipboard } from "../lib/clipboard";
-import { parseSiteContent } from "../lib/siteContent";
+import { useCopyFeedback } from "../hooks/useCopyFeedback";
 import { WorkshopLink } from "../lib/WorkshopLink";
 import type { useWorkshopNavigation } from "./useWorkshopNavigation";
 import type { useWorkshopSession } from "./useWorkshopSession";
 
 export function WorkshopMessages({
-  site: home,
+  announcement,
+  communityInviteUrl,
   view,
   error,
-  errorDetail,
-  errorRequestId,
   dismissError,
   authInviteHint,
   pendingPolicyUser,
@@ -26,11 +23,10 @@ export function WorkshopMessages({
   cancelLogin,
   setNotice,
 }: {
-  site: SiteSettings | null;
+  announcement: string;
+  communityInviteUrl: string;
   view: ReturnType<typeof useWorkshopNavigation>["view"];
-  error: string | null;
-  errorDetail?: string | null;
-  errorRequestId?: string | null;
+  error: UserFacingError | null;
   dismissError: () => void;
   authInviteHint?: boolean;
   pendingPolicyUser?: MeResponse["user"] | null;
@@ -39,25 +35,9 @@ export function WorkshopMessages({
   retrySession: () => void;
   cancelLogin: () => void;
   loginFallback: ReturnType<typeof useWorkshopSession>["loginFallback"];
-  setNotice: (message: string | null) => void;
+  setNotice: (message: string) => void;
 }) {
-  const { communityInviteUrl, announcement } = parseSiteContent(home);
-  const [copiedLoginFallback, setCopiedLoginFallback] = useState(false);
-  const copyResetTimer = useRef<number | null>(null);
-  useEffect(() => {
-    void loginFallback;
-    setCopiedLoginFallback(false);
-    if (copyResetTimer.current !== null) {
-      window.clearTimeout(copyResetTimer.current);
-      copyResetTimer.current = null;
-    }
-  }, [loginFallback]);
-  useEffect(
-    () => () => {
-      if (copyResetTimer.current !== null) window.clearTimeout(copyResetTimer.current);
-    },
-    [],
-  );
+  const { copy, copyState } = useCopyFeedback(loginFallback);
   const hasFloating = Boolean(error || sessionError || loginFallback !== null);
   const portalTarget = typeof document !== "undefined" ? document.body : null;
 
@@ -109,7 +89,7 @@ export function WorkshopMessages({
                 >
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-x-3.5 gap-y-1.5">
-                      <span className="[overflow-wrap:anywhere]">{error}</span>
+                      <span className="[overflow-wrap:anywhere]">{error.message}</span>
                       {authInviteHint ? (
                         <WorkshopLink
                           className="font-semibold text-accent-strong underline underline-offset-3"
@@ -119,8 +99,8 @@ export function WorkshopMessages({
                         </WorkshopLink>
                       ) : null}
                     </div>
-                    <RequestIdBadge requestId={errorRequestId} tone="danger" />
-                    <DiagnosticDetails detail={errorDetail} tone="danger" />
+                    <RequestIdBadge requestId={error.requestId} tone="danger" />
+                    <DiagnosticDetails detail={error.detail} tone="danger" />
                   </div>
                   <button
                     type="button"
@@ -160,21 +140,13 @@ export function WorkshopMessages({
                         type="button"
                         className="flex-none cursor-pointer rounded-md border border-accent/45 bg-accent/16 px-2.5 py-1 text-compact text-ink hover:bg-accent/28"
                         onClick={() => {
-                          void copyToClipboard(loginFallback).then((copied) => {
-                            if (!copied) {
+                          void copy(loginFallback).then((copied) => {
+                            if (copied === false)
                               setNotice("自动复制失败，请长按或右键「打开 Discord 登录页」手动复制链接。");
-                              return;
-                            }
-                            setCopiedLoginFallback(true);
-                            if (copyResetTimer.current !== null) window.clearTimeout(copyResetTimer.current);
-                            copyResetTimer.current = window.setTimeout(() => {
-                              copyResetTimer.current = null;
-                              setCopiedLoginFallback(false);
-                            }, 2000);
                           });
                         }}
                       >
-                        {copiedLoginFallback ? "已复制" : "复制链接"}
+                        {copyState === "copied" ? "已复制" : "复制链接"}
                       </button>
                     </>
                   ) : (

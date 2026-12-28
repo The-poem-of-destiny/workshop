@@ -18,15 +18,9 @@ export type PreviewData = ProjectPreview;
 export type PreviewEntry = PreviewData["entries"][number];
 export type WorldbookBehavior = Extract<NonNullable<PreviewEntry["behavior"]>, { kind: "worldbook" }>;
 
-export const PREVIEW_KINDS: readonly PreviewKind[] = ["worldbook", "regex", "start"];
+import { PREVIEW_KINDS } from "./projectKinds";
 export const VERSION_DRIFT_ERROR = "项目版本已更新，请重新打开项目详情。";
 export const PREVIEW_NUM_FMT = new Intl.NumberFormat("zh-CN");
-
-export const PREVIEW_KIND_META: Record<PreviewKind, { label: string; unit: string }> = {
-  worldbook: { label: "世界书", unit: "条" },
-  regex: { label: "正则", unit: "条" },
-  start: { label: "开局设定", unit: "项" },
-};
 
 export interface WorldbookEntryMeta {
   entry: PreviewEntry;
@@ -44,10 +38,7 @@ export interface WorldbookGroup {
 }
 
 export function defaultPreviewKind(entries: ProjectSummary["entries"]): PreviewKind {
-  if (entries.worldbook > 0) return "worldbook";
-  if (entries.regex > 0) return "regex";
-  if (entries.start > 0) return "start";
-  return "worldbook";
+  return PREVIEW_KINDS.find((kind) => entries[kind] > 0) ?? "worldbook";
 }
 
 export function formatPreviewEntryName(
@@ -61,13 +52,17 @@ export function formatPreviewEntryName(
   return entry.name || "未命名条目";
 }
 
+export function worldbookStrategy(behavior: WorldbookBehavior | null) {
+  return (
+    behavior?.strategy ?? (behavior?.constant === true ? "constant" : behavior?.constant === false ? "selective" : null)
+  );
+}
+
 function resolveLamp(behavior: WorldbookBehavior | null): {
   kind: "constant" | "selective" | "vectorized";
   label: string;
 } {
-  const strategy =
-    behavior?.strategy ??
-    (behavior?.constant === true ? "constant" : behavior?.constant === false ? "selective" : null);
+  const strategy = worldbookStrategy(behavior);
   if (strategy === "constant") return { kind: "constant", label: "蓝灯" };
   if (strategy === "vectorized") return { kind: "vectorized", label: "向量" };
   return { kind: "selective", label: "绿灯" };

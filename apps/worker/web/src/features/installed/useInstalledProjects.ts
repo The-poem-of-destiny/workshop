@@ -1,22 +1,23 @@
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { WORKSHOP_LIMITS } from "@workshop/domain";
+import { useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { api, getSessionGeneration, type ProjectSummary, subscribeSessionChange } from "../../api";
 import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
 import {
   hasUsableAuthorTokenEstimate,
   readAuthorTokenEstimateCache,
-  resolveInstanceAuthorTokenEstimate,
   writeCachedAuthorTokenEstimates,
 } from "./authorTokenEstimateCache";
-import type { InstalledItem } from "./Installed";
+import { type InstalledItem, installedFilters, installedItem } from "./installedStats";
 import type { HostContext } from "./useHostConnection";
-import { hasPublishedUpdate, isInstalledVersionCurrent } from "./version-match";
 
 const EMPTY_INSTANCES: InstalledItem["instance"][] = [];
 
-type InstalledProjectsOptions = HostContext | null;
-export function useInstalledProjects(context: InstalledProjectsOptions, enabled: boolean) {
-  const [installedProjects, setInstalledProjects] = useState<Record<string, ProjectSummary | null | undefined>>({});
-  const [installedFailed, setInstalledFailed] = useState<Record<string, true>>({});
+type Metadata = { project?: ProjectSummary | null; failed?: true };
+export function useInstalledProjects(context: HostContext | null, enabled: boolean) {
+  const [{ rows: registry, revision }, setRegistry] = useState(() => ({
+    rows: new Map<string, Metadata>(),
+    revision: 0,
+  }));
   const [installedReload, setInstalledReload] = useState(0);
   const [installedLoading, setInstalledLoading] = useState(false);
   const checkRequested = useRef(false);
@@ -28,113 +29,82 @@ export function useInstalledProjects(context: InstalledProjectsOptions, enabled:
     void installedReload;
     // A session change invalidates pending responses even if the installed registry is unchanged.
     void sessionGeneration;
-    if (!context?.connected) {
-      invalidate();
-      setInstalledProjects({});
-      setInstalledFailed({});
-      setInstalledLoading(false);
-      return;
-    }
-    if (!enabled && !checkRequested.current) {
+    if (context?.connected && !enabled && !checkRequested.current) {
       setInstalledLoading(false);
       return;
     }
     const ids = JSON.parse(registryKey) as string[];
-    if (ids.length === 0) {
+    setRegistry((prev) => ({ rows: new Map(), revision: prev.revision + 1 }));
+    if (!context?.connected || !ids.length) {
       invalidate();
-      setInstalledProjects({});
-      setInstalledFailed({});
       setInstalledLoading(false);
       return;
     }
     checkRequested.current = false;
     const req = begin();
     setInstalledLoading(true);
-    setInstalledProjects({});
-    setInstalledFailed({});
-    const batches: string[][] = [];
-    for (let index = 0; index < ids.length; index += 50) batches.push(ids.slice(index, index + 50));
-    void Promise.all(
-      batches.map(async (batch) => {
-        try {
-          const result = await api.projectsByIds(batch);
-          if (!req.isCurrent()) return;
-          setInstalledProjects((previous) => ({
-            ...previous,
-            ...Object.fromEntries(result.items.map((project) => [project.id, project])),
-            ...Object.fromEntries(result.missingIds.map((id) => [id, null])),
-          }));
-        } catch {
-          if (!req.isCurrent()) return;
-          setInstalledFailed((previous) => ({
-            ...previous,
-            ...Object.fromEntries(batch.map((id) => [id, true as const])),
-          }));
-        }
-      }),
-    ).then(() => {
+    async function loadPage(batch: string[]) {
+      const result = await api.projectsByIds(batch).catch(() => null);
       if (!req.isCurrent()) return;
-      setInstalledLoading(false);
+      setRegistry(({ rows: previous, revision }) => {
+        const next = new Map(previous);
+        if (result) {
+          for (const project of result.items) next.set(project.id, { ...previous.get(project.id), project });
+          for (const id of result.missingIds) next.set(id, { ...previous.get(id), project: null });
+        } else {
+          for (const id of batch) next.set(id, { ...previous.get(id), failed: true });
+        }
+        return { rows: next, revision: result ? revision + 1 : revision };
+      });
+    }
+    const pages: Promise<void>[] = [];
+    const size = WORKSHOP_LIMITS.projectBatchMaxIds;
+    for (let index = 0; index < ids.length; index += size) pages.push(loadPage(ids.slice(index, index + size)));
+    void Promise.all(pages).then(() => {
+      if (req.isCurrent()) setInstalledLoading(false);
     });
     return invalidate;
   }, [context?.connected, enabled, registryKey, installedReload, sessionGeneration, begin, invalidate]);
   const installedItems: InstalledItem[] = useMemo(() => {
     const cache = readAuthorTokenEstimateCache();
     return instances.map((instance) => {
-      const project = installedProjects[instance.projectId];
-      return {
-        instance,
-        project,
-        failed: Boolean(installedFailed[instance.projectId]),
-        authorTokenEstimate: resolveInstanceAuthorTokenEstimate(instance, project, cache),
-      };
+      const { project, failed = false } = registry.get(instance.projectId) ?? {};
+      return installedItem(instance, project, failed, cache);
     });
-  }, [instances, installedProjects, installedFailed]);
-  useEffect(() => {
-    const updates: Array<{
-      projectId: string;
-      version: string;
-      estimate: InstalledItem["authorTokenEstimate"];
-    }> = [];
-    for (const instance of instances) {
-      if (hasUsableAuthorTokenEstimate(instance.authorTokenEstimate)) {
-        updates.push({
-          projectId: instance.projectId,
-          version: instance.version,
-          estimate: instance.authorTokenEstimate,
-        });
-        continue;
-      }
-      const project = installedProjects[instance.projectId];
-      if (
-        project &&
-        isInstalledVersionCurrent(instance, project) &&
-        hasUsableAuthorTokenEstimate(project.authorTokenEstimate)
-      ) {
-        updates.push({
-          projectId: instance.projectId,
-          version: instance.version,
-          estimate: project.authorTokenEstimate,
-        });
-      }
+  }, [instances, registry]);
+  const cacheEstimates = useEffectEvent(() => {
+    // Only host data or a same-version online summary may update the cache.
+    const updates = [];
+    for (const { instance, project, versionState } of installedItems) {
+      const estimate = hasUsableAuthorTokenEstimate(instance.authorTokenEstimate)
+        ? instance.authorTokenEstimate
+        : versionState === "current"
+          ? project?.authorTokenEstimate
+          : null;
+      if (hasUsableAuthorTokenEstimate(estimate))
+        updates.push({ projectId: instance.projectId, version: instance.version, estimate });
     }
     writeCachedAuthorTokenEstimates(updates);
-  }, [instances, installedProjects]);
+  });
+  useEffect(() => {
+    // A failed metadata page must not replay earlier values over a newer download.
+    void instances;
+    void revision;
+    cacheEstimates();
+  }, [instances, revision]);
   const installedPending = installedItems.some((item) => item.project === undefined && !item.failed);
   const installedUpdateCount =
-    installedPending || Object.keys(installedFailed).length > 0
+    installedPending || installedItems.some((item) => item.failed)
       ? null
-      : installedItems.filter((item) => hasPublishedUpdate(item.instance, item.project)).length;
+      : installedItems.filter(installedFilters.updates).length;
   function reloadInstalledProjects(): void {
     checkRequested.current = true;
     setInstalledReload((value) => value + 1);
   }
   return {
-    registryKey,
     installedUpdateCount,
     installedItems,
-    installedLoading,
-    installedPending,
+    installedLoading: installedLoading || installedPending,
     reloadInstalledProjects,
   };
 }

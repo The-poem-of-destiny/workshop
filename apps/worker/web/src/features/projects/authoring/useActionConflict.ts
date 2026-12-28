@@ -30,5 +30,5 @@ export function useActionConflict(onReload: () => Promise<boolean>, onClose: () 
     }
   }
 
-  return { message, reject, loading, reload, close };
+  return { message, reject, loading, reload, close, requireRead: setMessage };
 }

@@ -1,6 +1,6 @@
 import { COLLECTION_LIMITS } from "@workshop/domain";
 import { expect, it } from "vitest";
-import { collectionMembership } from "../web/src/features/projects/collectionMembership";
+import { collectionMembership } from "../web/src/features/collections/collectionMembership";
 
 it("preserves fresh memberships and local removals while discarding a deleted selection after a conflict", () => {
   const edits = new Map([

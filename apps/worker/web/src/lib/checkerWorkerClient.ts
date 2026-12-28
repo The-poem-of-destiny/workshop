@@ -29,7 +29,6 @@ interface CheckerWorkerClient {
 }
 
 interface PendingJob {
-  id: number;
   request: CheckerWorkerRequest;
   signal?: AbortSignal;
   onAbort?: () => void;
@@ -57,7 +56,6 @@ function createBrowserCheckerWorker(): CheckerWorkerLike {
 
 export function createCheckerWorkerClient(createWorker?: () => CheckerWorkerLike): CheckerWorkerClient {
   let worker: CheckerWorkerLike | null = null;
-  let active: PendingJob | null = null;
   let nextId = 1;
   const queue: PendingJob[] = [];
 
@@ -87,9 +85,9 @@ export function createCheckerWorkerClient(createWorker?: () => CheckerWorkerLike
     instance.onmessage = (event) => {
       if (worker !== instance) return;
       const response = event.data;
-      if (!active || !response || response.id !== active.id) return;
-      const job = active;
-      active = null;
+      const job = queue[0];
+      if (!job || response?.id !== job.request.id) return;
+      queue.shift();
       cleanupJobAbort(job);
       if (response.ok) {
         job.resolve(response.result);
@@ -101,9 +99,8 @@ export function createCheckerWorkerClient(createWorker?: () => CheckerWorkerLike
     instance.onerror = (event) => {
       if (worker !== instance) return;
       destroyWorker();
-      if (active) {
-        const job = active;
-        active = null;
+      const job = queue.shift();
+      if (job) {
         cleanupJobAbort(job);
         const detail = typeof event?.message === "string" && event.message.trim() ? `：${event.message.trim()}` : "";
         job.reject(new Error(`本地代码检查线程发生异常${detail}`));
@@ -115,22 +112,16 @@ export function createCheckerWorkerClient(createWorker?: () => CheckerWorkerLike
   }
 
   function drain(): void {
-    if (active) return;
-    while (queue.length > 0) {
-      const next = queue.shift()!;
-      if (next.signal?.aborted) {
-        cleanupJobAbort(next);
-        next.reject(createAbortError());
-        continue;
-      }
-      active = next;
+    while (queue.length) {
+      const next = queue[0]!;
       try {
-        const instance = ensureWorker();
-        instance.postMessage(next.request);
+        // Other listeners on the same AbortSignal may not have run yet.
+        if (next.signal?.aborted) throw createAbortError();
+        ensureWorker().postMessage(next.request);
         return;
       } catch (reason) {
         destroyWorker();
-        active = null;
+        queue.shift();
         cleanupJobAbort(next);
         next.reject(reason instanceof Error ? reason : new Error("无法启动本地代码检查线程，请刷新页面后重试。"));
       }
@@ -141,32 +132,21 @@ export function createCheckerWorkerClient(createWorker?: () => CheckerWorkerLike
     request: CheckerWorkerRequest,
     signal?: AbortSignal,
   ): Promise<CheckerReport | ProjectExternalLinksSummary> {
-    if (signal?.aborted) return Promise.reject(createAbortError());
     return new Promise((resolve, reject) => {
-      const job: PendingJob = { id: request.id, request, signal, resolve, reject };
+      const job: PendingJob = { request, signal, resolve, reject };
       if (signal) {
-        const onAbort = () => {
-          cleanupJobAbort(job);
-          if (active === job) {
-            // Hard-cancel the in-flight heavy AST/HTML parse immediately by terminating the worker,
-            // then respawn cleanly for any remaining queued request.
-            active = null;
+        job.onAbort = () => {
+          const index = queue.indexOf(job);
+          queue.splice(index, 1);
+          job.reject(createAbortError());
+          if (index === 0) {
             destroyWorker();
-            job.reject(createAbortError());
             drain();
-            return;
-          }
-          const idx = queue.indexOf(job);
-          if (idx >= 0) {
-            queue.splice(idx, 1);
-            job.reject(createAbortError());
           }
         };
-        job.onAbort = onAbort;
-        signal.addEventListener("abort", onAbort, { once: true });
+        signal.addEventListener("abort", job.onAbort, { once: true });
       }
-      queue.push(job);
-      drain();
+      if (queue.push(job) === 1) drain();
     });
   }
 

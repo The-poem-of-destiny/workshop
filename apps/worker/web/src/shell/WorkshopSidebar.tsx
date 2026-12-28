@@ -8,14 +8,13 @@ import {
 } from "@workshop/domain";
 import { clsx } from "clsx";
 import { PanelLeftClose, X } from "lucide-react";
-import { type Dispatch, type RefObject, type SetStateAction, useState } from "react";
+import { type RefObject, useState } from "react";
 
 import { useHorizontalSwipe } from "../components/ui/use-horizontal-swipe";
 import type { CatalogueState } from "../features/catalogue/useCatalogue";
 import { ProjectTypeIcon } from "../features/projects/projectTypeIcons";
-import type { WorkshopView } from "./useWorkshopNavigation";
-import type { useWorkshopSession } from "./useWorkshopSession";
-import { WorkshopRouteLinks } from "./WorkshopRouteLinks";
+import { type RouteLinksProps, WorkshopRouteLinks } from "./WorkshopRouteLinks";
+import type { Navigate } from "./workshopPage";
 
 const TYPE_CHIP_HUE: Record<string, string> = {
   角色: "[--chip-hue:#e0b35a]",
@@ -60,20 +59,15 @@ export function WorkshopSidebar({
   isMobile,
   collapsedDesktop = false,
   onCollapseDesktop,
-  me,
-  reviewer,
+  routes,
   drawerClose,
   setSidebarOpen,
   drawerToggle,
-  view,
   projectTypes,
   setView,
   setProjectTypes,
   includeContained,
   setIncludeContained,
-  installedAvailable,
-  installedUpdateCount,
-  subscriptionUpdateCount,
   tags,
   tagLimitMessage,
   author,
@@ -93,20 +87,15 @@ export function WorkshopSidebar({
   isMobile: boolean;
   collapsedDesktop?: boolean;
   onCollapseDesktop: () => void;
-  me: ReturnType<typeof useWorkshopSession>["me"];
-  reviewer: boolean;
+  routes: RouteLinksProps;
   drawerClose: RefObject<HTMLButtonElement | null>;
-  setSidebarOpen: Dispatch<SetStateAction<boolean>>;
+  setSidebarOpen: (open: boolean) => void;
   drawerToggle: RefObject<HTMLButtonElement | null>;
-  view: WorkshopView;
   projectTypes: CatalogueState["projectTypes"];
-  setView: (view: WorkshopView) => Promise<boolean>;
+  setView: Navigate;
   setProjectTypes: CatalogueState["setProjectTypes"];
   includeContained: CatalogueState["includeContained"];
   setIncludeContained: CatalogueState["setIncludeContained"];
-  installedAvailable: boolean;
-  installedUpdateCount: number | null;
-  subscriptionUpdateCount: number;
   tags: CatalogueState["tags"];
   tagLimitMessage: CatalogueState["tagLimitMessage"];
   author: CatalogueState["author"];
@@ -139,13 +128,13 @@ export function WorkshopSidebar({
   }
 
   const drawerSwipe = useHorizontalSwipe({
-    enabled: isMobile && sidebarOpen,
+    enabled: sidebarOpen,
     onNext: closeMobileDrawer,
     maxOffset: 260,
   });
   const drawerDragX = drawerSwipe.dragging && drawerSwipe.dragOffset < 0 ? drawerSwipe.dragOffset : 0;
   const mobileConfirmLabel =
-    view === "browse"
+    routes.view === "browse"
       ? listLoading
         ? "正在筛选…"
         : hasFilters
@@ -156,6 +145,24 @@ export function WorkshopSidebar({
             ? `查看全部作品（${total}）`
             : "完成"
       : "完成";
+
+  function renderTag(value: string) {
+    const selected = tags.includes(value);
+    return (
+      <button
+        type="button"
+        key={value}
+        className={TAG_PILL_BTN}
+        aria-pressed={selected}
+        disabled={atTagLimit && !selected}
+        onClick={() => {
+          void setView("browse", () => toggleTag(value));
+        }}
+      >
+        {value}
+      </button>
+    );
+  }
 
   function renderPresetGroup(group: PresetTagGroup) {
     const selectedCount = group.tags.filter((value) => tags.includes(value)).length;
@@ -191,22 +198,7 @@ export function WorkshopSidebar({
           className="m-0 flex min-w-0 flex-wrap gap-1.5 border-0 pt-0.5 pb-2.5 px-0"
           aria-label={`${group.name}标签`}
         >
-          {group.tags.map((value) => (
-            <button
-              type="button"
-              key={value}
-              className={TAG_PILL_BTN}
-              aria-pressed={tags.includes(value)}
-              disabled={atTagLimit && !tags.includes(value)}
-              onClick={() => {
-                void setView("browse").then((moved) => {
-                  if (moved) toggleTag(value);
-                });
-              }}
-            >
-              {value}
-            </button>
-          ))}
+          {group.tags.map(renderTag)}
         </fieldset>
       </details>
     );
@@ -215,8 +207,7 @@ export function WorkshopSidebar({
   function commitTagDraft(): void {
     const draft = tagDraft.trim();
     if (!draft) return;
-    void setView("browse").then((moved) => {
-      if (!moved) return;
+    void setView("browse", () => {
       addTags(draft.split(/[,，\n]+/));
       setTagDraft("");
     });
@@ -269,16 +260,10 @@ export function WorkshopSidebar({
         <nav className="grid gap-0.5" aria-label="浏览范围">
           <WorkshopRouteLinks
             placement={isMobile ? "mobileSidebar" : "desktopSidebar"}
-            view={view}
-            signedIn={Boolean(me)}
-            reviewer={reviewer}
-            installedAvailable={installedAvailable}
-            installedUpdateCount={installedUpdateCount}
-            subscriptionUpdateCount={subscriptionUpdateCount}
+            {...routes}
             hasFilters={hasFilters}
             onNavigate={(target) => {
-              void setView(target).then((moved) => {
-                if (!moved) return;
+              void setView(target, () => {
                 if (target === "browse") {
                   clearFilters();
                   setTagDraft("");
@@ -314,9 +299,7 @@ export function WorkshopSidebar({
                 className={clsx(filterChipClass(projectTypes.length === 0), "col-span-full")}
                 aria-pressed={projectTypes.length === 0}
                 onClick={() => {
-                  void setView("browse").then((moved) => {
-                    if (moved) setProjectTypes([]);
-                  });
+                  void setView("browse", () => setProjectTypes([]));
                 }}
               >
                 全部分类
@@ -329,8 +312,7 @@ export function WorkshopSidebar({
                   className={filterChipClass(projectTypes.includes(value), TYPE_CHIP_HUE[value])}
                   aria-pressed={projectTypes.includes(value)}
                   onClick={() => {
-                    void setView("browse").then((moved) => {
-                      if (!moved) return;
+                    void setView("browse", () => {
                       if (includeContained) {
                         setProjectTypes(
                           projectTypes.includes(value)
@@ -355,9 +337,7 @@ export function WorkshopSidebar({
                 checked={includeContained}
                 onChange={(event) => {
                   const checked = event.target.checked;
-                  void setView("browse").then((moved) => {
-                    if (moved) setIncludeContained(checked);
-                  });
+                  void setView("browse", () => setIncludeContained(checked));
                 }}
               />
               多选主要分类
@@ -446,22 +426,7 @@ export function WorkshopSidebar({
                       className="m-0 flex min-w-0 flex-wrap gap-1.5 border-0 pt-0.5 pb-2.5 px-0"
                       aria-label="本页常见标签"
                     >
-                      {pageTags.map((value) => (
-                        <button
-                          type="button"
-                          key={value}
-                          className={TAG_PILL_BTN}
-                          aria-pressed={tags.includes(value)}
-                          disabled={atTagLimit && !tags.includes(value)}
-                          onClick={() => {
-                            void setView("browse").then((moved) => {
-                              if (moved) toggleTag(value);
-                            });
-                          }}
-                        >
-                          {value}
-                        </button>
-                      ))}
+                      {pageTags.map(renderTag)}
                     </fieldset>
                   </details>
                 </div>

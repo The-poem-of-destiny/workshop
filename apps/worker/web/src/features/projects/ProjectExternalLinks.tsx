@@ -1,10 +1,10 @@
 import { clsx } from "clsx";
 import { RefreshCcw } from "lucide-react";
 import { Badge } from "../../components/ui/badge";
+import type { ProjectExternalLinksSummary } from "../../lib/checkerWorkerProtocol";
 import { WorkshopLink } from "../../lib/WorkshopLink";
 import { DETAIL_SUBTLE_BTN_CLASS } from "./detailStyles";
 import { externalLinkHighestRiskBadge } from "./externalLinkRiskLabels";
-import type { ProjectExternalLinksSummary } from "./project-external-links";
 
 const SOURCE_LABELS: Record<string, string> = {
   description: "作品介绍",

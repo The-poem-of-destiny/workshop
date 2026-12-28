@@ -4,6 +4,7 @@ import { Button } from "../../components/ui/button";
 import { Card, CardHeading } from "../../components/ui/card";
 import { InlineErrorBanner } from "../../components/ui/error-state";
 import { FieldHint, FieldLabel } from "../../components/ui/field";
+import { formatDateTime } from "../../lib/formatDateTime";
 import { ADMIN_CARD_CLASS, ADMIN_SECTION_TITLE_CLASS, ADMIN_SELECT_CLASS } from "./adminStyles";
 import type { useAdminAudit } from "./useAdminAudit";
 
@@ -45,15 +46,6 @@ const AUDIT_TARGET_TYPE_LABELS: Record<string, string> = {
   editor_pick: "编辑精选",
 };
 
-const AUDIT_ACTION_OPTIONS = AUDIT_ACTIONS;
-
-function formatDateTime(value: string): string {
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime())
-    ? value
-    : parsed.toLocaleString("zh-CN", { dateStyle: "medium", timeStyle: "short" });
-}
-
 function auditReason(detail: JsonValue): string | null {
   if (typeof detail !== "object" || detail === null || Array.isArray(detail)) return null;
   const reason = (detail as Record<string, JsonValue>).reason;
@@ -62,7 +54,8 @@ function auditReason(detail: JsonValue): string | null {
 
 export function AdminAudit({
   auditBusy,
-  loadAudit,
+  refreshAudit,
+  loadNextPage,
   auditAction,
   changeAuditAction,
   audit,
@@ -79,7 +72,7 @@ export function AdminAudit({
           size="sm"
           className="max-sm:min-h-11"
           disabled={auditBusy}
-          onClick={() => void loadAudit(auditAction)}
+          onClick={() => void refreshAudit()}
         >
           刷新
         </Button>
@@ -92,7 +85,7 @@ export function AdminAudit({
           onChange={(event) => changeAuditAction(event.target.value)}
         >
           <option value="">全部操作</option>
-          {AUDIT_ACTION_OPTIONS.map((action) => (
+          {AUDIT_ACTIONS.map((action) => (
             <option key={action} value={action}>
               {AUDIT_ACTION_LABELS[action]}
             </option>
@@ -100,7 +93,11 @@ export function AdminAudit({
         </select>
       </FieldLabel>
       {auditError ? (
-        <InlineErrorBanner error={auditError} retrying={auditBusy} onRetry={() => void loadAudit(auditAction)} />
+        <InlineErrorBanner
+          error={auditError}
+          retrying={auditBusy || auditLoadingMore}
+          onRetry={() => void loadNextPage()}
+        />
       ) : null}
       <div className="grid grid-cols-1 gap-2">
         {audit.length === 0 ? (
@@ -146,7 +143,7 @@ export function AdminAudit({
           type="button"
           className="w-full max-sm:min-h-11"
           disabled={auditLoadingMore}
-          onClick={() => void loadAudit(auditAction, auditCursor)}
+          onClick={() => void loadNextPage()}
         >
           {auditLoadingMore ? "加载中…" : "加载更多审计"}
         </Button>

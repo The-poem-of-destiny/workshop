@@ -72,6 +72,32 @@ async function checkBasicEndpoints(ctx) {
     const body = await response.text();
     assert(response.status === 200 && response.headers.get("content-type")?.includes("text/html"), "root is not HTML");
     assert(body.includes('id="root"'), "root missing mount");
+    const navigation = { headers: { accept: "text/html,application/xhtml+xml" }, redirect: "manual" };
+    for (const path of ["/projects/public-id", "/collections/sample?type=角色"]) {
+      const entry = await fetch(base + path, navigation);
+      assert(entry.status === 200 && (await entry.text()) === body, `page route serves the same application: ${path}`);
+      assert(
+        entry.headers.get("content-security-policy") === response.headers.get("content-security-policy"),
+        "page CSP",
+      );
+    }
+    for (const path of ["/projects/a.js", "/projects/a/b", "/other", "/assets/missing.js", "/api/v1/missing"]) {
+      const missing = await fetch(base + path, navigation);
+      assert(missing.status === 404, `unknown path must remain missing: ${path}`);
+    }
+    const route = base + "/projects/public-id";
+    const head = await fetch(route, { ...navigation, method: "HEAD" });
+    assert(head.status === 200 && !(await head.text()), "HEAD navigations return no body");
+    for (const headers of [
+      { accept: "application/json" },
+      { accept: "*/*,text/html;q=0" },
+      { accept: "text/html", "sec-fetch-dest": "iframe" },
+    ]) {
+      const nonDocument = await fetch(route, { headers });
+      assert(nonDocument.status === 404, "a non-document request cannot fall back to HTML");
+    }
+    const write = await fetch(route, { ...navigation, method: "POST" });
+    assert(write.status === 404, "page routes never handle writes");
     const assetPath = /src="(\/assets\/[^"]+\.js)"/.exec(body)?.[1];
     assert(assetPath, "hashed asset missing");
     const asset = await fetch(`${base}${assetPath}`);

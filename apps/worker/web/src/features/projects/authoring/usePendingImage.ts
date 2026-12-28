@@ -14,13 +14,14 @@ export type PendingImage = {
 export function usePendingImage(): {
   pending: PendingImage | null;
   checking: boolean;
+  checkingVersion: number | null;
   error: string | null;
   pick: (file: File | undefined) => Promise<void>;
   clear: () => void;
   isCurrent: () => boolean;
 } {
   const [pending, setPending] = useState<PendingImage | null>(null);
-  const [checking, setChecking] = useState(false);
+  const [checkingVersion, setCheckingVersion] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const urlRef = useRef<string | null>(null);
   const pickVersion = useRef(0);
@@ -38,7 +39,7 @@ export function usePendingImage(): {
   const clear = useCallback((): void => {
     invalidate();
     setPending(null);
-    setChecking(false);
+    setCheckingVersion(null);
     setError(null);
   }, [invalidate]);
 
@@ -49,10 +50,10 @@ export function usePendingImage(): {
     const version = pickVersion.current;
     setPending(null);
     setError(null);
-    setChecking(true);
+    setCheckingVersion(version);
     const prepared = await prepareProjectImage(file);
     if (version !== pickVersion.current) return;
-    setChecking(false);
+    setCheckingVersion(null);
     if (!prepared.ok) {
       setError(prepared.error);
       return;
@@ -68,7 +69,15 @@ export function usePendingImage(): {
     });
   }
 
-  return { pending, checking, error, pick, clear, isCurrent: () => !!pending && urlRef.current === pending.url };
+  return {
+    pending,
+    checking: checkingVersion !== null,
+    checkingVersion,
+    error,
+    pick,
+    clear,
+    isCurrent: () => !!pending && urlRef.current === pending.url,
+  };
 }
 
 const CENTER: CoverCrop = { coverPositionX: 50, coverPositionY: 50, coverZoom: 1 };

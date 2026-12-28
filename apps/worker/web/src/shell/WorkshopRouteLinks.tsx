@@ -9,7 +9,7 @@ import {
   SlidersHorizontal,
   Wrench,
 } from "lucide-react";
-import type { WorkshopView } from "./useWorkshopNavigation";
+import { canShowView, type WorkshopView } from "./workshopPage";
 
 const ROUTES = {
   browse: { icon: Compass, label: "浏览工坊" },
@@ -38,26 +38,19 @@ export type RouteLinksProps = {
 
 export function WorkshopRouteLinks({
   placement,
-  view,
-  signedIn,
-  reviewer,
-  installedAvailable,
-  installedUpdateCount,
-  subscriptionUpdateCount,
   hasFilters = false,
   onNavigate,
+  ...routes
 }: RouteLinksProps & {
   placement: "header" | "desktopSidebar" | "mobileSidebar";
   hasFilters?: boolean;
   onNavigate: (route: WorkshopView) => void;
 }) {
   const header = placement === "header";
-  const personal = signedIn && placement !== "desktopSidebar";
-  const routes = header ? HEADER_ROUTES : SIDEBAR_ROUTES;
-  return routes.map((target) => {
-    if (target === "installed" ? !installedAvailable : target !== "browse" && target !== "toolbox" && !personal)
-      return null;
-    if ((target === "admin" || target === "tools") && !reviewer) return null;
+  const { view, installedUpdateCount, subscriptionUpdateCount } = routes;
+  const access = placement === "desktopSidebar" ? { ...routes, signedIn: false } : routes;
+  return (header ? HEADER_ROUTES : SIDEBAR_ROUTES).map((target) => {
+    if (!canShowView(target, access)) return null;
     const { icon: Icon, label } = ROUTES[target];
     const active = view === target && (header || target !== "browse" || !hasFilters);
     const count =

@@ -1,167 +1,13 @@
-import {
-  CONTENT_CARRIER_KINDS,
-  CONTENT_CARRIER_LABELS,
-  extractProjectEntries,
-  type ProjectEntryKind,
-} from "@workshop/domain";
+import { CONTENT_CARRIER_KINDS, CONTENT_CARRIER_LABELS, type ProjectEntryKind } from "@workshop/domain";
 import { clsx } from "clsx";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import {
-  ApiError,
-  api,
-  formatUserError,
-  getSessionGeneration,
-  type PublishedBaseline,
-  subscribeSessionChange,
-} from "../../../api";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ApiError, formatUserError } from "../../../api";
 import { ConfirmDialog } from "../../../components/ui/confirm-dialog";
 import { FieldError } from "../../../components/ui/field";
 import { Input } from "../../../components/ui/input";
 import { EDITOR_SCROLL_MARGIN_CLASS } from "./EditorWorkspaceChrome";
-
-type Entry = { kind: ProjectEntryKind; key: string; name: string; detail: string };
-export type SavedRawAssets = Partial<Record<ProjectEntryKind, unknown>>;
-
-function describeEntry(item: ReturnType<typeof extractProjectEntries>[number], kind: ProjectEntryKind): Entry {
-  const { entry, entryKey, index } = item;
-  const name =
-    [entry.comment, entry.name, entry.scriptName].find(
-      (value): value is string => typeof value === "string" && value.trim().length > 0,
-    ) ?? "未命名条目";
-  const keys = Array.isArray(entry.key) ? entry.key.filter((key): key is string => typeof key === "string") : [];
-  const identity = entryKey.startsWith("index:")
-    ? `文件内第 ${index + 1} 条`
-    : `编号 ${entryKey.slice(entryKey.indexOf(":") + 1)}`;
-  const detail = [identity, keys.length ? `关键词：${keys.slice(0, 3).join("、")}` : null].filter(Boolean).join(" · ");
-  return { kind, key: entryKey, name, detail };
-}
-
-type DraftProvenance = "checking" | "confirmed" | "changed" | "unavailable" | null;
-
-/** One revision-scoped read backs saved inventory, raw assets (for token estimation) and verified checker inputs. */
-export function useSavedEntries(
-  projectId: string,
-  versionId: string | null,
-  rowVersion: number,
-  verifyRevision = false,
-) {
-  const [reload, setReload] = useState(0);
-  const session = useSyncExternalStore(subscribeSessionChange, getSessionGeneration);
-  const request = useMemo(
-    () => ({ projectId, versionId, rowVersion, generation: reload, session, verifyRevision }),
-    [projectId, versionId, rowVersion, reload, session, verifyRevision],
-  );
-  const [result, setResult] = useState<{
-    request: typeof request;
-    entries: Entry[];
-    rawAssets: SavedRawAssets;
-    provenance: DraftProvenance;
-    publishedBaseline: PublishedBaseline | null;
-    remoteCheckerEnabled: boolean;
-    error: string | null;
-  } | null>(null);
-  useEffect(() => {
-    const { projectId, versionId } = request;
-    if (!versionId) return;
-    const controller = new AbortController();
-    const isCurrent = () => !controller.signal.aborted && getSessionGeneration() === request.session;
-    function finishProof(
-      provenance: DraftProvenance,
-      meta?: { publishedBaseline?: PublishedBaseline | null; remoteCheckerEnabled?: boolean },
-    ): void {
-      if (!isCurrent()) return;
-      setResult((current) =>
-        current?.request === request
-          ? {
-              ...current,
-              provenance,
-              ...(meta?.publishedBaseline !== undefined ? { publishedBaseline: meta.publishedBaseline } : {}),
-              ...(meta?.remoteCheckerEnabled !== undefined ? { remoteCheckerEnabled: meta.remoteCheckerEnabled } : {}),
-            }
-          : current,
-      );
-    }
-    void Promise.all(
-      CONTENT_CARRIER_KINDS.map(async (kind) => {
-        try {
-          const raw = await api.authorAsset(projectId, versionId, kind);
-          return {
-            kind,
-            raw,
-            entries: extractProjectEntries(raw, kind).map((item) => describeEntry(item, kind)),
-          };
-        } catch (reason) {
-          if (reason instanceof ApiError && reason.status === 404) {
-            return { kind, raw: undefined, entries: [] as Entry[] };
-          }
-          throw reason;
-        }
-      }),
-    )
-      .then((assets) => {
-        if (!isCurrent()) return;
-        const rawAssets: SavedRawAssets = {};
-        for (const asset of assets) {
-          if (asset.raw !== undefined) rawAssets[asset.kind] = asset.raw;
-        }
-        setResult({
-          request,
-          entries: assets.flatMap((asset) => asset.entries),
-          rawAssets,
-          provenance: request.verifyRevision ? "checking" : null,
-          publishedBaseline: null,
-          remoteCheckerEnabled: false,
-          error: null,
-        });
-        if (!request.verifyRevision) return;
-        // File URLs identify a working version, which is mutable. Check the row *after*
-        // all file requests finish so a same-count replacement cannot look current.
-        void api.authorDraftIdentity(projectId, controller.signal).then(
-          (fresh) =>
-            finishProof(
-              fresh?.project?.id === projectId &&
-                fresh.workingVersionId === versionId &&
-                fresh.rowVersion === request.rowVersion
-                ? "confirmed"
-                : "changed",
-              {
-                publishedBaseline: fresh?.publishedBaseline ?? null,
-                remoteCheckerEnabled: Boolean(fresh?.remoteCheckerEnabled),
-              },
-            ),
-          () => finishProof("unavailable"),
-        );
-      })
-      .catch((reason: unknown) => {
-        if (isCurrent()) {
-          setResult({
-            request,
-            entries: [],
-            rawAssets: {},
-            provenance: "unavailable",
-            publishedBaseline: null,
-            remoteCheckerEnabled: false,
-            error: formatUserError(reason),
-          });
-        }
-      });
-    return () => controller.abort();
-  }, [request]);
-
-  const current = result?.request === request ? result : null;
-  return {
-    entries: current?.entries ?? [],
-    rawAssets: current?.rawAssets ?? {},
-    verifiedFiles: current?.provenance === "confirmed" ? current.rawAssets : null,
-    provenance: current?.provenance ?? null,
-    publishedBaseline: current?.publishedBaseline ?? null,
-    remoteCheckerEnabled: current?.remoteCheckerEnabled ?? false,
-    error: current?.error ?? null,
-    // The check panel above the list can still change height until the revision is verified.
-    loading: Boolean(versionId && !current) || current?.provenance === "checking",
-    refresh: () => setReload((value) => value + 1),
-  };
-}
+import type { EditorWriteState } from "./editorState";
+import type { SavedEntries, SavedEntry } from "./useSavedEntries";
 
 const KIND_BADGE_CLASSES: Record<ProjectEntryKind, string> = {
   worldbook: "border-kind-worldbook-border bg-kind-worldbook-bg text-kind-worldbook",
@@ -172,24 +18,24 @@ const KIND_BADGE_CLASSES: Record<ProjectEntryKind, string> = {
 export function CurrentVersionEntries({
   inventory,
   metadataUnsaved = false,
-  busy,
+  writeState: { disabled, inFlight },
   checkPending = false,
   frozen,
   dirty,
   onDelete,
 }: {
-  inventory: ReturnType<typeof useSavedEntries>;
+  inventory: SavedEntries;
   metadataUnsaved?: boolean;
-  busy: boolean;
+  writeState: EditorWriteState;
   checkPending?: boolean;
   frozen: boolean;
   dirty: boolean;
-  onDelete: (kind: Entry["kind"], key: string) => Promise<void>;
+  onDelete: (kind: SavedEntry["kind"], key: string) => Promise<void>;
 }) {
   const { entries, loading, error: readError, refresh } = inventory;
   const [error, setError] = useState<string | null>(null);
   const [dialogError, setDialogError] = useState<{ message: string; nonRetryable: boolean } | null>(null);
-  const [selected, setSelected] = useState<Entry | null>(null);
+  const [selected, setSelected] = useState<SavedEntry | null>(null);
   const [pending, setPending] = useState(false);
   const [kindFilter, setKindFilter] = useState<"all" | ProjectEntryKind>("all");
   const [query, setQuery] = useState("");
@@ -227,7 +73,7 @@ export function CurrentVersionEntries({
 
   useLayoutEffect(() => {
     const anchor = restore.current;
-    if (!anchor || !panel.current || selected || pending || busy || loading || checkPending) return;
+    if (!anchor || !panel.current || selected || pending || disabled || loading || checkPending) return;
     const editor = panel.current.closest('[data-editor-workspace="true"]');
     if (editor && editor !== document.activeElement && editor.contains(document.activeElement)) {
       restore.current = null;
@@ -246,7 +92,7 @@ export function CurrentVersionEntries({
       target?.focus({ preventScroll: true });
     });
     return () => cancelAnimationFrame(frame);
-  }, [selected, pending, busy, loading, checkPending, visibleEntries]);
+  }, [selected, pending, disabled, loading, checkPending, visibleEntries]);
 
   function parseDeleteError(reason: unknown): { message: string; nonRetryable: boolean } {
     if (reason instanceof ApiError) {
@@ -269,7 +115,7 @@ export function CurrentVersionEntries({
   }
 
   async function remove(): Promise<void> {
-    if (!current || busy || pending || dirty || frozen || loading || isLastEntry) return;
+    if (!current || disabled || pending || dirty || frozen || loading || isLastEntry) return;
     setPending(true);
     setError(null);
     setDialogError(null);
@@ -309,7 +155,7 @@ export function CurrentVersionEntries({
         <button
           ref={refreshButton}
           type="button"
-          disabled={busy || pending || loading}
+          disabled={disabled || pending || loading}
           onClick={() => {
             setError(null);
             refresh();
@@ -412,7 +258,7 @@ export function CurrentVersionEntries({
                   </div>
                   <button
                     type="button"
-                    disabled={busy || pending || dirty || frozen || loading || isLastEntry}
+                    disabled={disabled || pending || dirty || frozen || loading || isLastEntry}
                     title={
                       isLastEntry
                         ? "这是当前版本仅剩的最后 1 条内容，不能直接删空；如需替换请先上传新文件"
@@ -457,9 +303,9 @@ export function CurrentVersionEntries({
             : undefined
         }
         confirmLabel="确认删除条目"
-        confirmDisabled={Boolean(dialogError?.nonRetryable)}
+        confirmDisabled={disabled || Boolean(dialogError?.nonRetryable)}
         danger
-        busy={pending || busy}
+        busy={pending || inFlight}
         onConfirm={() => void remove()}
         onCancel={() => {
           setDialogError(null);

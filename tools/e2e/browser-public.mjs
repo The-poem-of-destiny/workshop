@@ -1,4 +1,5 @@
 import { request } from "node:http";
+import { checkAccountMenu, checkInboxReceipts, checkTokenClipboard } from "./browser-account.mjs";
 import { checkCatalogueRefresh } from "./browser-catalogue-refresh.mjs";
 import { checkCatalogueSubscriptions } from "./browser-catalogue-subscriptions.mjs";
 import { checkCatalogueCompactMode } from "./browser-compact-mode.mjs";
@@ -9,6 +10,8 @@ import {
 } from "./browser-discovery-refresh.mjs";
 import { checkLazyDialogSplitting } from "./browser-lazy-dialogs.mjs";
 import { checkMobileDiscoveryAndDetailSheet } from "./browser-mobile-gestures.mjs";
+import { checkTaxonomyFilters } from "./browser-taxonomy.mjs";
+import { checkMigrationDownload } from "./browser-toolbox.mjs";
 import { checkPrivateVersionNotes } from "./browser-version-notes.mjs";
 import { assert, closeContext, closePage, sleep, tokens } from "./harness.mjs";
 
@@ -309,136 +312,6 @@ async function checkAnonymousSearchAndDetail(ctx, state) {
   });
 }
 
-async function checkTaxonomyFilters(ctx) {
-  const { base, browser, observePage, screenshot, check } = ctx;
-
-  await check("browser taxonomy filters compose and never request thirteen tags", async () => {
-    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-    await observePage(page);
-    const catalogueRequests = [];
-    page.on("request", (req) => {
-      const url = new URL(req.url());
-      if (url.pathname === "/api/v1/projects") catalogueRequests.push(url);
-    });
-    await page.goto(`${base}/`, { waitUntil: "networkidle" });
-    await page.locator(".card").first().waitFor({ state: "visible", timeout: 10_000 });
-    const sidebar = page.getByRole("complementary", { name: "工坊导航与筛选" });
-    const input = sidebar.getByRole("textbox", { name: "标签", exact: true });
-    const sameValues = (actual, expected) =>
-      JSON.stringify([...actual].sort()) === JSON.stringify([...expected].sort());
-    async function expectFilters(action, { projectTypes = [], includeContained = false, tags = [], count, label }) {
-      const [response] = await Promise.all([
-        page.waitForResponse((response) => {
-          const url = new URL(response.url());
-          return (
-            url.pathname === "/api/v1/projects" &&
-            sameValues(url.searchParams.getAll("projectType"), projectTypes) &&
-            (url.searchParams.get("includeContained") === "true") === includeContained &&
-            sameValues(url.searchParams.getAll("tag"), tags)
-          );
-        }),
-        action(),
-      ]);
-      assert(response.ok(), `${label}: ${response.status()}`);
-      assert((await response.json()).items.length === count, label);
-      await page.waitForFunction((expected) => document.querySelectorAll(".card").length === expected, count);
-    }
-    await expectFilters(() => sidebar.getByRole("button", { name: "世界与事件", exact: true }).click(), {
-      projectTypes: ["世界与事件"],
-      count: 0,
-      label: "primary filter is not an implicit containment filter",
-    });
-    await expectFilters(() => sidebar.getByRole("button", { name: "美化与优化", exact: true }).click(), {
-      projectTypes: ["美化与优化"],
-      count: 1,
-      label: "default primary category buttons behave as single-select",
-    });
-    await expectFilters(() => sidebar.getByRole("button", { name: "世界与事件", exact: true }).click(), {
-      projectTypes: ["世界与事件"],
-      count: 0,
-      label: "switching single-select primary category replaces previous selection",
-    });
-    await expectFilters(() => sidebar.getByRole("checkbox", { name: "多选主要分类" }).check(), {
-      projectTypes: ["世界与事件"],
-      includeContained: true,
-      count: 1,
-      label: "multi-category mode includes projects containing the category",
-    });
-    await expectFilters(() => sidebar.getByRole("button", { name: "玩法机制", exact: true }).click(), {
-      projectTypes: ["世界与事件", "玩法机制"],
-      includeContained: true,
-      count: 1,
-      label: "multi-category mode allows selecting multiple categories with AND logic",
-    });
-    await expectFilters(() => sidebar.getByRole("button", { name: "美化与优化", exact: true }).click(), {
-      projectTypes: ["世界与事件", "玩法机制", "美化与优化"],
-      includeContained: true,
-      count: 0,
-      label: "multi-category AND excludes projects missing any selected category",
-    });
-    await expectFilters(() => sidebar.getByRole("button", { name: "重置", exact: true }).click(), {
-      count: 2,
-      label: "reset clears taxonomy filters",
-    });
-    const race = sidebar.locator("details").filter({ has: page.locator("summary", { hasText: /^种族/ }) });
-    assert((await race.count()) === 0, "dedicated category preset groups stay hidden until their category is active");
-    await expectFilters(() => sidebar.getByRole("button", { name: "角色", exact: true }).click(), {
-      projectTypes: ["角色"],
-      count: 1,
-      label: "activating 角色 reveals its dedicated preset tag groups",
-    });
-    await race.locator("summary").focus();
-    await page.keyboard.press("Enter");
-    assert((await race.getAttribute("open")) !== null, "preset group opens from the keyboard");
-    await expectFilters(() => race.getByRole("button", { name: "人类", exact: true }).click(), {
-      projectTypes: ["角色"],
-      tags: ["人类"],
-      count: 1,
-      label: "preset tag click filters real cards",
-    });
-    await expectFilters(() => sidebar.getByRole("button", { name: "全部分类", exact: true }).click(), {
-      tags: ["人类"],
-      count: 1,
-      label: "clearing primary category keeps dedicated group visible while its tag is selected",
-    });
-    await expectFilters(() => race.getByRole("button", { name: "兽族", exact: true }).click(), {
-      tags: ["人类", "兽族"],
-      count: 2,
-      label: "same-group presets use OR in the UI",
-    });
-    const org = sidebar.locator("details").filter({ has: page.locator("summary", { hasText: /^组织/ }) });
-    await org.locator("summary").click();
-    await expectFilters(() => org.getByRole("button", { name: "冒险者公会", exact: true }).click(), {
-      tags: ["人类", "兽族", "冒险者公会"],
-      count: 2,
-      label: "another group composes with the race OR group",
-    });
-    await input.fill("温柔");
-    await expectFilters(() => input.press("Enter"), {
-      tags: ["人类", "兽族", "冒险者公会", "温柔"],
-      count: 1,
-      label: "typed presets retain their preset-group AND semantics",
-    });
-    assert(
-      (await sidebar.getByRole("button", { name: "移除筛选标签 温柔", exact: true }).getAttribute("title")) ===
-        "预设 · 个性",
-      "typed preset is classified by the shared vocabulary",
-    );
-    await input.fill("e2e-a,e2e-b");
-    await expectFilters(() => input.press("Enter"), {
-      tags: ["人类", "兽族", "冒险者公会", "温柔", "e2e-a", "e2e-b"],
-      count: 1,
-      label: "multiple custom chips each use AND",
-    });
-    await expectFilters(() => sidebar.getByRole("button", { name: "重置", exact: true }).click(), {
-      count: 2,
-      label: "reset clears grouped and custom tags together",
-    });
-    await screenshot(page, "taxonomy-filters");
-    await closePage(page);
-  });
-}
-
 async function checkFaqPolicyReturn(page) {
   const help = page.getByRole("button", { name: /常见问题/ });
   await help.click();
@@ -535,12 +408,14 @@ async function checkMobileBrowseAndDetail(ctx) {
     await page.locator(".card").first().waitFor({ state: "visible", timeout: 10_000 });
     await screenshot(page, "browse-mobile");
     await checkFaqPolicyReturn(page);
-    await checkMobileTitleSearch(page);
-    const opener = page.locator(".card").first().locator(".card-title");
+    const card = page.locator(".card").first();
+    const opener = card.locator(".card-title");
+    const url = `${base}/projects/${await card.getAttribute("data-project-id")}`;
+    const title = (await opener.textContent()).trim();
     await opener.click();
     await checkDetailDates(page.getByRole("dialog"), "2026-12-15", "日期未知");
     await screenshot(page, "detail-mobile");
-    assert(page.url() === `${base}/`, "detail preserves the catalogue URL");
+    assert(page.url() === url, "the shareable URL identifies this card");
     await page.goBack();
     await opener.and(page.locator(":focus")).waitFor();
     await page.goForward();
@@ -584,16 +459,32 @@ async function checkMobileBrowseAndDetail(ctx) {
         .evaluate((element) => element === document.activeElement),
       "mobile drawer restores keyboard focus",
     );
+    assert(new URL(page.url()).searchParams.get("type") === "角色", "filters are shareable");
+    await page.goBack();
+    assert(page.url() === `${base}/`, "Back clears the filter");
     await page.goBack();
     assert(page.url() === previous, "Escape consumes the detail entry without leaving an extra Back step");
     await page.goForward();
     await opener.click();
     await page.locator(".detail").waitFor({ state: "visible" });
     await page.reload({ waitUntil: "networkidle" });
-    await opener.waitFor({ state: "visible" });
-    assert(!(await page.locator(".detail").isVisible()), "reload returns to the catalogue");
+    await page.getByRole("heading", { level: 1, name: title, exact: true }).waitFor();
+    assert(page.url() === url && !(await opener.count()), "reload opens the same work as a standalone page");
+    await page.getByRole("region", { name: "项目分类" }).getByRole("button").first().click();
+    await page.waitForURL((location) => location.searchParams.has("type"));
+    await page.getByRole("button", { name: "打开导航与筛选", exact: true }).click();
+    await drawer.waitFor({ state: "visible" });
+    await page.goBack();
+    await page.getByRole("heading", { level: 1, name: title, exact: true }).waitFor();
+    assert(page.url() === url, "one Back undoes the category click and restores the direct page");
+    await page.getByRole("button", { name: "返回工坊" }).click({ trial: true });
+    await page.goBack();
+    await opener.waitFor();
     await page.goBack();
     assert(page.url() === previous, "reload leaves no invisible detail step before the previous page");
+    await page.goForward();
+    await opener.waitFor();
+    await checkMobileTitleSearch(page);
     await closePage(page);
   });
 }
@@ -655,51 +546,6 @@ async function checkSortTabs(ctx, state) {
   });
 }
 
-async function checkAccountMenu({ browser, base, observePage, check }) {
-  await check("account menu keeps the narrow header readable and logout deliberate", async () => {
-    const page = await browser.newPage({ viewport: { width: 320, height: 568 }, reducedMotion: "reduce" });
-    await observePage(page);
-    await page.addInitScript((token) => localStorage.setItem("cw_session_token", token), tokens.author);
-    await page.goto(`${base}/`, { waitUntil: "networkidle" });
-    const trigger = page.getByRole("button", { name: /^账号菜单/ });
-    const inbox = page.getByRole("button", { name: /^收件箱/ });
-    const submissionToken = page.getByRole("button", { name: "投稿令牌" });
-    const logout = page.getByRole("button", { name: "退出登录" });
-    await trigger.waitFor();
-    assert(
-      await page.locator(".site-header h1").evaluate((title) => {
-        const brand = title.closest(".header-brand");
-        return (
-          title.scrollWidth <= title.clientWidth &&
-          title.getBoundingClientRect().right <= brand.getBoundingClientRect().right
-        );
-      }),
-      "full Workshop title fits in the brand area",
-    );
-    assert(!(await logout.isVisible()), "logout is not a top-level action");
-    await trigger.press("Enter");
-    await page.keyboard.press("Tab");
-    await inbox.waitFor();
-    assert(await inbox.evaluate((el) => el === document.activeElement), "first Tab reaches inbox");
-    await page.keyboard.press("Tab");
-    await submissionToken.waitFor();
-    assert(
-      await submissionToken.evaluate((el) => el === document.activeElement),
-      "second Tab reaches submission token",
-    );
-    await page.keyboard.press("Tab");
-    await logout.waitFor();
-    assert(await logout.evaluate((el) => el === document.activeElement), "third Tab reaches logout");
-    await page.keyboard.press("Escape");
-    assert(await trigger.evaluate((el) => el === document.activeElement), "Escape restores avatar focus");
-    await trigger.click();
-    await logout.waitFor();
-    await page.locator(".header-brand").click();
-    await logout.waitFor({ state: "hidden" });
-    await closePage(page);
-  });
-}
-
 async function checkSubscriptionDiscard(page, row, detail) {
   const open = row.getByRole("button", { name: "打开详情", exact: true });
   const comment = detail.getByRole("textbox", { name: "本版体验文字", exact: true });
@@ -717,8 +563,10 @@ async function checkSubscriptionDiscard(page, row, detail) {
   };
   page.on("dialog", onDialog);
   try {
-    await page.keyboard.press("Escape");
+    const url = page.url();
+    await page.goBack();
     await confirmExit.getByRole("button", { name: "取消", exact: true }).click();
+    await page.waitForURL(url);
     await confirmExit.waitFor({ state: "hidden" });
     assert(
       (await comment.inputValue()) === "Unsaved subscription note" &&
@@ -837,6 +685,62 @@ async function checkDetailInteractions(ctx, state) {
     // Later author-workspace coverage starts with this same reading-list fixture.
     const restored = await api(`/api/v1/me/subscriptions/${project.project.id}`, { method: "PUT" }, tokens.author);
     assert(restored.response.status === 204, "restore the author's subscription fixture");
+
+    await opener.click();
+    const note = detail.getByRole("textbox", { name: "本版体验文字" });
+    await note.fill("Unsubmitted note from the previous session");
+    await page.goBack();
+    const cancel = page.getByRole("dialog", { name: "放弃未保存的内容？" }).getByRole("button", { name: "取消" });
+    await cancel.waitFor();
+    const other = await context.newPage();
+    await other.goto(`${base}/api/v1/health`);
+    await other.evaluate((token) => localStorage.setItem("cw_session_token", token), tokens.owner);
+    await page
+      .getByRole("button", { name: /^账号菜单：E2E Owner/, includeHidden: true })
+      .waitFor({ state: "attached" });
+    await note.fill("New session");
+    await page.goBack();
+    await cancel.click();
+    assert((await note.inputValue()) === "New session", "switching accounts cancels the old confirmation only");
+
+    await note.fill("");
+    const close = detail.getByRole("button", { name: "关闭", exact: true });
+    await close.click();
+
+    // Switching out of a review role must leave a usable catalogue after a public preview.
+    const query = page.getByRole("searchbox", { name: "搜索", exact: true });
+    await query.fill("E2E Project");
+    await query.press("Enter");
+    await page.waitForURL((url) => url.searchParams.get("q") === "E2E Project");
+    await card.waitFor();
+    await nav.getByRole("button", { name: "审核台", exact: true }).click();
+    await card.waitFor({ state: "hidden" });
+    const depth = await page.evaluate(() => history.length);
+    await other.evaluate((token) => localStorage.setItem("cw_session_token", token), tokens.member);
+    await page.getByRole("button", { name: /^账号菜单：E2E Member/ }).waitFor();
+    await opener.click();
+    await close.click();
+    await detail.waitFor({ state: "hidden" });
+    await card.waitFor();
+    await nav.locator('[aria-current="page"]').filter({ hasText: "浏览工坊" }).waitFor();
+    assert((await page.evaluate(() => history.length)) === depth + 1, "access loss adds no extra history entry");
+
+    // The author signs back in from the other tab while My Projects is open.
+    await nav.getByRole("button", { name: "我的项目", exact: true }).click();
+    await page.getByRole("searchbox", { name: "搜索项目" }).waitFor();
+    await other.evaluate((token) => localStorage.setItem("cw_session_token", token), tokens.author);
+    await page.getByRole("button", { name: /^账号菜单：E2E Author/ }).waitFor();
+    await page.getByRole("button", { name: /^E2E Project/ }).click();
+    const title = page.getByRole("textbox", { name: "标题", exact: true });
+    await title.fill("Unpublished title");
+    await page.getByRole("button", { name: "预览公开页" }).click();
+    await close.click();
+    await detail.waitFor({ state: "hidden" });
+    await nav.waitFor();
+    assert(
+      (await title.isVisible()) && (await title.inputValue()) === "Unpublished title",
+      "closing the public preview after an account switch keeps the author's unsaved title",
+    );
     await closeContext(context);
   });
 }
@@ -1003,6 +907,9 @@ export async function runBrowserPublicChecks(ctx, state) {
   await checkMobileBrowseAndDetail(ctx);
   await checkLazyDialogSplitting(ctx);
   await checkAccountMenu(ctx);
+  await checkTokenClipboard(ctx);
+  await checkInboxReceipts(ctx);
+  await checkMigrationDownload(ctx);
   await checkSortTabs(ctx, state);
   await checkCatalogueSubscriptions(ctx, state);
   await checkCatalogueRefresh(ctx);

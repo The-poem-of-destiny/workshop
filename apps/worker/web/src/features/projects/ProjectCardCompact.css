@@ -95,9 +95,6 @@
   .compact-stat {
     @apply inline-flex items-center gap-0.5 whitespace-nowrap;
   }
-  .compact-stat-count {
-    @apply font-medium text-[#dedcd5];
-  }
   .compact-badge-wide {
     @apply hidden @[200px]:inline;
   }

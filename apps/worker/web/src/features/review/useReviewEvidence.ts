@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { api, formatUserError, getSessionGeneration } from "../../api";
+import { api, formatUserError } from "../../api";
+import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
 import { copyToClipboard } from "../../lib/clipboard";
 import { downloadFile, downloadMarkdown } from "../../lib/download";
 
@@ -25,43 +26,47 @@ export function useReviewEvidence({
 }: ReviewEvidenceOptions) {
   const [exporting, setExporting] = useState(false);
   const [downloadKind, setDownloadKind] = useState<EvidenceKind | null>(null);
+  const exportGuard = useSessionRequestGuard();
+  const downloadGuard = useSessionRequestGuard();
+
   async function exportMarkdown(): Promise<void> {
     if (!detail || !selectedId) return;
-    const sessionGeneration = getSessionGeneration();
+    const request = exportGuard.begin();
     setExporting(true);
     try {
       const sourceKinds = (["worldbook", "regex", "start"] as const).filter((kind) =>
         detail.assets.some((asset) => asset.kind === kind),
       );
       const sources = await Promise.all(sourceKinds.map((kind) => loadSubmissionSource(selectedId, kind)));
-      if (sessionGeneration !== getSessionGeneration()) return;
+      if (!request.isCurrent()) return;
       const markdown = buildReviewMarkdown({ detail, report, diff, sources, reason: trimmedReason });
       downloadMarkdown(reviewMarkdownFileName(detail), markdown);
-      const copied = await copyToClipboard(markdown);
+      const copied = await copyToClipboard(markdown, request.isCurrent);
+      if (!request.isCurrent()) return;
       onNotice(
         copied
           ? "已下载复核 Markdown，并复制到剪贴板。"
           : "已下载复核 Markdown；浏览器拒绝剪贴板写入，请使用下载的文件。",
       );
     } catch (value) {
-      onError(formatUserError(value));
+      if (request.isCurrent()) onError(formatUserError(value));
     } finally {
-      setExporting(false);
+      if (request.isCurrent()) setExporting(false);
     }
   }
 
   async function download(kind: EvidenceKind): Promise<void> {
     if (!selectedId) return;
-    const sessionGeneration = getSessionGeneration();
+    const request = downloadGuard.begin();
     setDownloadKind(kind);
     try {
       const blob = await api.adminFile(selectedId, kind);
-      if (sessionGeneration !== getSessionGeneration()) return;
+      if (!request.isCurrent()) return;
       downloadFile(`${selectedId}-${kind}`, blob);
     } catch (value) {
-      onError(formatUserError(value));
+      if (request.isCurrent()) onError(formatUserError(value));
     } finally {
-      setDownloadKind(null);
+      if (request.isCurrent()) setDownloadKind(null);
     }
   }
   return { exporting, exportMarkdown, downloadKind, download };

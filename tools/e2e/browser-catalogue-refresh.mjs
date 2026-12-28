@@ -1,8 +1,66 @@
 import { deepStrictEqual, equal, ok } from "node:assert/strict";
-import { closePage } from "./harness.mjs";
+import { closePage, tokens } from "./harness.mjs";
 
 const INTERVAL = 30 * 60_000;
 const projectsRoute = /\/api\/v1\/projects(?:\?.*)?$/;
+
+async function checkCatalogueReturn({ base, browser, observePage, check }, initial, source) {
+  await check("returning to the second page restores the same card, position and focus", async () => {
+    const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
+    try {
+      await observePage(page);
+      await page.addInitScript((token) => localStorage.setItem("cw_session_token", token), tokens.author);
+      const rows = initial.with(12, source);
+      let revision = 0;
+      await page.route(projectsRoute, (route) => {
+        const params = new URL(route.request().url()).searchParams;
+        if (params.has("projectType")) return route.fulfill({ json: { items: [source], total: 1, nextCursor: null } });
+        const cursor = params.get("cursor");
+        if (cursor) equal(cursor, "next-" + revision, "returning must use the new page cursor");
+        const items = cursor ? rows.slice(9) : rows.slice(0, 9);
+        return route.fulfill({ json: { items, total: rows.length, nextCursor: cursor ? null : "next-" + ++revision } });
+      });
+      const url = base + "/?q=E2E";
+      await page.goto(url);
+      await page.getByRole("button", { name: /^加载更多作品/ }).click();
+      const nav = page.getByRole("navigation", { name: "个人导航" });
+      const title = page.getByRole("button", { name: source.title, exact: true });
+      const subscriptions = async (back) => {
+        await nav.getByRole("button", { name: "我的订阅", exact: true }).click();
+        await page.getByRole("heading", { name: "我的订阅", exact: true }).waitFor();
+        await back();
+      };
+      const viaCategory = async () => {
+        await title.click();
+        const detail = page.getByRole("dialog", { name: source.title, exact: true });
+        await detail.getByRole("region", { name: "项目分类" }).getByRole("button").first().click();
+        await page.waitForURL((location) => location.searchParams.has("type"));
+        await page.locator(".catalogue-grid .card").first().waitFor();
+        await page.goBack();
+        await detail.waitFor();
+        await page.goBack();
+      };
+      for (const visit of [
+        () => subscriptions(() => page.goBack()),
+        () => subscriptions(() => nav.getByRole("button", { name: "浏览工坊", exact: true }).click()),
+        viaCategory,
+      ]) {
+        await title.evaluate((el) => el.scrollIntoView({ block: "center" }));
+        await title.focus();
+        const top = await title.evaluate((el) => el.getBoundingClientRect().top);
+        await visit();
+        await title.and(page.locator(":focus")).waitFor();
+        equal(page.url(), url);
+        ok(
+          Math.abs((await title.evaluate((el) => el.getBoundingClientRect().top)) - top) < 4,
+          "keeps the same reading position",
+        );
+      }
+    } finally {
+      await closePage(page);
+    }
+  });
+}
 
 export async function checkCatalogueRefresh({ api, base, browser, check, observePage, screenshot }) {
   const response = await api("/api/v1/projects");
@@ -28,6 +86,8 @@ export async function checkCatalogueRefresh({ api, base, browser, check, observe
       home.projects = { ok: true, data: { items, total: Math.max(24, items.length), nextCursor: "initial-cursor" } };
       await route.fulfill({ response: reply, json: home });
     });
+
+  await checkCatalogueReturn({ base, browser, observePage, check }, initial, source);
 
   await check("catalogue refresh respects the reading position and switches pagination only on request", async () => {
     const deferred = [work(19), ...automatic.slice(0, -1)];

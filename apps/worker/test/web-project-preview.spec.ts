@@ -2,10 +2,6 @@ import type { ProjectDetail, ProjectPreview, ProjectPreviewKind, ProjectVariable
 import { estimateWorldbookEntryTokens } from "@workshop/domain";
 import { describe, expect, it } from "vitest";
 import {
-  buildProjectExternalLinksSummaryAsync,
-  type ProjectExternalLinksSummary,
-} from "../web/src/features/projects/project-external-links";
-import {
   createPreviewReader,
   type PreviewLoaderDeps,
   previewPreloadOrder,
@@ -16,6 +12,8 @@ import {
   findWorldbookTokenEstimate,
   VERSION_DRIFT_ERROR,
 } from "../web/src/features/projects/worldbookPreview";
+import { buildExternalLinksSummaryInWorker } from "../web/src/lib/checkerWorkerClient";
+import type { ProjectExternalLinksSummary } from "../web/src/lib/checkerWorkerProtocol";
 
 const NON_EMPTY_VARIABLE_SUMMARY: NonNullable<ProjectDetail["variableSummary"]> = {
   total: 2,
@@ -72,7 +70,7 @@ function flushMicrotasks() {
   return new Promise<void>((resolve) => setTimeout(resolve, 0));
 }
 
-describe("buildProjectExternalLinksSummaryAsync", () => {
+describe("buildExternalLinksSummaryInWorker", () => {
   it("merges external links across description, requirements, and all content carriers in a single pass", async () => {
     const input = {
       description: "说明见 https://docs.example.org/guide",
@@ -96,11 +94,17 @@ describe("buildProjectExternalLinksSummaryAsync", () => {
       ],
     };
 
-    const summary = await buildProjectExternalLinksSummaryAsync(input);
+    const summary = await buildExternalLinksSummaryInWorker(input);
 
     expect(summary.totalLinks).toBe(11);
     expect(summary.hasScriptLinks).toBe(true);
     expect(summary.highestRisk).toBe("high");
+
+    const hosts = new Map(summary.hostGroups.map((group) => [group.hostname, group]));
+    expect(hosts.get("wsrv.nl")?.trustedOnly).toBe(true);
+    expect(hosts.get("wiki.example.net")?.trustedOnly).toBe(false);
+    expect(hosts.get("docs.example.org")?.trustedOnly).toBe(false);
+    expect(hosts.get("files.catbox.moe")?.links).toHaveLength(2);
 
     // Cross-source merging keeps all sources for the same URL.
     const docsLink = summary.hostGroups
@@ -113,13 +117,13 @@ describe("buildProjectExternalLinksSummaryAsync", () => {
     const preAborted = new AbortController();
     preAborted.abort();
     await expect(
-      buildProjectExternalLinksSummaryAsync({ description: "https://example.com/a" }, { signal: preAborted.signal }),
+      buildExternalLinksSummaryInWorker({ description: "https://example.com/a" }, preAborted.signal),
     ).rejects.toMatchObject({ name: "AbortError" });
   });
 
   it("classifies high/medium/none risk accurately and sorts host groups and links risk-first", async () => {
     // High risk: script/network links sorted ahead of untrusted and trusted hosts
-    const highSummary = await buildProjectExternalLinksSummaryAsync({
+    const highSummary = await buildExternalLinksSummaryInWorker({
       description: "说明 https://b-untrusted.example.org/doc",
       discordThreadUrl: "https://discord.com/channels/123456789012345678/987654321098765432",
       worldbookEntries: [
@@ -156,7 +160,7 @@ describe("buildProjectExternalLinksSummaryAsync", () => {
     expect(mixedGroup?.links[1]?.hasScriptLinks).toBe(false);
 
     // Medium risk: untrusted prose link + trusted media, no script links
-    const mediumSummary = await buildProjectExternalLinksSummaryAsync({
+    const mediumSummary = await buildExternalLinksSummaryInWorker({
       description: "https://docs.example.org/readme",
       worldbookEntries: [{ content: '<img src="https://files.catbox.moe/safe.png">' }],
     });
@@ -166,7 +170,7 @@ describe("buildProjectExternalLinksSummaryAsync", () => {
     expect(mediumSummary.hostGroups.map((group) => group.hostname)).toEqual(["docs.example.org", "files.catbox.moe"]);
 
     // None risk: only trusted media & validated Discord thread
-    const safeSummary = await buildProjectExternalLinksSummaryAsync({
+    const safeSummary = await buildExternalLinksSummaryInWorker({
       discordThreadUrl: "https://discord.com/channels/123456789012345678/987654321098765432",
       worldbookEntries: [{ content: '<img src="https://files.catbox.moe/safe.png">' }],
     });
@@ -178,7 +182,7 @@ describe("buildProjectExternalLinksSummaryAsync", () => {
 
   it("treats server-validated discordThreadUrl as authoritative even when repeated in description or requirements", async () => {
     const threadUrl = "https://discord.com/channels/123456789012345678/987654321098765432";
-    const summary = await buildProjectExternalLinksSummaryAsync({
+    const summary = await buildExternalLinksSummaryInWorker({
       description: `讨论请前往 ${threadUrl}`,
       requirements: { notes: `更新记录也在 ${threadUrl}` },
       discordThreadUrl: threadUrl,
@@ -198,7 +202,7 @@ describe("buildProjectExternalLinksSummaryAsync", () => {
     expect(summary.hostGroups[0]?.links[0]?.sources).toEqual(["description", "requirements", "discordThreadUrl"]);
 
     // Non-thread or non-Discord URLs passed as discordThreadUrl must NOT become trusted.
-    const invalidSummary = await buildProjectExternalLinksSummaryAsync({
+    const invalidSummary = await buildExternalLinksSummaryInWorker({
       description: "https://evil.example.test/channels/123456789012345678/987654321098765432",
       discordThreadUrl: "https://evil.example.test/channels/123456789012345678/987654321098765432",
     });
@@ -238,13 +242,13 @@ describe("project preview sequential preloading and async external links scan", 
     ]);
   });
 
-  it("skips preloading variables when variableSummary is null while still loading variables on explicit tab selection", async () => {
-    const project = makeProject({ worldbook: 3, regex: 0, start: 0 }, null);
+  function emptyPreviewReader(project: ProjectDetail, readRegex?: () => Promise<ProjectPreview>) {
     const started: string[] = [];
 
     const deps: PreviewLoaderDeps = {
       projectPreview: async (_id, kind) => {
         started.push(kind);
+        if (kind === "regex" && readRegex) return readRegex();
         return { versionId: "ver-1", kind, entries: [] };
       },
       projectVariablePreview: async () => {
@@ -256,6 +260,12 @@ describe("project preview sequential preloading and async external links scan", 
     };
 
     const reader = createPreviewReader(project, 1, deps);
+    return { reader, started };
+  }
+
+  it("skips preloading variables when variableSummary is null while still loading variables on explicit tab selection", async () => {
+    const project = makeProject({ worldbook: 3, regex: 0, start: 0 }, null);
+    const { reader, started } = emptyPreviewReader(project);
     await reader.read("worldbook");
     await reader.preloadRemaining("worldbook", () => true);
 
@@ -306,7 +316,7 @@ describe("project preview sequential preloading and async external links scan", 
       },
       scanExternalLinks: async (input, options) => {
         scanCalls += 1;
-        return buildProjectExternalLinksSummaryAsync(input, options);
+        return buildExternalLinksSummaryInWorker(input, options);
       },
       getSessionGeneration: () => 1,
       formatUserError: (reason) => (reason instanceof Error ? reason.message : String(reason)),
@@ -372,22 +382,7 @@ describe("project preview sequential preloading and async external links scan", 
       description: "仅在简介中包含链接 https://docs.example.org/zero-entries",
       discordThreadUrl: "https://discord.com/channels/123456789012345678/987654321098765432",
     });
-    const started: string[] = [];
-
-    const deps: PreviewLoaderDeps = {
-      projectPreview: async (_id, kind) => {
-        started.push(kind);
-        return { versionId: "ver-1", kind, entries: [] };
-      },
-      projectVariablePreview: async () => {
-        started.push("variables");
-        return { versionId: "ver-1", variableUsage: null };
-      },
-      getSessionGeneration: () => 1,
-      formatUserError: (reason) => (reason instanceof Error ? reason.message : String(reason)),
-    };
-
-    const reader = createPreviewReader(project, 1, deps);
+    const { reader, started } = emptyPreviewReader(project);
     await reader.read("worldbook");
     await reader.preloadRemaining("worldbook", () => true);
 
@@ -428,7 +423,7 @@ describe("project preview sequential preloading and async external links scan", 
     expect(scanCalls).toBe(1);
     expect(reader.getLinksSnapshot().scanning).toBe(true);
 
-    const summary = await buildProjectExternalLinksSummaryAsync({ description: project.description });
+    const summary = await buildExternalLinksSummaryInWorker({ description: project.description });
     scanGate.resolve(summary);
 
     const [, linksResult] = await Promise.all([preloadPromise, explicitLinksPromise]);
@@ -444,7 +439,7 @@ describe("project preview sequential preloading and async external links scan", 
       scanCalls += 1;
       if (scanCalls === 1) {
         return new Promise<ProjectExternalLinksSummary>((_resolve, reject) => {
-          options?.signal?.addEventListener("abort", () => {
+          options?.addEventListener("abort", () => {
             firstAborted = true;
             const err = new Error("aborted");
             err.name = "AbortError";
@@ -452,7 +447,7 @@ describe("project preview sequential preloading and async external links scan", 
           });
         });
       }
-      return buildProjectExternalLinksSummaryAsync(input, options);
+      return buildExternalLinksSummaryInWorker(input, options);
     });
     await reader.read("worldbook");
 
@@ -486,7 +481,7 @@ describe("project preview sequential preloading and async external links scan", 
       scanCalls += 1;
       return scanCalls === 1 ? run1Gate.promise : run2Gate.promise;
     });
-    const expectedSummary = await buildProjectExternalLinksSummaryAsync({ description: project.description });
+    const expectedSummary = await buildExternalLinksSummaryInWorker({ description: project.description });
     await reader.read("worldbook");
 
     const c1 = new AbortController();
@@ -523,25 +518,9 @@ describe("project preview sequential preloading and async external links scan", 
 
   it("stops sequential preloading immediately when cancelled (e.g., modal closed or session changed)", async () => {
     const project = makeProject({ worldbook: 2, regex: 2, start: 2 });
-    const started: string[] = [];
     const regexGate = deferred<ProjectPreview>();
     let open = true;
-
-    const deps: PreviewLoaderDeps = {
-      projectPreview: async (_id, kind) => {
-        started.push(kind);
-        if (kind === "regex") return regexGate.promise;
-        return { versionId: "ver-1", kind, entries: [] };
-      },
-      projectVariablePreview: async () => {
-        started.push("variables");
-        return { versionId: "ver-1", variableUsage: null };
-      },
-      getSessionGeneration: () => 1,
-      formatUserError: (reason) => (reason instanceof Error ? reason.message : String(reason)),
-    };
-
-    const reader = createPreviewReader(project, 1, deps);
+    const { reader, started } = emptyPreviewReader(project, () => regexGate.promise);
     await reader.read("worldbook");
 
     const preloadPromise = reader.preloadRemaining("worldbook", () => open);
@@ -561,30 +540,15 @@ describe("project preview sequential preloading and async external links scan", 
   it("does not produce a false-zero background links summary when a content tab fails during preload, and retries cleanly on links tab", async () => {
     const project = makeProject({ worldbook: 2, regex: 2, start: 1 });
     let regexAttempts = 0;
-    const started: string[] = [];
-
-    const deps: PreviewLoaderDeps = {
-      projectPreview: async (_id, kind) => {
-        started.push(kind);
-        if (kind === "regex") {
-          regexAttempts += 1;
-          if (regexAttempts <= 2) throw new Error("temporary failure");
-        }
-        return {
-          versionId: "ver-1",
-          kind,
-          entries: kind === "regex" ? [{ key: "r1", name: "正则", content: "https://regex.example.test/hook" }] : [],
-        };
-      },
-      projectVariablePreview: async () => {
-        started.push("variables");
-        return { versionId: "ver-1", variableUsage: null };
-      },
-      getSessionGeneration: () => 1,
-      formatUserError: (reason) => (reason instanceof Error ? reason.message : String(reason)),
-    };
-
-    const reader = createPreviewReader(project, 1, deps);
+    const { reader, started } = emptyPreviewReader(project, async () => {
+      regexAttempts += 1;
+      if (regexAttempts <= 2) throw new Error("temporary failure");
+      return {
+        versionId: "ver-1",
+        kind: "regex",
+        entries: [{ key: "r1", name: "正则", content: "https://regex.example.test/hook" }],
+      };
+    });
     const active = await reader.read("worldbook");
     expect(active.error).toBeUndefined();
 
@@ -614,22 +578,11 @@ describe("project preview sequential preloading and async external links scan", 
 
   it("halts sequential preloading on version drift error", async () => {
     const project = makeProject({ worldbook: 2, regex: 2, start: 2 });
-    const started: string[] = [];
-
-    const deps: PreviewLoaderDeps = {
-      projectPreview: async (_id, kind) => {
-        started.push(kind);
-        return { versionId: kind === "regex" ? "ver-2" : "ver-1", kind, entries: [] };
-      },
-      projectVariablePreview: async () => {
-        started.push("variables");
-        return { versionId: "ver-1", variableUsage: null };
-      },
-      getSessionGeneration: () => 1,
-      formatUserError: (reason) => (reason instanceof Error ? reason.message : String(reason)),
-    };
-
-    const reader = createPreviewReader(project, 1, deps);
+    const { reader, started } = emptyPreviewReader(project, async () => ({
+      versionId: "ver-2",
+      kind: "regex",
+      entries: [],
+    }));
     await reader.read("worldbook");
     await reader.preloadRemaining("worldbook", () => true);
 

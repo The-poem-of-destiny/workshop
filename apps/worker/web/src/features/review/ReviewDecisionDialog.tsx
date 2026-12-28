@@ -1,3 +1,4 @@
+import { clsx } from "clsx";
 import { useRef } from "react";
 import { ConfirmDialog, useConfirm } from "../../components/ui/confirm-dialog";
 import { keyedItems } from "../../lib/keyedItems";
@@ -14,19 +15,62 @@ export function ReviewDecisionDialog({
   state: ReturnType<typeof useReviewDecision>;
 }) {
   const confirm = useConfirm();
-  const { detail, diff, decision, busy, setDecision, setReason, reason } = queue;
+  const { detail, diff, decision, busy, setDraft, draft, reason } = queue;
   const busyRef = useRef(busy);
   busyRef.current = busy;
-  const { manualApproval, confirmDisabled, submitDecision, routeGate, checkFailed, blockingFindings, trimmedReason } =
-    state;
+  const { manualApproval, confirmDisabled, submitDecision, routeGate, checkFailed, trimmedReason } = state;
   const clientGate = detail?.submission.clientGate ?? null;
-  const canSplitBaselineBlocking = canSplitReviewDecisionBaselineBlocking(diff, state.report);
-  const newOrChangedBlockingRefs = canSplitBaselineBlocking
-    ? [...(diff?.findings?.added ?? []), ...(diff?.findings?.changed ?? [])].filter((item) => isBlockingFinding(item))
-    : [];
-  const carriedBlockingRefs = canSplitBaselineBlocking
-    ? (diff?.findings?.accepted ?? []).filter((item) => isBlockingFinding(item))
-    : [];
+  function approvalFindings() {
+    const findings = diff?.findings;
+    if (findings && canSplitReviewDecisionBaselineBlocking(diff, state.report)) {
+      const newOrChangedBlockingRefs = [...findings.added, ...findings.changed].filter(isBlockingFinding);
+      const carriedBlockingRefs = findings.accepted.filter(isBlockingFinding);
+      if (newOrChangedBlockingRefs.length || carriedBlockingRefs.length)
+        return (
+          <div className="mt-2 grid gap-2">
+            {[
+              { label: "本次新增 / 变化阻断", items: newOrChangedBlockingRefs, muted: false },
+              { label: "基线沿用阻断", items: carriedBlockingRefs, muted: true },
+            ].map(({ label, items, muted }) =>
+              items.length > 0 ? (
+                <div key={label}>
+                  <span className={clsx("text-xs font-semibold", muted ? "text-muted" : "text-danger")}>
+                    {label}（{items.length} 项）
+                  </span>
+                  <ul className={clsx("mb-0 mt-1 grid list-none gap-1.5 p-0", muted && "text-muted")}>
+                    {keyedItems(items).map(({ item: finding, key }) => (
+                      <li key={key} className="flex flex-wrap items-baseline gap-2 text-compact">
+                        <code className="rounded-[3px] bg-surface-hover px-1 text-xs">{finding.ruleId}</code>
+                        <span>{finding.message || "阻断项"}</span>
+                        <small className="text-xs text-dim">
+                          {finding.file ? bookLabel(finding.file) : "未标记文件"}
+                          {finding.line === null ? "" : `:${finding.line}`}
+                        </small>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null,
+            )}
+          </div>
+        );
+    }
+    const blockingFindings = state.report?.findings.filter(isBlockingFinding);
+    return blockingFindings?.length ? (
+      <ul className="mb-0 mt-2 grid list-none gap-1.5 p-0">
+        {keyedItems(blockingFindings).map(({ item: finding, key }) => (
+          <li key={key} className="flex flex-wrap items-baseline gap-2 text-compact">
+            <code className="rounded-[3px] bg-surface-hover px-1 text-xs">{finding.ruleId}</code>
+            <span>{finding.title || "阻断项"}</span>
+            <small className="text-xs text-dim">
+              {bookLabel(finding.book) || "未标记文件"}
+              {finding.line === null ? "" : `:${finding.line}`}
+            </small>
+          </li>
+        ))}
+      </ul>
+    ) : null;
+  }
   return (
     <ConfirmDialog
       open={decision !== null && detail !== null}
@@ -46,8 +90,7 @@ export function ReviewDecisionDialog({
       onCancel={() => {
         if (busy) return;
         if (!trimmedReason) {
-          setDecision(null);
-          setReason("");
+          setDraft(null);
           return;
         }
         void confirm({
@@ -58,8 +101,7 @@ export function ReviewDecisionDialog({
           dedupeKey: "review-decision-discard",
         }).then((ok) => {
           if (!ok || busyRef.current) return;
-          setDecision(null);
-          setReason("");
+          setDraft(null);
         });
       }}
     >
@@ -82,61 +124,7 @@ export function ReviewDecisionDialog({
           {checkFailed ? (
             <p className="mb-0 mt-1 text-compact leading-normal text-muted">最近一次服务端检查失败。</p>
           ) : null}
-          {canSplitBaselineBlocking && (newOrChangedBlockingRefs.length > 0 || carriedBlockingRefs.length > 0) ? (
-            <div className="mt-2 grid gap-2">
-              {newOrChangedBlockingRefs.length > 0 ? (
-                <div>
-                  <span className="text-xs font-semibold text-danger">
-                    本次新增 / 变化阻断（{newOrChangedBlockingRefs.length} 项）
-                  </span>
-                  <ul className="mb-0 mt-1 grid list-none gap-1.5 p-0">
-                    {keyedItems(newOrChangedBlockingRefs).map(({ item: finding, key }) => (
-                      <li key={key} className="flex flex-wrap items-baseline gap-2 text-compact">
-                        <code className="rounded-[3px] bg-surface-hover px-1 text-xs">{finding.ruleId}</code>
-                        <span>{finding.message || "阻断项"}</span>
-                        <small className="text-xs text-dim">
-                          {finding.file ? bookLabel(finding.file) : "未标记文件"}
-                          {finding.line === null ? "" : `:${finding.line}`}
-                        </small>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
-              {carriedBlockingRefs.length > 0 ? (
-                <div>
-                  <span className="text-xs font-semibold text-muted">
-                    基线沿用阻断（{carriedBlockingRefs.length} 项）
-                  </span>
-                  <ul className="mb-0 mt-1 grid list-none gap-1.5 p-0 text-muted">
-                    {keyedItems(carriedBlockingRefs).map(({ item: finding, key }) => (
-                      <li key={key} className="flex flex-wrap items-baseline gap-2 text-compact">
-                        <code className="rounded-[3px] bg-surface-hover px-1 text-xs">{finding.ruleId}</code>
-                        <span>{finding.message || "阻断项"}</span>
-                        <small className="text-xs text-dim">
-                          {finding.file ? bookLabel(finding.file) : "未标记文件"}
-                          {finding.line === null ? "" : `:${finding.line}`}
-                        </small>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ) : null}
-            </div>
-          ) : blockingFindings.length > 0 ? (
-            <ul className="mb-0 mt-2 grid list-none gap-1.5 p-0">
-              {keyedItems(blockingFindings).map(({ item: finding, key }) => (
-                <li key={key} className="flex flex-wrap items-baseline gap-2 text-compact">
-                  <code className="rounded-[3px] bg-surface-hover px-1 text-xs">{finding.ruleId}</code>
-                  <span>{finding.title || "阻断项"}</span>
-                  <small className="text-xs text-dim">
-                    {bookLabel(finding.book) || "未标记文件"}
-                    {finding.line === null ? "" : `:${finding.line}`}
-                  </small>
-                </li>
-              ))}
-            </ul>
-          ) : null}
+          {approvalFindings()}
         </div>
       ) : null}
       <label className="review-reason mt-4 grid gap-2 text-compact font-semibold text-muted">
@@ -150,7 +138,7 @@ export function ReviewDecisionDialog({
         <textarea
           className="min-h-22 w-full min-w-0 resize-y rounded-md border border-border-strong bg-surface-muted px-2.5 py-2 text-sm pointer-coarse:text-base font-normal leading-normal text-ink placeholder:text-dim focus:border-accent focus:outline-2 focus:outline-offset-0 focus:outline-accent/20"
           value={reason}
-          onChange={(event) => setReason(event.target.value)}
+          onChange={(event) => draft && setDraft({ ...draft, reason: event.target.value })}
           placeholder={
             decision === "reject"
               ? "说明拒绝原因，方便作者修改"

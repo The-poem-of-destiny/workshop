@@ -1,4 +1,4 @@
-import type { ExternalLinkHighestRisk } from "./project-external-links";
+import type { ExternalLinkHighestRisk } from "../../lib/checkerWorkerProtocol";
 
 export function externalLinkHighestRiskBadge(highestRisk: ExternalLinkHighestRisk): {
   tone: "danger" | "warning";

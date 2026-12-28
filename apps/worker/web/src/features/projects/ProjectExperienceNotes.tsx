@@ -1,12 +1,13 @@
 import type { ExperienceNote, ExperienceNotesResponse, ExperienceNoteVersion } from "@workshop/contracts";
 import { clsx } from "clsx";
 import { RefreshCcw, Star } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useState } from "react";
 import { ApiError, api, formatUserErrorDetail, type UserFacingError, withErrorPrefix } from "../../api";
 import { Alert } from "../../components/ui/alert";
 import { useConfirm } from "../../components/ui/confirm-dialog";
 import { DiagnosticDetails } from "../../components/ui/diagnostic-details";
 import { RequestIdBadge } from "../../components/ui/error-state";
+import { useAsyncAction } from "../../hooks/useAsyncAction";
 import {
   DETAIL_ACTION_BTN_CLASS,
   DETAIL_HINT_CLASS,
@@ -19,14 +20,12 @@ import {
 } from "./detailStyles";
 import { type ReportDetailExitState, useReportDetailExitState } from "./useDetailExitState";
 
-type WriteNote = (request: () => Promise<null>, done: () => void, failed: (reason: unknown) => void) => void;
 type NoteRead = { review?: string };
 type NoteVersion = ExperienceNoteVersion & { unavailable?: true };
 
 type NoteInput = { rating: number | null; comment: string };
 type NoteEdit = {
   version: ExperienceNoteVersion;
-  expectedNote: ExperienceNote | null;
   input: NoteInput;
   error?: UserFacingError;
   // Undefined means no conflict; otherwise whether the latest note has been read.
@@ -35,7 +34,7 @@ type NoteEdit = {
 
 function noteEdit(version: ExperienceNoteVersion): NoteEdit {
   const note = version.note;
-  return { version, expectedNote: note, input: { rating: note?.rating ?? null, comment: note?.comment ?? "" } };
+  return { version, input: { rating: note?.rating ?? null, comment: note?.comment ?? "" } };
 }
 
 function hasNoteChanges(note: ExperienceNote | null, input: NoteInput) {
@@ -43,7 +42,7 @@ function hasNoteChanges(note: ExperienceNote | null, input: NoteInput) {
 }
 
 function isDirty(edit: NoteEdit) {
-  return hasNoteChanges(edit.expectedNote, edit.input);
+  return hasNoteChanges(edit.version.note, edit.input);
 }
 
 function versionName(version: ExperienceNoteVersion): string {
@@ -70,22 +69,8 @@ export function ProjectExperienceNotes({
   const [selectedVersionId, setSelectedVersionId] = useState<string | null>(null);
   // The parent detail is keyed by account and project. Keep private drafts only for this interaction.
   const [edits, setEdits] = useState<ReadonlyMap<string, NoteEdit>>(() => new Map());
-  const [saving, setSaving] = useState(false);
-  const pending = useRef(false);
-  const write: WriteNote = async (request, done, failed) => {
-    if (pending.current) return;
-    pending.current = true;
-    setSaving(true);
-    try {
-      await request();
-      done();
-    } catch (reason) {
-      failed(reason);
-    } finally {
-      pending.current = false;
-      setSaving(false);
-    }
-  };
+  const { busy: saving, run: write } = useAsyncAction();
+  const confirm = useConfirm();
   useEffect(() => {
     if (!loggedIn) return;
     let active = true;
@@ -119,7 +104,7 @@ export function ProjectExperienceNotes({
   function updateEdit(id: string, edit?: NoteEdit) {
     setEdits((current) => {
       const next = new Map(current);
-      if (edit && (edit.conflict !== undefined || edit.error || isDirty(edit))) next.set(id, edit);
+      if (edit) next.set(id, edit);
       else next.delete(id);
       return next;
     });
@@ -137,7 +122,156 @@ export function ProjectExperienceNotes({
   const selected =
     reviewing?.version ?? options.find((version) => version.projectVersionId === selectedVersionId) ?? options[0];
   const dirty = [...edits.values()].some(isDirty);
-  useReportDetailExitState(reportDetailExitState, "rating", dirty, saving);
+  useReportDetailExitState(reportDetailExitState, "rating", dirty ? edits : null, saving);
+  function renderEditor(version: NoteVersion) {
+    const id = version.projectVersionId;
+    const edit = edits.get(id) ?? noteEdit(version);
+    const feedback = readError ?? edit.error;
+    const onEdit = (edit?: NoteEdit) => updateEdit(id, edit);
+    const unavailable = version.unavailable;
+    const blocked = Boolean(unavailable || !data) || edit.conflict !== undefined;
+    const {
+      input,
+      version: { note: expectedNote },
+    } = edit;
+    const { rating, comment } = input;
+    const updateInput = (input: NoteInput) => onEdit({ ...edit, input });
+    const dirty = isDirty(edit);
+    const canSave = rating !== null && dirty && hasNoteChanges(version.note, input);
+    function save(remove: boolean) {
+      if (saving || blocked || (remove ? !expectedNote : !canSave)) return;
+      const text = comment.trim();
+      const changedComment = text !== (expectedNote?.comment ?? "").trim() ? text : undefined;
+      void write(async (current) => {
+        try {
+          await api.writeExperienceNote(
+            projectId,
+            id,
+            remove ? { expectedNote } : { expectedNote, rating, comment: changedComment },
+          );
+          if (!current()) return;
+          onEdit();
+          reload();
+        } catch (reason) {
+          if (!current()) return;
+          if (reason instanceof ApiError && (reason.status === 412 || reason.status === 404))
+            onEdit({ ...edit, error: undefined, conflict: false });
+          else onEdit({ ...edit, error: withErrorPrefix(remove ? "删除失败：" : "保存失败：", reason) });
+        }
+      });
+    }
+    const reviewed = !!data && (unavailable || edit.conflict);
+    const readLabel = data === undefined ? "正在读取最新评分…" : readError ? "重试" : "读取最新评分";
+    async function adopt() {
+      if (dirty) {
+        const ok = await confirm({
+          title: "采用最新评分？",
+          description: "采用最新评分会放弃这一版未保存的修改。",
+          confirmLabel: "放弃并采用",
+          tone: "danger",
+          dedupeKey: `experience-note-adopt:${version.projectVersionId}`,
+        });
+        if (!ok) return;
+      }
+      onEdit();
+    }
+
+    return (
+      <Fragment key={id}>
+        <fieldset className="m-0 flex min-w-0 gap-0.5 border-0 p-0" disabled={saving || blocked}>
+          <legend className="sr-only">本版体验评分</legend>
+          {[1, 2, 3, 4, 5].map((value) => (
+            <button
+              key={value}
+              type="button"
+              className={clsx(
+                "grid size-7.5 place-items-center rounded-md border-0 bg-transparent hover:enabled:bg-accent-soft disabled:opacity-55 [&_svg]:size-5",
+                rating !== null && rating >= value ? "text-[#e4cc91]" : "text-muted",
+              )}
+              aria-label={`${value} 星`}
+              aria-pressed={rating === value}
+              onClick={() => updateInput({ rating: value, comment })}
+            >
+              <Star aria-hidden="true" fill={rating !== null && rating >= value ? "currentColor" : "none"} />
+            </button>
+          ))}
+        </fieldset>
+        <label className="m-0 flex flex-col gap-1.5">
+          <span className="sr-only">本版体验文字</span>
+          <textarea
+            className={DETAIL_TEXTAREA_CLASS}
+            aria-label="本版体验文字"
+            rows={2}
+            maxLength={2000}
+            value={comment}
+            disabled={saving}
+            readOnly={blocked}
+            placeholder="记录本版游玩体验（仅自己可见）"
+            onChange={(event) => updateInput({ rating, comment: event.target.value })}
+          />
+        </label>
+        {blocked || edit.error ? (
+          <Alert tone="danger" role="alert" className="flex flex-col gap-1.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-balance wrap-anywhere">
+                {readError
+                  ? `读取最新评分失败：${readError.message}`
+                  : blocked
+                    ? "评分已更新，本次未写入。"
+                    : edit.error?.message}
+                {blocked && dirty ? " 草稿仍可复制。" : null}
+              </span>
+              {!blocked ? (
+                <button
+                  type="button"
+                  className="grid size-8 shrink-0 place-items-center rounded border-0 bg-transparent text-danger hover:bg-danger-soft"
+                  aria-label="关闭评分提示"
+                  onClick={() => onEdit({ ...edit, error: undefined })}
+                >
+                  ×
+                </button>
+              ) : null}
+            </div>
+            <RequestIdBadge requestId={feedback?.requestId} tone="danger" className="mt-0 self-start" />
+            <DiagnosticDetails detail={feedback?.detail} tone="danger" className="mt-0" />
+          </Alert>
+        ) : null}
+        {blocked ? (
+          <div className="space-y-2">
+            {reviewed ? <RatingReadback title="最新评分" note={version.note} /> : null}
+            <button
+              type="button"
+              className={DETAIL_SUBTLE_BTN_CLASS}
+              disabled={data === undefined}
+              onClick={reviewed ? () => void adopt() : () => reload(id)}
+            >
+              {unavailable ? "关闭提示" : reviewed ? "采用最新评分" : readLabel}
+            </button>
+          </div>
+        ) : null}
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            className={`${DETAIL_PRIMARY_BTN_CLASS} disabled:opacity-55`}
+            disabled={!canSave || saving || blocked}
+            onClick={() => save(false)}
+          >
+            {saving ? "保存中…" : "保存评分"}
+          </button>
+          {expectedNote ? (
+            <button
+              type="button"
+              className={DETAIL_ACTION_BTN_CLASS}
+              disabled={saving || blocked}
+              onClick={() => save(true)}
+            >
+              删除评分
+            </button>
+          ) : null}
+        </div>
+      </Fragment>
+    );
+  }
   return (
     <section className={RAIL_SECTION_CLASS} aria-label="我的评分">
       <h4 className="m-0 text-compact font-semibold text-ink">我的评分</h4>
@@ -173,7 +307,15 @@ export function ProjectExperienceNotes({
               aria-label="查看版本评分"
               value={selected?.projectVersionId ?? ""}
               disabled={saving || !data}
-              onChange={(event) => setSelectedVersionId(event.target.value)}
+              onChange={(event) => {
+                if (selected) {
+                  const id = selected.projectVersionId;
+                  const edit = edits.get(id);
+                  // Preserve raw whitespace while typing, but only carry meaningful edits across versions.
+                  if (edit && !isDirty(edit) && !edit.error && edit.conflict === undefined) updateEdit(id);
+                }
+                setSelectedVersionId(event.target.value);
+              }}
             >
               {options.map((version) => (
                 <option key={version.projectVersionId} value={version.projectVersionId}>
@@ -183,24 +325,7 @@ export function ProjectExperienceNotes({
               ))}
             </select>
           </label>
-          {selected ? (
-            <VersionNoteEditor
-              key={selected.projectVersionId}
-              projectId={projectId}
-              version={selected}
-              edit={edits.get(selected.projectVersionId)}
-              onEdit={(edit) => updateEdit(selected.projectVersionId, edit)}
-              latestRead={data ? undefined : data === null ? "failed" : "loading"}
-              latestReadError={data === null ? (readError ?? null) : null}
-              saving={saving}
-              write={write}
-              onSaved={() => {
-                updateEdit(selected.projectVersionId);
-                reload();
-              }}
-              onReadLatest={() => reload(selected.projectVersionId)}
-            />
-          ) : null}
+          {selected && renderEditor(selected)}
         </>
       )}
     </section>
@@ -216,187 +341,5 @@ function RatingReadback({ title, note }: { title: string; note: ExperienceNote |
         {note ? note.comment || "无文字备注" : "暂无评分。"}
       </p>
     </section>
-  );
-}
-
-function VersionNoteEditor({
-  projectId,
-  version,
-  edit,
-  latestRead,
-  latestReadError,
-  onEdit,
-  saving,
-  write,
-  onSaved,
-  onReadLatest,
-}: {
-  projectId: string;
-  version: NoteVersion;
-  edit: NoteEdit | undefined;
-  latestRead?: "loading" | "failed";
-  latestReadError?: UserFacingError | null;
-  onEdit: (edit?: NoteEdit) => void;
-  saving: boolean;
-  write: WriteNote;
-  onSaved: () => void;
-  onReadLatest: () => void;
-}) {
-  const confirm = useConfirm();
-  const unavailable = version.unavailable;
-  const blocked = Boolean(unavailable || latestRead) || edit?.conflict !== undefined;
-  // Keep the original server snapshot even when another version's save refreshes this note.
-  const [local, setInput] = useState(() => edit ?? noteEdit(version));
-  const { input, expectedNote } = local;
-  const { rating, comment } = input;
-  const updateInput = (input: NoteInput) => {
-    const next = { ...local, input, error: edit?.error };
-    setInput(next);
-    onEdit(next);
-  };
-  const canSave = rating !== null && hasNoteChanges(expectedNote, input) && hasNoteChanges(version.note, input);
-  function save(remove: boolean) {
-    if (saving || blocked || (remove ? !expectedNote : !canSave)) return;
-    const text = comment.trim();
-    const changedComment = text !== (expectedNote?.comment ?? "").trim() ? text : undefined;
-    write(
-      () =>
-        api.writeExperienceNote(
-          projectId,
-          version.projectVersionId,
-          remove ? { expectedNote } : { expectedNote, rating, comment: changedComment },
-        ),
-      onSaved,
-      (reason) => {
-        if (reason instanceof ApiError && (reason.status === 412 || reason.status === 404)) {
-          onEdit({ ...local, error: undefined, conflict: false });
-        } else {
-          onEdit({ ...local, error: withErrorPrefix(remove ? "删除失败：" : "保存失败：", reason) });
-        }
-      },
-    );
-  }
-  const reviewed = !latestRead && (unavailable || edit?.conflict);
-  const readLabel = latestRead === "loading" ? "正在读取最新评分…" : latestRead === "failed" ? "重试" : "读取最新评分";
-  const dirty = isDirty(local);
-  async function adopt() {
-    if (dirty) {
-      const ok = await confirm({
-        title: "采用最新评分？",
-        description: "采用最新评分会放弃这一版未保存的修改。",
-        confirmLabel: "放弃并采用",
-        tone: "danger",
-        dedupeKey: `experience-note-adopt:${version.projectVersionId}`,
-      });
-      if (!ok) return;
-    }
-    onEdit();
-    setInput(noteEdit(version));
-  }
-
-  return (
-    <>
-      <fieldset className="m-0 flex min-w-0 gap-0.5 border-0 p-0" disabled={saving || blocked}>
-        <legend className="sr-only">本版体验评分</legend>
-        {[1, 2, 3, 4, 5].map((value) => (
-          <button
-            key={value}
-            type="button"
-            className={clsx(
-              "grid size-7.5 place-items-center rounded-md border-0 bg-transparent hover:enabled:bg-accent-soft disabled:opacity-55 [&_svg]:size-5",
-              rating !== null && rating >= value ? "text-[#e4cc91]" : "text-muted",
-            )}
-            aria-label={`${value} 星`}
-            aria-pressed={rating === value}
-            onClick={() => updateInput({ rating: value, comment })}
-          >
-            <Star aria-hidden="true" fill={rating !== null && rating >= value ? "currentColor" : "none"} />
-          </button>
-        ))}
-      </fieldset>
-      <label className="m-0 flex flex-col gap-1.5">
-        <span className="sr-only">本版体验文字</span>
-        <textarea
-          className={DETAIL_TEXTAREA_CLASS}
-          aria-label="本版体验文字"
-          rows={2}
-          maxLength={2000}
-          value={comment}
-          disabled={saving}
-          readOnly={blocked}
-          placeholder="记录本版游玩体验（仅自己可见）"
-          onChange={(event) => updateInput({ rating, comment: event.target.value })}
-        />
-      </label>
-      {blocked || edit?.error ? (
-        <Alert tone="danger" role="alert" className="flex flex-col gap-1.5">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-balance wrap-anywhere">
-              {latestRead === "failed"
-                ? latestReadError
-                  ? `读取最新评分失败：${latestReadError.message}`
-                  : "读取最新评分失败。"
-                : blocked
-                  ? "评分已更新，本次未写入。"
-                  : edit?.error?.message}
-              {blocked && dirty ? " 草稿仍可复制。" : null}
-            </span>
-            {!blocked ? (
-              <button
-                type="button"
-                className="grid size-8 shrink-0 place-items-center rounded border-0 bg-transparent text-danger hover:bg-danger-soft"
-                aria-label="关闭评分提示"
-                onClick={() => onEdit({ ...local, error: undefined })}
-              >
-                ×
-              </button>
-            ) : null}
-          </div>
-          <RequestIdBadge
-            requestId={latestRead === "failed" ? latestReadError?.requestId : edit?.error?.requestId}
-            tone="danger"
-            className="mt-0 self-start"
-          />
-          <DiagnosticDetails
-            detail={latestRead === "failed" ? latestReadError?.detail : edit?.error?.detail}
-            tone="danger"
-            className="mt-0"
-          />
-        </Alert>
-      ) : null}
-      {blocked ? (
-        <div className="space-y-2">
-          {reviewed ? <RatingReadback title="最新评分" note={version.note} /> : null}
-          <button
-            type="button"
-            className={DETAIL_SUBTLE_BTN_CLASS}
-            disabled={latestRead === "loading"}
-            onClick={reviewed ? () => void adopt() : onReadLatest}
-          >
-            {unavailable ? "关闭提示" : reviewed ? "采用最新评分" : readLabel}
-          </button>
-        </div>
-      ) : null}
-      <div className="flex flex-wrap gap-2">
-        <button
-          type="button"
-          className={`${DETAIL_PRIMARY_BTN_CLASS} disabled:opacity-55`}
-          disabled={!canSave || saving || blocked}
-          onClick={() => save(false)}
-        >
-          {saving ? "保存中…" : "保存评分"}
-        </button>
-        {expectedNote ? (
-          <button
-            type="button"
-            className={DETAIL_ACTION_BTN_CLASS}
-            disabled={saving || blocked}
-            onClick={() => save(true)}
-          >
-            删除评分
-          </button>
-        ) : null}
-      </div>
-    </>
   );
 }

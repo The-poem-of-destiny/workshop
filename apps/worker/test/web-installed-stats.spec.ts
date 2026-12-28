@@ -6,8 +6,8 @@ import type {
 } from "@workshop/contracts";
 import { describe, expect, it } from "vitest";
 import {
-  readCachedAuthorTokenEstimate,
-  resolveInstanceAuthorTokenEstimate,
+  type AuthorTokenEstimateCacheMap,
+  readAuthorTokenEstimateCache,
   writeCachedAuthorTokenEstimate,
 } from "../web/src/features/installed/authorTokenEstimateCache";
 import { mergeInstallationScan } from "../web/src/features/installed/hostConnectionStatus";
@@ -15,8 +15,9 @@ import {
   computeInstanceShare,
   countInstalledFilters,
   type InstalledItem,
+  installedFilters,
+  installedItem,
   isInstanceAllDisabled,
-  matchesInstalledFilter,
   resolveEffectiveTokenEstimate,
   resolveInstalledOverviewStats,
   resolveInstalledTokenSummary,
@@ -48,7 +49,7 @@ function makeItem(
     versionLabel?: string | null;
     projectAuthorEstimate?: AuthorTokenEstimateContract | null;
     authorTokenEstimate?: AuthorTokenEstimateContract | null;
-    failed?: boolean;
+    cache?: AuthorTokenEstimateCacheMap;
   } = {},
 ): InstalledItem {
   const instance: InstallInstance = {
@@ -61,25 +62,22 @@ function makeItem(
     entryCount: 2,
     regexCount: 0,
     startCount: 0,
+    authorTokenEstimate: overrides.authorTokenEstimate,
     ...overrides.instance,
   };
-  return {
-    instance,
-    project:
-      overrides.publishedVersionId === undefined
-        ? null
-        : ({
-            id: instance.projectId,
-            title: `项目 ${id}`,
-            publishedVersionId: overrides.publishedVersionId,
-            versionLabel: overrides.versionLabel ?? "1.0.0",
-            ...(overrides.projectAuthorEstimate !== undefined
-              ? { authorTokenEstimate: overrides.projectAuthorEstimate }
-              : {}),
-          } as InstalledItem["project"]),
-    failed: overrides.failed ?? false,
-    ...(overrides.authorTokenEstimate !== undefined ? { authorTokenEstimate: overrides.authorTokenEstimate } : {}),
-  };
+  const project =
+    overrides.publishedVersionId === undefined
+      ? null
+      : ({
+          id: instance.projectId,
+          title: `项目 ${id}`,
+          publishedVersionId: overrides.publishedVersionId,
+          versionLabel: overrides.versionLabel ?? "1.0.0",
+          ...(overrides.projectAuthorEstimate !== undefined
+            ? { authorTokenEstimate: overrides.projectAuthorEstimate }
+            : {}),
+        } as InstalledItem["project"]);
+  return installedItem(instance, project, false, overrides.cache ?? {});
 }
 
 describe("project installation state", () => {
@@ -90,46 +88,52 @@ describe("project installation state", () => {
   const failures = [{ location: "other", reason: "unavailable" }];
 
   it("keeps unrelated installations separate and checks the latest publication on each lookup", () => {
-    const lookup = createInstallationStateLookup({
+    const { installationState: lookup } = createInstallationStateLookup({
       instances: [clean, makeItem("other", { instance: { version: "old" } }).instance],
       failures: [],
     });
     expect(lookup(project)).toBe("upToDate");
     expect(lookup({ ...project, publishedVersionId: "v2" })).toBe("updateAvailable");
     expect(lookup({ ...project, id: "missing" })).toBe("notInstalled");
-    expect(createInstallationStateLookup(null)(project)).toBe("notInstalled");
+    expect(createInstallationStateLookup(null).installationState(project)).toBe("notInstalled");
   });
 
   it("prioritizes updates over local edits and incomplete scans across copies", () => {
     const instances = [unknown, changed, { ...clean, version: "old" }];
-    expect(createInstallationStateLookup({ instances, failures })(project)).toBe("updateAvailable");
-    expect(createInstallationStateLookup({ instances: [unknown, changed], failures })(project)).toBe("localChanged");
+    expect(createInstallationStateLookup({ instances, failures }).installationState(project)).toBe("updateAvailable");
+    expect(createInstallationStateLookup({ instances: [unknown, changed], failures }).installationState(project)).toBe(
+      "localChanged",
+    );
   });
 
   it("reports incomplete scans only for matched installations and needsRepair when ambiguous items match projectId", () => {
-    expect(createInstallationStateLookup({ instances: [unknown], failures: [] })(project)).toBe("scanIncomplete");
-    expect(createInstallationStateLookup({ instances: [clean], failures })(project)).toBe("scanIncomplete");
-    expect(createInstallationStateLookup({ instances: [], failures })(project)).toBe("notInstalled");
+    expect(createInstallationStateLookup({ instances: [unknown], failures: [] }).installationState(project)).toBe(
+      "scanIncomplete",
+    );
+    expect(createInstallationStateLookup({ instances: [clean], failures }).installationState(project)).toBe(
+      "scanIncomplete",
+    );
+    expect(createInstallationStateLookup({ instances: [], failures }).installationState(project)).toBe("notInstalled");
     expect(
       createInstallationStateLookup({
         instances: [clean],
         failures: [],
         ambiguous: [{ location: "命定之诗", reason: "重复副本", guidance: "重新安装", projectId: project.id }],
-      })(project),
+      }).installationState(project),
     ).toBe("needsRepair");
     expect(
       createInstallationStateLookup({
         instances: [],
         failures: [],
         ambiguous: [{ location: "命定之诗", reason: "残留", guidance: "重新安装", projectId: project.id }],
-      })(project),
+      }).installationState(project),
     ).toBe("needsRepair");
     expect(
       createInstallationStateLookup({
         instances: [clean],
         failures: [],
         ambiguous: [{ location: "命定之诗", reason: "其他作品", guidance: "重新安装", projectId: "other-project" }],
-      })(project),
+      }).installationState(project),
     ).toBe("upToDate");
   });
 });
@@ -310,9 +314,7 @@ describe("installed token stats helpers", () => {
       legacy: 1,
       disabled: 1,
     });
-    expect(items.filter((item) => matchesInstalledFilter(item, "disabled")).map((i) => i.instance.projectId)).toEqual([
-      "proj-legacy-disabled",
-    ]);
+    expect(items.filter(installedFilters.disabled).map((i) => i.instance.projectId)).toEqual(["proj-legacy-disabled"]);
 
     expect(sortInstalledItems(items, "default").map((i) => i.instance.projectId)).toEqual([
       "proj-update-light",
@@ -360,37 +362,34 @@ describe("installed token stats helpers", () => {
     writeCachedAuthorTokenEstimate("proj-a", "v1", v1Estimate, storage);
     writeCachedAuthorTokenEstimate("proj-a", "v1", v1Estimate, storage);
     expect(setCalls).toBe(1);
-    expect(readCachedAuthorTokenEstimate("proj-a", "v1", storage)).toEqual(v1Estimate);
+    const cache = readAuthorTokenEstimateCache(storage);
 
     // Installed v1 should keep cached v1 estimate even when online project has moved to v2.
     const oldInstallWithNewRemote = makeItem("a", {
       instance: { projectId: "proj-a", version: "v1" },
       publishedVersionId: "v2",
       projectAuthorEstimate: v2Estimate,
+      cache,
     });
-    expect(
-      resolveInstanceAuthorTokenEstimate(oldInstallWithNewRemote.instance, oldInstallWithNewRemote.project, storage),
-    ).toEqual(v1Estimate);
+    expect(oldInstallWithNewRemote.authorTokenEstimate).toEqual(v1Estimate);
 
     // Installed v1 without cache must NOT inherit v2's online author estimate.
     const uncachedOldInstall = makeItem("b", {
       instance: { projectId: "proj-b", version: "v1" },
       publishedVersionId: "v2",
       projectAuthorEstimate: v2Estimate,
+      cache,
     });
-    expect(
-      resolveInstanceAuthorTokenEstimate(uncachedOldInstall.instance, uncachedOldInstall.project, storage),
-    ).toBeNull();
+    expect(uncachedOldInstall.authorTokenEstimate).toBeNull();
 
     // Installed v2 matching published v2 can resolve online author estimate.
     const currentInstall = makeItem("b", {
       instance: { projectId: "proj-b", version: "v2" },
       publishedVersionId: "v2",
       projectAuthorEstimate: v2Estimate,
+      cache,
     });
-    expect(resolveInstanceAuthorTokenEstimate(currentInstall.instance, currentInstall.project, storage)).toEqual(
-      v2Estimate,
-    );
+    expect(currentInstall.authorTokenEstimate).toEqual(v2Estimate);
   });
 
   it("prefers author estimates over system estimates in effective stats, overview totals, and sorting", () => {

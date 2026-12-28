@@ -1,6 +1,7 @@
 import type { InstallScan, WorldbookTokenEstimateContract } from "@workshop/contracts";
-import { formatUnverifiedClientMessage } from "../../lib/api-client";
+import { formatUnverifiedClientMessage } from "../../lib/api-errors";
 import { INSTALL_WRITE_PROTOCOL, isInstallScan } from "../../lib/install-bridge";
+import { isRecord } from "../../lib/isRecord";
 import { newId } from "../../lib/newId";
 import { WORLDBOOK_MANAGER_PROTOCOL } from "../../lib/worldbook-bridge";
 import { sumTokenEstimates } from "./installedStats";
@@ -42,10 +43,6 @@ export const DUPLICATE_HOST_SCRIPT_ERROR =
   "检测到酒馆中同时运行了多个创意工坊客户端脚本，已禁用安装功能。请移除全局或第三方工坊脚本，仅保留角色卡内置版本后重新打开工坊。";
 export const UNVERIFIED_CLIENT_SCRIPT_ERROR =
   "未能通过官方客户端脚本校验。请移除全局或第三方工坊脚本，仅保留角色卡内置或官方最新版本后重新打开工坊。";
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
-}
 
 function parseWorldbooks(value: unknown): ParsedHostWorldbooks | null {
   if (!isRecord(value)) return null;
@@ -143,28 +140,17 @@ function parseHostContext(data: Record<string, unknown>): HostContext | null {
   const shared = parseSharedContextFields(data);
   if (!shared) return null;
 
-  if (!data.connected) {
-    const hasBooks = data.worldbooks !== undefined && data.worldbooks !== null;
-    const worldbooks = hasBooks ? parseWorldbooks(data.worldbooks) : null;
-    if (hasBooks && !worldbooks) return null;
-    const hasScan = data.installationScan !== undefined && data.installationScan !== null;
-    if (hasScan && !isInstallScan(data.installationScan)) return null;
-    return {
-      connected: false,
-      ...shared,
-      worldbooks,
-      installationScan: isInstallScan(data.installationScan) ? data.installationScan : null,
-    };
-  }
-
+  const installationScan = data.installationScan ?? null;
+  if (installationScan !== null && !isInstallScan(installationScan)) return null;
   const worldbooks = parseWorldbooks(data.worldbooks);
-  const hasScan = data.installationScan !== undefined && data.installationScan !== null;
-  if (!worldbooks || (hasScan && !isInstallScan(data.installationScan))) return null;
+  if (!worldbooks && data.worldbooks != null) return null;
+  if (!data.connected) return { connected: false, ...shared, worldbooks, installationScan };
+  if (!worldbooks) return null;
   return {
     connected: true,
     ...shared,
     worldbooks,
-    installationScan: isInstallScan(data.installationScan) ? data.installationScan : null,
+    installationScan,
     clientVersion: shared.clientVersion ?? "",
     clientBuildToken: shared.clientBuildToken ?? "",
   };
@@ -172,11 +158,14 @@ function parseHostContext(data: Record<string, unknown>): HostContext | null {
 
 export interface HostContextTracker {
   issueProbe(requestId?: string): string;
+  invalidatePendingProbes(): void;
   receiveContext(data: Record<string, unknown>): HostContext | null;
 }
 
 export function createHostContextTracker(): HostContextTracker {
-  const probes = new Map<string, number>();
+  const probes = new Map<string, { sequence: number; replied: boolean }>();
+  let issued = 0;
+  let supersededThrough = 0;
   let lockedError: string | null = null;
 
   function lock(message: string): HostContext {
@@ -190,8 +179,13 @@ export function createHostContextTracker(): HostContextTracker {
         const oldest = probes.keys().next().value;
         if (oldest !== undefined) probes.delete(oldest);
       }
-      probes.set(requestId, 0);
+      issued += 1;
+      probes.set(requestId, { sequence: issued, replied: false });
       return requestId;
+    },
+    invalidatePendingProbes() {
+      // Keep earlier probes for duplicate-script detection, even on hosts without cache invalidation.
+      supersededThrough = issued;
     },
     receiveContext(data: Record<string, unknown>): HostContext | null {
       if (lockedError) {
@@ -199,18 +193,20 @@ export function createHostContextTracker(): HostContextTracker {
       }
       const requestId = typeof data.requestId === "string" ? data.requestId.trim() : "";
       // Late replies for an evicted probe must neither authorize nor lock a live connection.
-      if (!requestId || !probes.has(requestId)) return null;
+      const probe = probes.get(requestId);
+      if (!requestId || !probe) return null;
       if (data.duplicateHost === true) {
         const message =
           typeof data.error === "string" && data.error.trim() ? data.error.trim() : DUPLICATE_HOST_SCRIPT_ERROR;
         return lock(message);
       }
-      const previousReplies = probes.get(requestId) ?? 0;
-      probes.set(requestId, previousReplies + 1);
-      if (previousReplies >= 1) {
-        return lock(DUPLICATE_HOST_SCRIPT_ERROR);
-      }
-      return parseHostContext(data);
+      // Even a superseded reply counts toward duplicate-script detection.
+      if (probe.replied) return lock(DUPLICATE_HOST_SCRIPT_ERROR);
+      probe.replied = true;
+      if (probe.sequence <= supersededThrough) return null;
+      const context = parseHostContext(data);
+      if (context) supersededThrough = probe.sequence;
+      return context;
     },
   };
 }

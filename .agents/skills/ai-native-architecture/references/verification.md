@@ -6,7 +6,7 @@
 | --- | --- |
 | 纯规则或状态转换 | Web 状态先跑 `pnpm test:fast`。按 [Worker 验证说明](../../../../apps/worker/README.md#verification) 选择 Node 或 Cloudflare 用例 |
 | Web 与 Worker 类型 | `pnpm --filter @workshop/worker typecheck` |
-| 包依赖、Web 隔离、存储方向 | `pnpm check:architecture`，需要综合静态检查时用 `pnpm check:static` |
+| 包依赖、Web 隔离、存储方向 | `pnpm check:architecture` 的[规则](../../../../apps/worker/tools/check-architecture.mjs)检查直接依赖。需要综合静态检查时用 `pnpm check:static`。回执与运行时授权另做行为验证 |
 | Worker 查询、约束或迁移 | 通过现有本地 D1 测试走真实查询路径。涉及表结构时运行 `pnpm check:schema` |
 | 页面与 API 联动 | `pnpm e2e:local`，优先通过角色、可访问名称与可观察结果核对流程。宿主模拟无法证明真实 SillyTavern 行为 |
 

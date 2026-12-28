@@ -1,7 +1,6 @@
 import type { NotificationItem } from "@workshop/contracts";
 import { describe, expect, it } from "vitest";
 import {
-  applyOptimisticRead,
   applyOptimisticReadAll,
   applyOptimisticReadIds,
   computeBadgeUnreadCount,
@@ -12,9 +11,12 @@ import {
   getCategoryKinds,
   groupInboxEntries,
   mergeNotificationPages,
+  type NotificationRead,
   partitionNotificationsByReadState,
   presentNotification,
+  readAffectsCategory,
   readMutedDotCategories,
+  reconcileNotificationPage,
   type StorageLike,
   shouldFoldNotificationBody,
   toggleMutedDotCategory,
@@ -182,23 +184,42 @@ describe("notificationModel", () => {
     const merged = mergeNotificationPages([items[0]!], [items[0]!, items[1]!]);
     expect(merged.map((i) => i.id)).toEqual(["n-auto", "n-reject"]);
 
-    const readInAll = applyOptimisticRead(items, 2, "n-auto", "all", "2026-12-19T12:05:00.000Z");
-    expect(readInAll.changed).toBe(true);
+    const ids = new Set(["n-auto"]);
+    const now = "2026-12-19T12:05:00.000Z";
+    const readInAll = applyOptimisticReadIds(items, 2, undefined, ids, "all", now);
+    expect([...readInAll.read.ids]).toEqual(["n-auto"]);
     expect(readInAll.unreadCount).toBe(1);
     expect(readInAll.items).toHaveLength(2);
-    expect(readInAll.items[0]!.readAt).toBe("2026-12-19T12:05:00.000Z");
+    expect(readInAll.items[0]!.readAt).toBe(now);
 
     // Re-marking an already-read item is a no-op.
-    const repeat = applyOptimisticRead(readInAll.items, 1, "n-auto", "all", "2026-12-19T12:06:00.000Z");
-    expect(repeat.changed).toBe(false);
+    const repeat = applyOptimisticReadIds(readInAll.items, 1, undefined, ids, "all", "2026-12-19T12:06:00.000Z");
+    expect([...repeat.read.ids]).toEqual([]);
     expect(repeat.unreadCount).toBe(1);
 
-    const readInUnread = applyOptimisticRead(items, 2, "n-auto", "unread", "2026-12-19T12:05:00.000Z");
+    const readInUnread = applyOptimisticReadIds(items, 2, undefined, ids, "unread", now);
     expect(readInUnread.items.map((i) => i.id)).toEqual(["n-reject"]);
 
     const allInUnread = applyOptimisticReadAll(items, "unread", "2026-12-19T12:05:00.000Z");
     expect(allInUnread.items).toEqual([]);
     expect(allInUnread.unreadCount).toBe(0);
+  });
+
+  it("keeps confirmed reads over a late page without hiding newer or unrelated notices", () => {
+    const [approved, rejected, featured] = sampleNotifications();
+    const readAt = "2026-12-19T12:04:00.000Z";
+    const page = [approved!, rejected!, featured!, { ...approved!, id: "new", createdAt: readAt }];
+    const receipts = new Set<NotificationRead>([
+      { ids: new Set(["n-reject"]), kinds: ["submission_rejected"], readAt },
+      { kinds: ["submission_approved"], before: baseTime, readAt },
+    ]);
+    expect(reconcileNotificationPage(page, "all", receipts).map((item) => item.readAt)).toEqual([
+      readAt,
+      readAt,
+      null,
+      null,
+    ]);
+    expect(reconcileNotificationPage(page, "unread", receipts).map((item) => item.id)).toEqual(["n-discovery", "new"]);
   });
 
   it("computes header badge unread count excluding muted categories with safe fallback", () => {
@@ -329,11 +350,17 @@ describe("notificationModel", () => {
       items,
       3,
       byKind,
-      ["n-auto", "n-discovery"],
+      new Set(["n-auto", "n-discovery"]),
       "all",
       "2026-12-19T12:20:00.000Z",
     );
-    expect(multiRead.changedIds).toEqual(["n-auto", "n-discovery"]);
+    expect([...multiRead.read.ids]).toEqual(["n-auto", "n-discovery"]);
+    const { read } = multiRead;
+    expect(readAffectsCategory(read, "account")).toBe(false);
+    expect(readAffectsCategory(read, "discovery")).toBe(true);
+    expect(readAffectsCategory(read, "review")).toBe(true);
+    expect(readAffectsCategory(read, "all")).toBe(true);
+    expect(readAffectsCategory({ before: baseTime, readAt: baseTime }, "account")).toBe(true);
     expect(multiRead.unreadCount).toBe(1);
     expect(multiRead.unreadByKind).toEqual({ project_recommended: 1 });
 

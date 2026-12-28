@@ -1,249 +1,92 @@
 import { type Dispatch, type SetStateAction, useState } from "react";
-import { type AuthorProject, type AuthorSubmission, api, formatUserError, getSessionGeneration } from "../../../api";
-import { useConfirm } from "../../../components/ui/confirm-dialog";
-import { metadataPayload } from "../projectMetadata";
-import type { LocalCheck } from "./checker";
+import { type AuthorSubmission, api, formatUserError, getSessionGeneration } from "../../../api";
+import { projectState } from "../projectList";
+import { resolvedReview, verifyProjectWrite } from "../projectRefresh";
 import {
   captureDraftFlushScope,
   type DraftFlushOperation,
+  type DraftFlushScope,
   hasPendingDraftChanges,
-  readbackTokenNotice,
+  pendingUpload,
   runRecoverableDraftFlush,
-  unmatchedTokenNotice,
 } from "./draftFlush";
-import { type DraftCommand, noteWrite, outcomeUnknown, readBack } from "./draftWrite";
-import type { EditableVersionTarget } from "./lazyVersionFork";
-import { mergedRegexUpload } from "./preview";
-import { draftFileErrorBlockReason, regexUploadBlockReason } from "./regexSelection";
+import { type DraftCommand, readDraft, sendDraftWrite } from "./draftWrite";
+import type { EditorWriteState } from "./editorState";
+import {
+  type EditableVersionTarget,
+  type useEditorVersion,
+  type VersionOrigin,
+  withdrawalNotice,
+} from "./lazyVersionFork";
+import { regexUploadBlockReason } from "./regexSelection";
+import type { ConfirmDraftAction } from "./useEditorSync";
 import type { MetadataFeedback } from "./useMetadataFeedback";
 
+export type WithdrawalAction = "history" | "only" | "reuse" | "create";
+export type RecordWithdrawal = (projectId: string, receipt: Awaited<ReturnType<typeof api.withdrawSubmission>>) => void;
+
 interface DraftSubmissionOptions extends DraftFlushOperation {
+  confirmDraft: ConfirmDraftAction;
+  begin: EditorWriteState["begin"];
   metadataFeedback: MetadataFeedback;
-  previousEstimate: AuthorProject["authorTokenEstimate"];
   workingVersionId: string | null;
-  setWorkingVersionId: Dispatch<SetStateAction<string | null>>;
   rowVersion: number;
   busy: boolean;
   readOnly: boolean;
-  ensureEditableVersion: () => Promise<EditableVersionTarget | null>;
+  offerFork: boolean;
+  ensureEditableVersion: ReturnType<typeof useEditorVersion>["ensureEditableVersion"];
   dirty: boolean;
-  galleryPending: boolean;
-  onEntryDeleted: (versionId: string) => void;
-  check: LocalCheck | null;
+  onEntryDeleted: (versionId: string, rowVersion: number) => void;
+  intent: Extract<DraftCommand, { kind: "submit" }> | null;
   checkPending?: boolean;
-  setHistoryNonce: Dispatch<SetStateAction<number>>;
+  submissions: readonly AuthorSubmission[];
+  refreshSubmissions: () => void;
   setSubmittedVersionId: Dispatch<SetStateAction<string | null>>;
-  setConfirm: Dispatch<SetStateAction<boolean>>;
-  pendingWithdraw: AuthorSubmission | null;
-  setPendingWithdraw: Dispatch<SetStateAction<AuthorSubmission | null>>;
-  onNotice: (message: string) => void;
+  setConfirm: (open: boolean) => void;
+  onWithdrawn: RecordWithdrawal;
 }
 
-function runDraftWrite(
+// Reserve the editor before confirmation (begin), then keep it busy through the final authorized write.
+async function withEditableTarget(
   options: DraftSubmissionOptions,
-  command: DraftCommand,
-  success: string,
-  writeOpts?: {
-    versionId?: string;
-    before?: number;
-    skipBusyCheck?: boolean;
-    flushedBeforeSubmit?: boolean;
-    forkedBeforeWrite?: boolean;
-    tokenNotice?: string;
-  },
+  scope: DraftFlushScope,
+  run: (target: EditableVersionTarget) => Promise<void>,
+  origin?: VersionOrigin,
 ) {
-  const { entry, setBusy, setRecovery, assets, onRefresh, onNotice, onError } = options;
-  const before = writeOpts?.before ?? options.rowVersion;
-  const resolvedVersionId = writeOpts?.versionId ?? options.workingVersionId;
-  if (
-    !resolvedVersionId ||
-    (!writeOpts?.skipBusyCheck && options.busy) ||
-    options.readOnly ||
-    assets.parsingAssets > 0
-  ) {
-    return;
+  options.setBusy(true);
+  try {
+    const target = await options.ensureEditableVersion(options, scope, origin).catch((reason: unknown) => {
+      if (scope.isCurrent() && !options.metadataFeedback.reject(reason)) options.onError(formatUserError(reason));
+    });
+    if (target && scope.isCurrent()) await run(target);
+  } finally {
+    if (scope.session === getSessionGeneration()) options.setBusy(false);
   }
-  const versionId: string = resolvedVersionId;
-  const id = entry.project.id;
-  const session = getSessionGeneration(),
-    generation = assets.assetGeneration.current,
-    selection = assets.selectionVersion.current;
-  const active = () => session === getSessionGeneration() && generation === assets.assetGeneration.current;
-  const clearMarker = noteWrite(id, before);
-  const submit = command.kind === "submit";
-  const carriedNotice = writeOpts?.tokenNotice ?? "";
-  let running = false;
-  function apply(rowVersion: number, estimate: AuthorProject["authorTokenEstimate"], tokenNotice: string) {
-    clearMarker();
-    setRecovery(null);
-    options.setRowVersion((n) => Math.max(n, rowVersion));
-    if (submit) {
-      options.setSubmittedVersionId(versionId);
-      options.setHistoryNonce((n) => n + 1);
-    } else if (selection === assets.selectionVersion.current) {
-      if (command.kind === "worldbook") {
-        assets.setWorldbookUploaded(true);
-        if (estimate !== undefined) options.onWorldbookEstimate(estimate);
-        assets.setSubmitNotice(tokenNotice || null);
-      } else if (command.kind === "regex") assets.setRegexUploaded(true);
-      else assets.setStartUploaded(true);
-    }
-  }
-
-  async function verify() {
-    if (running || !active()) return;
-    running = true;
-    setBusy(true);
-    try {
-      const result = await readBack(command, entry, versionId, before, options.saved, options.coverUrl, active);
-      if (!active()) return;
-      if (result === "unchanged") {
-        setRecovery({
-          submit,
-          message: "仍读到原版本，上次请求可能还在处理。可再次核对，或按原版本重试。",
-          verify,
-          retry: () => send(true),
-        });
-      } else if (result === "changed") {
-        setRecovery({
-          submit,
-          message: "服务器上的草稿与本次操作不符，未覆盖任何资料。请复制未保存的文字，再返回列表重新打开项目核对。",
-          verify,
-        });
-      } else if ("history" in result) {
-        // Never adopt the newer version or its write lock in this editor.
-        setRecovery({ submit, message: result.history, verify });
-      } else {
-        const tokenNotice = readbackTokenNotice(command.kind, options.saved.authorTokenEstimate, result);
-        apply(result.rowVersion, result.authorTokenEstimate, tokenNotice);
-        await onRefresh({ confirmed: result });
-        if (active())
-          onNotice(
-            (submit ? "已查到本版的送审记录，无需重复提交。" : "服务器已保存相同内容，无需重新上传。") +
-              carriedNotice +
-              tokenNotice,
-          );
-      }
-    } catch {
-      if (active())
-        setRecovery({ submit, message: "暂时读不到服务器上的草稿。请稍后重新核对，不会重复写入。", verify });
-    } finally {
-      running = false;
-      if (session === getSessionGeneration()) setBusy(false);
-    }
-  }
-
-  async function send(retry = false) {
-    if (running || !active()) return;
-    running = true;
-    setBusy(true);
-    try {
-      const result =
-        command.kind === "submit"
-          ? await api.submitProject(id, versionId, before, command.body)
-          : await api.uploadFile(id, versionId, before, command.kind, command.file);
-      if (!active()) return;
-      if (!result || result.rowVersion !== before + 1) throw new Error();
-      const tokenNotice = unmatchedTokenNotice(result);
-      apply(result.rowVersion, "authorTokenEstimate" in result ? result.authorTokenEstimate : undefined, tokenNotice);
-      const notice = success + carriedNotice + tokenNotice;
-      onNotice(notice);
-      await onRefresh({ written: notice, id, versionId, rowVersion: result.rowVersion });
-    } catch (reason) {
-      if (!active()) return;
-      if (!retry && !outcomeUnknown(reason)) {
-        clearMarker();
-        onError(formatUserError(reason) + carriedNotice);
-        if (writeOpts?.flushedBeforeSubmit || writeOpts?.forkedBeforeWrite) {
-          void onRefresh().catch(() => {
-            noteWrite(id, Math.max(0, before - 1));
-          });
-        }
-      } else {
-        onError("");
-        setRecovery({
-          submit,
-          message: retry
-            ? "重试后仍需核对服务器记录，请勿重复操作。"
-            : submit
-              ? "未收到送审结果。请先核对，避免重复提交。"
-              : "未收到上传结果。请先核对，避免重复上传。",
-          verify,
-        });
-      }
-    } finally {
-      running = false;
-      if (session === getSessionGeneration()) setBusy(false);
-    }
-  }
-  return send();
 }
-function useDraftUploadActions(options: DraftSubmissionOptions) {
-  const {
-    entry,
-    workingVersionId,
-    rowVersion,
-    setRowVersion,
-    busy,
-    setBusy,
-    readOnly,
-    ensureEditableVersion,
-    dirty,
-    cover,
-  } = options;
-  const { assets, setWorkingVersionId, uploadCoverFile, onCoverUploaded, onRefresh, onNotice, onError } = options;
-  const { worldbookEstimateDirty, onWorldbookEstimate, onEntryDeleted } = options;
-  const confirm = useConfirm();
-  const [savingAsset, setSavingAsset] = useState<"worldbook" | "regex" | "start" | null>(null);
 
-  async function runAssetUpload(command: Exclude<DraftCommand, { kind: "submit" }>, success: string): Promise<void> {
-    if (!workingVersionId || busy || readOnly || assets.parsingAssets > 0) return;
-    const session = getSessionGeneration();
-    const generation = assets.assetGeneration.current;
-    const isCurrent = () => session === getSessionGeneration() && generation === assets.assetGeneration.current;
-    setSavingAsset(command.kind);
-    setBusy(true);
-    let handedOff = false;
-    try {
-      const target = await ensureEditableVersion();
-      if (!target || !isCurrent()) return;
-      handedOff = true;
-      await runDraftWrite(options, command, target.forked ? `已创建新版本，${success}` : success, {
-        versionId: target.versionId,
-        before: target.rowVersion,
-        skipBusyCheck: true,
-        forkedBeforeWrite: target.forked,
-      });
-    } catch (reason) {
-      if (!isCurrent()) return;
-      if (!options.metadataFeedback.reject(reason)) onError(formatUserError(reason));
-      if (outcomeUnknown(reason)) {
-        noteWrite(entry.project.id, rowVersion);
-        void onRefresh().catch(() => undefined);
-      }
-    } finally {
-      if (session === getSessionGeneration()) setSavingAsset(null);
-      if (!handedOff && session === getSessionGeneration()) setBusy(false);
-    }
-  }
+function useDraftUploadActions(options: DraftSubmissionOptions) {
+  const { entry, workingVersionId, setRowVersion, busy, setBusy, readOnly, ensureEditableVersion, dirty, cover } =
+    options;
+  const { assets, uploadCoverFile, onCoverUploaded, onRefresh, onNotice, onError } = options;
+  const { worldbookEstimateDirty, onWorldbookEstimate, onEntryDeleted } = options;
+  const [savingAsset, setSavingAsset] = useState<"worldbook" | "regex" | "start" | null>(null);
 
   async function deleteSavedEntry(kind: "worldbook" | "regex" | "start", key: string): Promise<void> {
     if (!workingVersionId || busy || readOnly || dirty) return;
-    const generation = assets.assetGeneration.current;
-    const session = getSessionGeneration();
-    const isCurrent = () => generation === assets.assetGeneration.current && session === getSessionGeneration();
+    const scope = captureDraftFlushScope(options);
+    const { session, isCurrent } = scope;
     setBusy(true);
     let forked = false;
     try {
-      const target = await ensureEditableVersion();
+      const target = await ensureEditableVersion(options, scope);
       if (!target || !isCurrent()) return;
       forked = target.forked;
-      const result = await api.deleteProjectEntry(entry.project.id, target.versionId, target.rowVersion, kind, key);
+      const result = await sendDraftWrite(entry.project.id, target.rowVersion, () =>
+        api.deleteProjectEntry(entry.project.id, target.versionId, target.rowVersion, kind, key),
+      );
       if (!isCurrent()) return;
       if (result.authorTokenEstimate !== undefined) onWorldbookEstimate(result.authorTokenEstimate);
-      setRowVersion(result.rowVersion);
-      setWorkingVersionId(result.versionId);
-      onEntryDeleted(result.versionId);
+      onEntryDeleted(result.versionId, result.rowVersion);
       assets.reset();
       const refreshGeneration = assets.assetGeneration.current;
       onNotice(
@@ -262,56 +105,53 @@ function useDraftUploadActions(options: DraftSubmissionOptions) {
     }
   }
 
-  async function uploadWorldbook(): Promise<void> {
-    if (!assets.worldbook || !workingVersionId || busy || readOnly) return;
-    const session = getSessionGeneration();
-    const generation = assets.assetGeneration.current;
-    if (worldbookEstimateDirty) {
-      const ok = await confirm({
+  async function upload(kind: "worldbook" | "regex" | "start") {
+    const regex = assets.pending.regex;
+    if (kind === "regex") {
+      const error = regexUploadBlockReason({ regexError: assets.slots.regex.error, hasPendingRegex: !!regex });
+      if (error) return onError(error);
+    }
+    const command = pendingUpload(assets, kind);
+    if (!command) return;
+    if (kind === "worldbook" && worldbookEstimateDirty) {
+      const ok = await options.confirmDraft({
         title: "放弃未保存的估算并上传世界书？",
         description: "保存新世界书后将以已保存的估算和新文件为准。",
         confirmLabel: "继续上传",
         tone: "danger",
         dedupeKey: "draft-upload-worldbook-estimate",
       });
-      if (!ok || session !== getSessionGeneration() || generation !== assets.assetGeneration.current) return;
+      if (!ok) return;
     }
-    await runAssetUpload({ kind: "worldbook", file: assets.worldbook.file }, "世界书已保存到当前草稿版本。");
-  }
-
-  async function uploadRegex(): Promise<void> {
-    const selected = assets.regexAssets;
-    const regexBlock = regexUploadBlockReason({
-      regexError: assets.regexError,
-      hasPendingRegex: selected.length > 0,
-    });
-    if (regexBlock) {
-      onError(regexBlock);
-      return;
+    const success =
+      kind === "worldbook"
+        ? "世界书已保存到当前草稿版本。"
+        : kind === "start"
+          ? "开局设定包已标准化并保存到当前草稿版本。"
+          : regex && regex.length > 1
+            ? `已合并 ${regex.length} 个正则文件并保存到当前草稿版本。`
+            : "正则已保存到当前草稿版本。";
+    if (!workingVersionId || busy || readOnly || assets.parsingAssets > 0) return;
+    const scope = captureDraftFlushScope(options);
+    setSavingAsset(kind);
+    try {
+      await withEditableTarget(options, scope, (target) =>
+        runRecoverableDraftFlush(options, scope, target, { kind: "one", command, success }),
+      );
+    } finally {
+      if (scope.session === getSessionGeneration()) setSavingAsset(null);
     }
-    const file = mergedRegexUpload(selected);
-    if (!file) return;
-    await runAssetUpload(
-      { kind: "regex", file },
-      selected.length > 1 ? `已合并 ${selected.length} 个正则文件并保存到当前草稿版本。` : "正则已保存到当前草稿版本。",
-    );
-  }
-
-  async function uploadStart(): Promise<void> {
-    if (!assets.startAsset) return;
-    await runAssetUpload({ kind: "start", file: assets.startAsset.file }, "开局设定包已标准化并保存到当前草稿版本。");
   }
 
   async function uploadCover(): Promise<void> {
     const pending = cover.pending;
     if (!pending || !workingVersionId || busy || readOnly) return;
-    const session = getSessionGeneration();
-    const generation = assets.assetGeneration.current;
-    const isCurrent = () => session === getSessionGeneration() && generation === assets.assetGeneration.current;
+    const scope = captureDraftFlushScope(options);
+    const { session, isCurrent } = scope;
     setBusy(true);
     let forked = false;
     try {
-      const target = await ensureEditableVersion();
+      const target = await ensureEditableVersion(options, scope);
       if (!target || !isCurrent() || !cover.isCurrent()) return;
       forked = target.forked;
       const result = await uploadCoverFile(
@@ -338,190 +178,205 @@ function useDraftUploadActions(options: DraftSubmissionOptions) {
     }
   }
 
-  const pendingUpload =
-    assets.worldbook && !assets.worldbookUploaded
-      ? { label: "世界书", run: uploadWorldbook }
-      : assets.regexAssets.length && !assets.regexUploaded
-        ? { label: "正则", run: uploadRegex }
-        : assets.startAsset && !assets.startUploaded
-          ? { label: "开局设定", run: uploadStart }
-          : null;
-
-  return { savingAsset, pendingUpload, deleteSavedEntry, uploadWorldbook, uploadRegex, uploadStart, uploadCover };
-}
-
-async function flushAndSubmit(
-  options: DraftSubmissionOptions,
-  target: EditableVersionTarget,
-  submitCommand: DraftCommand,
-): Promise<void> {
-  const scope = captureDraftFlushScope(options.assets);
-  options.setBusy(true);
-  let submitted = false;
-  try {
-    submitted = await runRecoverableDraftFlush(options, scope, target, {
-      reject: options.metadataFeedback.reject,
-      onComplete: async (result) => {
-        await runDraftWrite(options, submitCommand, "已提交审核。", {
-          versionId: target.versionId,
-          before: result.rowVersion,
-          skipBusyCheck: true,
-          flushedBeforeSubmit: true,
-          forkedBeforeWrite: target.forked,
-          ...(result.tokenNotice ? { tokenNotice: result.tokenNotice } : {}),
-        });
-      },
-    });
-  } finally {
-    if (!submitted && scope.session === getSessionGeneration()) options.setBusy(false);
-  }
+  return {
+    savingAsset,
+    deleteSavedEntry: (...args: Parameters<typeof deleteSavedEntry>) => options.begin(() => deleteSavedEntry(...args)),
+    upload: (kind: Parameters<typeof upload>[0]) => options.begin(() => upload(kind)),
+    uploadCover: () => options.begin(uploadCover),
+  };
 }
 
 export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
-  const confirm = useConfirm();
   const uploads = useDraftUploadActions(options);
   const {
     entry,
     form,
     workingVersionId,
-    setWorkingVersionId,
     rowVersion,
     setRowVersion,
     busy,
     setBusy,
     readOnly,
     ensureEditableVersion,
-    galleryPending,
     worldbookEstimateDirty,
     cover,
     assets,
-    check,
+    intent,
     checkPending,
-    setHistoryNonce,
+    refreshSubmissions,
     setConfirm,
-    pendingWithdraw,
-    setPendingWithdraw,
+    onWithdrawn,
     onRefresh,
     onNotice,
     onError,
   } = options;
 
-  async function createFirstVersion(): Promise<void> {
-    if (busy || !form.projectType) return;
-    if (options.metadataFeedback.first) return options.metadataFeedback.locate();
-    setBusy(true);
-    try {
-      const result = await api.createVersion(entry.project.id, rowVersion, metadataPayload(form));
-      setWorkingVersionId(result.versionId);
-      setRowVersion(result.rowVersion);
-      assets.reset();
-      await onRefresh();
-      onNotice("已创建新版本，现在可以上传文件。");
-    } catch (reason) {
-      if (!options.metadataFeedback.reject(reason)) onError(formatUserError(reason));
-    } finally {
-      setBusy(false);
+  // A manual fork changes both the editable version and the review banner.
+  // Do not unlock either from the old row if the follow-up read fails.
+  async function openCreatedVersion(
+    version: Awaited<ReturnType<typeof api.createVersion>>,
+    notice: string,
+    isCurrent: () => boolean,
+  ) {
+    const fresh = await readDraft(entry.project.id).catch(() => undefined);
+    if (!isCurrent()) return;
+    const status = verifyProjectWrite(fresh ? [fresh] : [], { id: entry.project.id, ...version });
+    if (fresh && status === "confirmed") {
+      options.setRecovery(null);
+      await onRefresh({ confirmed: fresh });
+      if (isCurrent()) onNotice(notice);
+      return;
     }
+    options.setRecovery({
+      message:
+        status === "superseded"
+          ? "新版本已创建，项目又有更新。请返回「我的项目」重新打开核对。"
+          : "新版本已创建，暂时无法读取该草稿。请核对新版本，无需重新创建。",
+      verifyLabel: "核对新版本",
+      resumeOnly: true,
+      verify: async () => {
+        if (!isCurrent()) return;
+        setBusy(true);
+        try {
+          await openCreatedVersion(version, notice, isCurrent);
+        } finally {
+          if (isCurrent()) setBusy(false);
+        }
+      },
+    });
   }
 
-  async function sendSubmission(): Promise<void> {
-    if (
-      busy ||
-      !workingVersionId ||
-      readOnly ||
-      galleryPending ||
-      assets.parsingAssets > 0 ||
-      cover.checking ||
-      checkPending
-    ) {
-      setConfirm(false);
-      return;
+  async function createVersion(confirmNewVersion?: () => Promise<boolean>): Promise<void> {
+    if (busy) return;
+    const scope = captureDraftFlushScope(options);
+    const { isCurrent } = scope;
+    if (workingVersionId && readOnly) {
+      if (!confirmNewVersion || !(await options.confirmDraft(confirmNewVersion)) || !isCurrent()) return;
+    } else {
+      if (readOnly || !form.projectType || (workingVersionId && !options.offerFork)) return;
+      if (assets.parsingAssets > 0 || cover.checking) return;
+      if (options.metadataFeedback.first) return options.metadataFeedback.locate();
     }
-    if (!form.projectType) {
-      setConfirm(false);
-      onError("请选择主要分类后再提交审核。");
-      return;
-    }
-    if (options.metadataFeedback.first) {
-      setConfirm(false);
-      options.metadataFeedback.locate();
-      return;
-    }
-    const fileBlock = draftFileErrorBlockReason({
-      worldbookError: assets.worldbookError,
-      regexError: assets.regexError,
-      startError: assets.startError,
-      hasPendingRegex: assets.regexAssets.length > 0,
-    });
-    if (fileBlock) {
-      setConfirm(false);
-      onError(fileBlock);
-      return;
-    }
-    const session = getSessionGeneration();
-    const generation = assets.assetGeneration.current;
-    const isCurrent = () => session === getSessionGeneration() && generation === assets.assetGeneration.current;
-    if (assets.worldbook && !assets.worldbookUploaded && worldbookEstimateDirty) {
-      const ok = await confirm({
-        title: "继续提交审核？",
-        description: "保存新世界书后将以已保存的估算和新文件为准。",
-        confirmLabel: "继续并提交",
-        dedupeKey: "draft-submit-worldbook-estimate",
-      });
-      if (!ok || !isCurrent()) return;
-    }
+    const notice = workingVersionId ? "已创建新版本，现在可以修改资料与上传文件。" : "已创建新版本，现在可以上传文件。";
+    await withEditableTarget(
+      options,
+      scope,
+      (target) => openCreatedVersion(target, notice, isCurrent),
+      readOnly ? "manual" : undefined,
+    );
+  }
 
-    const needsFlush = hasPendingDraftChanges(options);
-    setConfirm(false);
-    const submitCommand: DraftCommand = {
-      kind: "submit",
-      body: {
-        gate: check?.gate,
-        checkerVersion: check ? `${check.report.engine}/${check.report.policyVersion}` : undefined,
-      },
-    };
-    setBusy(true);
-    let handedOff = false;
-    try {
-      const target = await ensureEditableVersion();
-      if (!target || !isCurrent()) return;
-      handedOff = true;
-      if (needsFlush) {
-        await flushAndSubmit(options, target, submitCommand);
-        return;
-      }
-      await runDraftWrite(options, submitCommand, "已提交审核。", {
-        versionId: target.versionId,
-        before: target.rowVersion,
-        skipBusyCheck: true,
-        flushedBeforeSubmit: false,
-        forkedBeforeWrite: target.forked,
-      });
-    } catch (reason) {
-      if (!isCurrent()) return;
-      if (!options.metadataFeedback.reject(reason)) onError(formatUserError(reason));
-      if (outcomeUnknown(reason)) {
-        noteWrite(entry.project.id, rowVersion);
-        void onRefresh().catch(() => undefined);
-      }
-    } finally {
-      if (!handedOff && session === getSessionGeneration()) setBusy(false);
+  async function save() {
+    if (busy || !workingVersionId || readOnly || assets.parsingAssets > 0 || cover.checking) return;
+    if (!hasPendingDraftChanges(options)) return;
+    if (!form.projectType) return onError("请选择主要分类后再保存。");
+    if (options.metadataFeedback.first) return options.metadataFeedback.locate();
+    if (assets.pending.regex) {
+      const error = regexUploadBlockReason({ regexError: assets.slots.regex.error, hasPendingRegex: true });
+      if (error) return onError(error);
     }
+    await saveDraft(null);
+  }
+
+  async function sendSubmission() {
+    if (busy || !intent) return setConfirm(false);
+    await saveDraft(intent);
+  }
+
+  async function saveDraft(submission: DraftSubmissionOptions["intent"]) {
+    const scope = captureDraftFlushScope(options);
+    if (assets.pending.worldbook && worldbookEstimateDirty) {
+      const ok = await options.confirmDraft({
+        title: submission ? "继续提交审核？" : "继续保存草稿？",
+        description: "保存新世界书后将以已保存的估算和新文件为准。",
+        confirmLabel: submission ? "继续并提交" : "继续并保存",
+        dedupeKey: submission ? "draft-submit-worldbook-estimate" : "draft-save-worldbook-estimate",
+      });
+      if (!ok || !scope.isCurrent()) return;
+    }
+    if (submission) setConfirm(false);
+    function submitted(versionId: string) {
+      options.setSubmittedVersionId(versionId);
+      refreshSubmissions();
+    }
+    await withEditableTarget(options, scope, (target) =>
+      runRecoverableDraftFlush(options, scope, target, submission ? { ...submission, submitted } : { kind: "save" }),
+    );
+  }
+
+  // The banner operates on saved data. Keep its controls disabled without
+  // reporting a clean draft as dirty while a successor version is opening.
+  const [bannerBusy, setBannerBusy] = useState(false);
+  const [pendingWithdraw, setPendingWithdraw] = useState<{
+    action: WithdrawalAction;
+    submission: AuthorSubmission;
+    rowVersion: number;
+    workingVersionId: string | null;
+    session: number;
+  } | null>(null);
+
+  function withdrawalExpired(submission: AuthorSubmission) {
+    const first = options.submissions[0];
+    const latest = entry.latestSubmission;
+    const replaced = latest?.id !== submission.id || (first && first.id !== submission.id);
+    if (!replaced && !resolvedReview(submission, latest) && !resolvedReview(submission, first)) return false;
+    setPendingWithdraw(null);
+    onNotice(replaced ? "提交记录已更新，请重新核对后再操作。" : "这次提交已处理，无需撤回。");
+    return true;
+  }
+
+  function requestWithdrawal(intent: "edit" | "only" | "history", submission = entry.latestSubmission) {
+    if (busy || bannerBusy || !submission || withdrawalExpired(submission)) return;
+    const action = intent === "edit" ? (projectState(entry).draft ? "reuse" : "create") : intent;
+    setPendingWithdraw({ action, submission, rowVersion, workingVersionId, session: getSessionGeneration() });
   }
 
   async function confirmWithdrawSubmission(): Promise<void> {
-    if (!pendingWithdraw || busy) return;
-    const submission = pendingWithdraw;
-    setBusy(true);
+    if (!pendingWithdraw || busy || bannerBusy) return;
+    const { action, submission } = pendingWithdraw;
+    if (withdrawalExpired(submission)) return;
+    const scope = captureDraftFlushScope(options);
+    const { session, isCurrent } = scope;
+    const id = entry.project.id;
+    if (
+      !isCurrent() ||
+      pendingWithdraw.session !== session ||
+      pendingWithdraw.rowVersion !== rowVersion ||
+      pendingWithdraw.workingVersionId !== workingVersionId ||
+      (action !== "history" && (entry.rowVersion !== rowVersion || entry.workingVersionId !== workingVersionId))
+    ) {
+      setPendingWithdraw(null);
+      onNotice("项目状态已变化，请重新核对后再操作。");
+      return;
+    }
+    const setWithdrawing = action === "history" ? setBusy : setBannerBusy;
+    setWithdrawing(true);
     try {
-      const result = await api.withdrawSubmission(entry.project.id, submission.id, rowVersion);
+      const result = await sendDraftWrite(id, rowVersion, async () => {
+        const receipt = await api.withdrawSubmission(id, submission.id, rowVersion);
+        if (receipt.submissionId !== submission.id || receipt.status !== "superseded" || !receipt.withdrawnAt)
+          throw new Error();
+        return receipt;
+      });
+      if (!isCurrent()) return;
       setRowVersion(result.rowVersion);
       setPendingWithdraw(null);
-      setHistoryNonce((value) => value + 1);
+      onWithdrawn(id, result);
+      if (action === "history") {
+        refreshSubmissions();
+        await onRefresh();
+        if (isCurrent()) onNotice("提交已撤回，线上公开版本不受影响。");
+        return;
+      }
+      if (action === "create") {
+        const target = await ensureEditableVersion(options, scope, { withdrawnAtRow: result.rowVersion });
+        if (target && isCurrent()) await openCreatedVersion(target, withdrawalNotice, isCurrent);
+        return;
+      }
+      onNotice(action === "reuse" ? "已撤回上次提交，可继续编辑现有草稿。" : "本次提交已撤回，线上公开版本不受影响。");
       await onRefresh();
-      onNotice("提交已撤回，线上公开版本不受影响。");
     } finally {
-      setBusy(false);
+      if (session === getSessionGeneration()) setWithdrawing(false);
     }
   }
 
@@ -531,5 +386,16 @@ export function useDraftSubmissionActions(options: DraftSubmissionOptions) {
     setConfirm(true);
   }
 
-  return { ...uploads, createFirstVersion, sendSubmission, confirmWithdrawSubmission, submit };
+  return {
+    ...uploads,
+    createVersion: (confirm?: () => Promise<boolean>) => options.begin(() => createVersion(confirm)),
+    save: () => options.begin(save),
+    sendSubmission: () => options.begin(sendSubmission),
+    submit,
+    requestWithdrawal,
+    bannerBusy,
+    pendingWithdraw,
+    cancelWithdrawal: () => setPendingWithdraw(null),
+    confirmWithdrawSubmission: () => options.begin(confirmWithdrawSubmission),
+  };
 }

@@ -140,7 +140,7 @@ API 的 `OPTIONS` 是 CORS 预检，不属于公开 GET/HEAD 缓存；允许来�
 | GET `/client/{stable,staging,compatibility}/index.js` | 可变频道入口脚本 | no-store | 两域 Worker 实时读取 D1，返回该指针的不可变 R2 构建 |
 | GET `/client/checker/v/:revision/:file` | 版本化 checker | 一年 immutable、ETag | 固定版本字节可内部复用 |
 | GET `/test-dist/CreativeWorkshop/index.js` | 旧导入兼容地址 | max-age=0、must-revalidate | 按重验证策略返回动态导入脚本 |
-| GET `/assets/*`、`/fonts/*`、`/intro/*`、图标、`/`、`/index.html` | 静态前端 | `/assets/*` 一年 immutable；`/fonts/*`、`/intro/*` 7 天；`/brand-icon.svg`、`/discord.svg`、`/favicon.svg` 1 天（由 `_headers` 下发，非 hash 字体不上 `immutable`）；`/` 与 `/index.html` 经 Worker 注入公开资源 CSP | 不视为 API 投影 |
+| GET `/assets/*`、`/fonts/*`、`/intro/*`、图标、`/`、`/index.html` | 静态前端 | `/assets/*` 一年 immutable；`/fonts/*`、`/intro/*` 7 天；`/brand-icon.svg`、`/discord.svg`、`/favicon.svg` 1 天（由 `_headers` 下发，非 hash 字体不上 `immutable`）；页面入口与请求条件见 [Worker API](worker-api.md#客户端和静态资源) | 不视为 API 投影 |
 | `https://assets*.poem-of-destiny.3378469.xyz`（R2 独立资源域 Zone Cache Rules） | 公开不可变构建与封面/画廊副本 | 浏览器遵循源站（封面保持 `max-age=0, must-revalidate`）；边缘 `/immutable/*` 200 缓存 30 天、403/404 缓存 5 分钟；`/covers/*` 200 缓存 60 秒、400–599 不缓存 | staging 与 production 均已启用；不依赖主动 Purge，撤回最坏窗口 ≤60 秒 |
 | GET `/api/v1/public-assets/*` | 公开 cover、gallery、banner | P60 | 实时解析资格；固定字节可内部复用 |
 | GET `/api/v1/assets/*` | 公开或私有图片 | N | 实时授权和关联；固定字节可内部复用 |

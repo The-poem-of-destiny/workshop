@@ -73,7 +73,8 @@ const surfaceHeights = {
 } as const;
 
 type MobileSheetOption =
-  { mobileSheet?: boolean; onSheetDismiss?: never } | { mobileSheet: "dismissible"; onSheetDismiss: () => void };
+  | { mobileSheet?: boolean; onSheetDismiss?: never }
+  | { mobileSheet: "dismissible" | "fullscreen"; onSheetDismiss: () => void };
 
 type DialogSurfaceOptions = MobileSheetOption & {
   layout?: keyof typeof surfaceLayouts;
@@ -128,7 +129,7 @@ const DialogContent = forwardRef<
   ref,
 ) {
   useDismissableLayerSync();
-  const dismissible = mobileSheet === "dismissible";
+  const dismissible = mobileSheet === "dismissible" || mobileSheet === "fullscreen";
   const mobilePullActive = useMediaQuery("(max-width: 768px)", dismissible);
   const pull = useSheetPullDismiss({
     enabled: mobilePullActive,
@@ -174,7 +175,11 @@ const DialogContent = forwardRef<
           mobileSheet === true &&
             "mobile-sheet max-sheet:inset-0 max-sheet:left-0 max-sheet:top-0 max-sheet:flex max-sheet:h-dvh max-sheet:max-h-dvh max-sheet:w-full max-sheet:max-w-none max-sheet:translate-x-0 max-sheet:translate-y-0 max-sheet:flex-col max-sheet:rounded-none max-sheet:border-0 max-sheet:shadow-none max-sheet:[&>button.close]:size-10 has-[.mobile-sheet-back]:max-sheet:[&>button.close]:hidden",
           dismissible &&
-            "mobile-sheet mobile-sheet-dismissible max-sheet:inset-x-0 max-sheet:bottom-0 max-sheet:left-0 max-sheet:top-[max(12px,env(safe-area-inset-top))] max-sheet:flex max-sheet:h-auto max-sheet:max-h-none max-sheet:w-full max-sheet:max-w-none max-sheet:translate-x-0 max-sheet:translate-y-0 max-sheet:flex-col max-sheet:rounded-t-2xl max-sheet:rounded-b-none max-sheet:border-x-0 max-sheet:border-b-0 max-sheet:border-t max-sheet:border-white/15 max-sheet:shadow-[0_-12px_40px_rgba(0,0,0,0.65)] max-sheet:overscroll-y-contain max-sheet:[&>button.close]:hidden",
+            "mobile-sheet mobile-sheet-dismissible max-sheet:inset-x-0 max-sheet:bottom-0 max-sheet:left-0 max-sheet:flex max-sheet:h-auto max-sheet:max-h-none max-sheet:w-full max-sheet:max-w-none max-sheet:translate-x-0 max-sheet:translate-y-0 max-sheet:flex-col max-sheet:overscroll-y-contain max-sheet:[&>button.close]:hidden",
+          mobileSheet === "dismissible" &&
+            "max-sheet:top-[max(12px,env(safe-area-inset-top))] max-sheet:rounded-t-2xl max-sheet:rounded-b-none max-sheet:border-x-0 max-sheet:border-b-0 max-sheet:border-t max-sheet:border-white/15 max-sheet:shadow-[0_-12px_40px_rgba(0,0,0,0.65)]",
+          mobileSheet === "fullscreen" &&
+            "max-sheet:top-0 max-sheet:rounded-none max-sheet:border-0 max-sheet:pt-[env(safe-area-inset-top)]",
           mobilePullActive &&
             !pull.dragging &&
             "max-sheet:transition-transform max-sheet:duration-200 max-sheet:ease-out",

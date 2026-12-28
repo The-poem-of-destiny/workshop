@@ -9,15 +9,14 @@ import type { useAdminSite } from "./useAdminSite";
 
 export function AdminSite({
   load,
-  site,
   communityInviteInput,
   setCommunityInviteInput,
   announcementInput,
   setAnnouncementInput,
   siteText,
   setSiteText,
-  saveSite,
-}: ReturnType<typeof useAdminSite>) {
+  onSave,
+}: Omit<ReturnType<typeof useAdminSite>, "saveSite"> & { onSave: () => void }) {
   return (
     <Card className={ADMIN_CARD_CLASS}>
       <CardHeading>
@@ -32,7 +31,7 @@ export function AdminSite({
           刷新
         </Button>
       </CardHeading>
-      {site ? <FieldHint>社区邀请链接、站点公告与扩展配置保存后立即生效。</FieldHint> : null}
+      <FieldHint>社区邀请链接、站点公告与扩展配置保存后立即生效。</FieldHint>
 
       <h3 className={ADMIN_SUBHEADING_CLASS}>社区指引与站点公告</h3>
       <FieldLabel className="gap-1.5 font-normal text-muted">
@@ -73,7 +72,7 @@ export function AdminSite({
       </details>
 
       <div>
-        <Button type="button" variant="default" className="max-sm:min-h-11" onClick={() => void saveSite()}>
+        <Button type="button" variant="default" className="max-sm:min-h-11" onClick={onSave}>
           保存站点设置
         </Button>
       </div>

@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { nextTabIndex } from "../web/src/components/ui/tabNavigation";
-import { refreshDiscoveryOrder } from "../web/src/features/projects/discoveryPresentation";
+import { refreshDiscoveryOrder } from "../web/src/features/catalogue/discoveryPresentation";
 
 it("retains drawn order while replacing metadata, dropping missing projects and appending arrivals", () => {
   const fresh = [

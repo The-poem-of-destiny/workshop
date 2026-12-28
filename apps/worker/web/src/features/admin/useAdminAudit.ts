@@ -1,56 +1,41 @@
 import { type AuditAction, isAuditAction } from "@workshop/domain";
-import { useEffect, useEffectEvent, useState } from "react";
-import { type AdminAuditEvent, api, type UserFacingError, withErrorPrefix } from "../../api";
-import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
+import { useState } from "react";
+import { type AdminAuditEvent, api, withErrorPrefix } from "../../api";
+import { useLatestRead } from "../../hooks/useLatestRead";
+
+type AuditQuery = { action: AuditAction | ""; cursor?: string };
 
 export function useAdminAudit() {
   const [audit, setAudit] = useState<AdminAuditEvent[]>([]);
   const [auditAction, setAuditAction] = useState<AuditAction | "">("");
   const [auditCursor, setAuditCursor] = useState<string | null>(null);
-  const [auditBusy, setAuditBusy] = useState(false);
-  const [auditLoadingMore, setAuditLoadingMore] = useState(false);
-  const [auditError, setAuditError] = useState<UserFacingError | null>(null);
-  const guard = useSessionRequestGuard();
-
-  async function loadAudit(action: AuditAction | "", cursor?: string): Promise<void> {
-    setAuditError(null);
-    const req = guard.begin();
-    if (cursor) {
-      setAuditLoadingMore(true);
-    } else {
-      setAuditBusy(true);
-      // A fresh first page invalidates pagination from the previous filter result set.
-      setAuditCursor(null);
-      setAudit([]);
-    }
-    try {
-      const result = await api.auditEvents({ action: action || undefined, cursor });
-      if (!req.isCurrent()) return;
+  const { state, run } = useLatestRead(
+    { input: { action: "" } },
+    ({ action, cursor }: AuditQuery) => {
+      if (!cursor) {
+        setAudit([]);
+        setAuditCursor(null);
+      }
+      return api.auditEvents({ action: action || undefined, cursor });
+    },
+    (result, { cursor }) => {
       setAudit((previous) => (cursor ? [...previous, ...result.items] : result.items));
       setAuditCursor(result.nextCursor);
-    } catch (value) {
-      if (!req.isCurrent()) return;
-      setAuditError(withErrorPrefix("审计日志加载失败：", value));
-    } finally {
-      if (req.isCurrent()) {
-        setAuditBusy(false);
-        setAuditLoadingMore(false);
-      }
-    }
-  }
-
-  const loadInitial = useEffectEvent(() => loadAudit(""));
-  useEffect(() => {
-    void loadInitial();
-  }, []);
-
-  function changeAuditAction(action: string): void {
-    if (action !== "" && !isAuditAction(action)) {
-      throw new Error(`Invalid audit action: ${action}`);
-    }
-    const parsed: AuditAction | "" = action;
-    setAuditAction(parsed);
-    void loadAudit(parsed);
-  }
-  return { auditBusy, loadAudit, auditAction, changeAuditAction, audit, auditCursor, auditLoadingMore, auditError };
+    },
+  );
+  return {
+    auditBusy: state.stage === "busy" && !state.input.cursor,
+    refreshAudit: () => run({ action: auditAction }),
+    loadNextPage: () => run({ action: auditAction, cursor: auditCursor ?? undefined }),
+    auditAction,
+    changeAuditAction(action: string) {
+      if (action !== "" && !isAuditAction(action)) throw new Error(`Invalid audit action: ${action}`);
+      setAuditAction(action);
+      void run({ action });
+    },
+    audit,
+    auditCursor,
+    auditLoadingMore: state.stage === "busy" && !!state.input.cursor,
+    auditError: state.stage === "failed" ? withErrorPrefix("审计日志加载失败：", state.cause) : null,
+  };
 }

@@ -39,7 +39,7 @@
 
 ### 3. 兼容 TavernHelper 同源子 iframe 的宿主桥接校验
 
-- **受控放宽消息源**（[`install-bridge.ts`](../../../apps/worker/web/src/lib/install-bridge.ts)、[`useHostMessages.ts`](../../../apps/worker/web/src/features/installed/useHostMessages.ts)）：`isTrustedHostSource(event.source, expectedHost)` 在 `event.source === expectedHost`（`window.parent`）之外，允许 `event.source` 为父窗口的同源子 frame（`(event.source as Window).parent === expectedHost`）。跨域非同源子 frame 访问 `.parent` 抛出的 `SecurityError` 由 `try/catch` 捕获并拒绝（fail closed）。
+- **受控放宽消息源**（[`install-bridge.ts`](../../../apps/worker/web/src/lib/install-bridge.ts)、[`useHostConnection.ts`](../../../apps/worker/web/src/features/installed/useHostConnection.ts)）：`isTrustedHostSource(event.source, expectedHost)` 在 `event.source === expectedHost`（`window.parent`）之外，允许 `event.source` 为父窗口的同源子 frame（`(event.source as Window).parent === expectedHost`）。跨域非同源子 frame 访问 `.parent` 抛出的 `SecurityError` 由 `try/catch` 捕获并拒绝（fail closed）。
 - **多层防御不变**：仍强制要求精确 `event.origin === hostOrigin`（拒绝 `*` 或 `null`）、随机 `requestId` 关联匹配以及 `isValidBridgeResult`／`isInstallScan` 运行时载荷结构校验。现行协议规范见 [宿主协议](../../../docs/reference/host-protocol.md#连接与信任边界)。
 
 ### 4. Checker 威胁门禁、98 对象 FTS 净化与两阶段切换守卫
@@ -78,6 +78,6 @@
 ## 影响范围
 
 - 客户端分发与配置：`apps/tavern-client/scripts/publish.mjs`、`apps/worker/wrangler.jsonc`、`.github/workflows/deploy-staging.yml`、`.github/workflows/deploy-production.yml`、`.github/scripts/verify-release-schema.py`。
-- 跨站 OAuth 与宿主桥接：`apps/worker/src/http/routes/auth.ts`、`apps/worker/web/src/api.ts`、`apps/worker/web/src/shell/useWorkshopSession.ts`、`apps/worker/web/src/lib/install-bridge.ts`、`apps/worker/web/src/features/installed/useHostMessages.ts`。
+- 跨站 OAuth 与宿主桥接：`apps/worker/src/http/routes/auth.ts`、`apps/worker/web/src/api.ts`、`apps/worker/web/src/shell/useWorkshopSession.ts`、`apps/worker/web/src/lib/install-bridge.ts`、`apps/worker/web/src/features/installed/useHostConnection.ts`。
 - 内容检查与迁移／备份门禁：`packages/content/src/ejs-checker/report.mjs`、`apps/worker/src/content-checker.ts`、`apps/worker/migrations/0001_initial.sql`、`tools/migrate/bound_preload.py`、`tools/migrate/d1_delta.py`、`tools/migrate/test-cutover-delta.py`、`.github/workflows/verify-production-backup.yml`。
 - 权威参考与运维文档：[`docs/reference/worker-api.md`](../../../docs/reference/worker-api.md)、[`docs/reference/host-protocol.md`](../../../docs/reference/host-protocol.md)、[`docs/operations/deployment-safety.md`](../../../docs/operations/deployment-safety.md)、[`docs/operations/legacy-data-migration.md`](../../../docs/operations/legacy-data-migration.md)。

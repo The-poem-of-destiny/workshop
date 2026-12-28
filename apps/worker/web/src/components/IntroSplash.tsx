@@ -223,18 +223,13 @@ function IntroStage() {
 }
 
 export function IntroSplash({ blocked }: { blocked: boolean }) {
-  const [visible, setVisible] = useState<boolean>(() => shouldPlayIntroSplash());
+  const [phase, setPhase] = useState<"present" | "exiting" | "done">(() =>
+    shouldPlayIntroSplash() ? "present" : "done",
+  );
   const [ready, setReady] = useState(false);
-  const [exiting, setExiting] = useState(false);
-  const exitingRef = useRef(false);
-
-  const dismiss = useCallback(() => {
-    if (exitingRef.current) return;
-    exitingRef.current = true;
-    setExiting(true);
-  }, []);
-
-  const active = visible && !blocked;
+  const active = phase !== "done" && !blocked;
+  const exiting = phase === "exiting";
+  const dismiss = useCallback(() => setPhase((current) => (current === "present" ? "exiting" : current)), []);
 
   // 等标题字体就绪再开播，避免中途换字形；字体迟迟不来也只等 FONT_WAIT_MS
   useEffect(() => {
@@ -263,7 +258,7 @@ export function IntroSplash({ blocked }: { blocked: boolean }) {
 
   useEffect(() => {
     if (!exiting) return;
-    const timer = window.setTimeout(() => setVisible(false), EXIT_MS);
+    const timer = window.setTimeout(() => setPhase("done"), EXIT_MS);
     return () => window.clearTimeout(timer);
   }, [exiting]);
 

@@ -67,24 +67,6 @@ export function regexUploadBlockReason(input: { regexError: string | null; hasPe
     : "所选正则文件读取失败，请重新选择有效的正则文件后再试。";
 }
 
-export function draftFileErrorBlockReason(input: {
-  worldbookError: string | null;
-  regexError: string | null;
-  startError: string | null;
-  hasPendingRegex: boolean;
-}): string | null {
-  if (input.regexError) {
-    return regexUploadBlockReason({ regexError: input.regexError, hasPendingRegex: input.hasPendingRegex });
-  }
-  if (input.worldbookError) {
-    return "所选世界书文件读取失败，请重新选择或撤销后再试。";
-  }
-  if (input.startError) {
-    return "所选开局设定文件读取失败，请重新选择或撤销后再试。";
-  }
-  return null;
-}
-
 export function regexReplacementNotice(savedRegexCount: number, pendingRegexCount: number): string | null {
   if (savedRegexCount <= 0 || pendingRegexCount <= 0) return null;
   return `当前草稿已保存 ${savedRegexCount} 条正则；保存本次新选的 ${pendingRegexCount} 条后会整体替换原有正则，不会自动追加合并。如需保留原有正则，请一并选择全部文件。`;

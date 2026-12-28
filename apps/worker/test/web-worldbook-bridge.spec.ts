@@ -18,7 +18,6 @@ import {
   isWorldbookManagerEntryDetail,
   isWorldbookManagerSnapshot,
   isWorldbookToggleResult,
-  WORLDBOOK_MANAGER_PROTOCOL,
 } from "../web/src/lib/worldbook-bridge";
 
 const HOST_ORIGIN = "https://tavern.example";
@@ -152,10 +151,6 @@ afterEach(() => {
 });
 
 describe("worldbook-bridge protocol & validators", () => {
-  it("matches the contract protocol string", () => {
-    expect(WORLDBOOK_MANAGER_PROTOCOL).toBe(CONTRACT_PROTOCOL);
-  });
-
   it("validates well-formed payloads and rejects malformed ones", () => {
     expect(isWorldbookManagerSnapshot(makeSnapshot())).toBe(true);
     expect(isWorldbookManagerSnapshot({ books: [], entries: "bad", failures: [], worldbooks: {} })).toBe(false);

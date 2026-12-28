@@ -15,29 +15,15 @@ export function normalizeVersionLabel(value: string | null | undefined): string 
   return trimmed || null;
 }
 
-export function isInstalledVersionUnknown(instance: InstalledVersionRef): boolean {
-  const version = normalizeVersionLabel(instance.version);
-  return !version || version === "unknown";
-}
-
-export function isInstalledVersionCurrent(
+export function installedVersionState(
   instance: InstalledVersionRef,
   project: RemoteVersionRef | null | undefined,
-): boolean {
-  if (!project || isInstalledVersionUnknown(instance)) return false;
-  const targetVersionId = project.publishedVersionId ?? project.version ?? null;
-  if (targetVersionId && instance.version === targetVersionId) return true;
-  const installedLabel = normalizeVersionLabel(instance.version);
-  const currentLabel = normalizeVersionLabel(project.versionLabel);
-  if (installedLabel && currentLabel && installedLabel === currentLabel) return true;
-  return false;
-}
-
-export function hasPublishedUpdate(
-  instance: InstalledVersionRef,
-  project: RemoteVersionRef | null | undefined,
-): boolean {
-  const targetVersionId = project?.publishedVersionId ?? project?.version ?? null;
-  if (!targetVersionId || isInstalledVersionUnknown(instance)) return false;
-  return !isInstalledVersionCurrent(instance, project);
+): "unknown" | "current" | "update" | "local" {
+  const label = normalizeVersionLabel(instance.version);
+  if (!label || label === "unknown") return "unknown";
+  const targetId = project?.publishedVersionId ?? project?.version;
+  if ((targetId && instance.version === targetId) || label === normalizeVersionLabel(project?.versionLabel)) {
+    return "current";
+  }
+  return targetId ? "update" : "local";
 }

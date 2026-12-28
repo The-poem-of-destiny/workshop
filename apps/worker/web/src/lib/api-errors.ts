@@ -371,40 +371,18 @@ export function formatExceptionDiagnostic(reason: unknown): string {
 }
 
 function rawDiagnosticFromUnknown(reason: unknown): string | null {
-  if (reason instanceof Error) {
-    const cleaned = sanitizeErrorMessage(
-      reason.message
-        .trim()
-        .replace(/^Error:\s*/i, "")
-        .trim(),
-    );
-    if (
-      reason.name &&
-      reason.name !== "Error" &&
-      cleaned &&
-      !cleaned.toLowerCase().startsWith(`${reason.name.toLowerCase()}:`)
-    ) {
-      return `${reason.name}: ${cleaned}`;
-    }
-    return cleaned || reason.name || null;
-  }
-  if (typeof reason === "string") {
-    const cleaned = sanitizeErrorMessage(
-      reason
-        .trim()
-        .replace(/^Error:\s*/i, "")
-        .trim(),
-    );
-    return cleaned || null;
-  }
   if (reason == null) return null;
-  const text = sanitizeErrorMessage(
-    String(reason)
+  const text = reason instanceof Error ? reason.message : String(reason);
+  const cleaned = sanitizeErrorMessage(
+    text
       .trim()
       .replace(/^Error:\s*/i, "")
       .trim(),
   );
-  return text || null;
+  const name = reason instanceof Error ? reason.name : null;
+  if (name && name !== "Error" && cleaned && !cleaned.toLowerCase().startsWith(name.toLowerCase() + ":"))
+    return name + ": " + cleaned;
+  return cleaned || name || null;
 }
 
 function sanitizeMultilineDiagnostic(text: string): string {
@@ -433,18 +411,7 @@ export function formatUserErrorDetail(reason: unknown): UserFacingError {
     const detail = hasCause ? appendStackAndCause(base, reason, true) : truncateDiagnostic(base);
     return { message, detail: detail && detail !== message ? detail : null };
   }
-  if (reason instanceof ApiError) {
-    const requestId = reason.requestId;
-    const detailsText = serializeApiDetails(reason.details, reason.message);
-    if (!detailsText && reason.status < 500) {
-      return requestId
-        ? { message: reason.message, detail: null, requestId }
-        : { message: reason.message, detail: null };
-    }
-    const header = `HTTP ${reason.status}${reason.code ? ` (${reason.code})` : ""}${requestId ? ` · ${requestId}` : ""}`;
-    const detail = truncateDiagnostic(detailsText ? `${header}\n${detailsText}` : header);
-    return requestId ? { message: reason.message, detail, requestId } : { message: reason.message, detail };
-  }
+  if (reason instanceof ApiError) return httpErrorDetail(reason);
   const message = formatUserError(reason);
   const raw = rawDiagnosticFromUnknown(reason);
   if (!raw) return { message, detail: null };
@@ -464,8 +431,17 @@ export function formatEmbeddedApiError(error: EmbeddedApiError, fallbackStatus =
       : fallbackStatus;
   const requestId = normalizeRequestId(error.requestId);
   const message = formatApiErrorMessage(status, error.code, error.message, error.details);
-  const detailsText = serializeApiDetails(error.details, message);
-  const header = `HTTP ${status}${error.code ? ` (${error.code})` : ""}${requestId ? ` · ${requestId}` : ""}`;
+  return httpErrorDetail({ status, code: error.code, details: error.details, message, requestId });
+}
+function httpErrorDetail({
+  status,
+  code,
+  details,
+  message,
+  requestId,
+}: Pick<ApiError, "status" | "code" | "details" | "message" | "requestId">): UserFacingError {
+  const detailsText = serializeApiDetails(details, message);
+  const header = `HTTP ${status}${code ? ` (${code})` : ""}${requestId ? ` · ${requestId}` : ""}`;
   const detail =
     detailsText || status >= 500 ? truncateDiagnostic(detailsText ? `${header}\n${detailsText}` : header) : null;
   return requestId ? { message, detail, requestId } : { message, detail };
@@ -500,4 +476,8 @@ export class ApiError extends Error {
     this.details = details;
     this.requestId = normalizeRequestId(requestId);
   }
+}
+
+export function outcomeUnknown(reason: unknown) {
+  return !(reason instanceof ApiError && reason.status >= 400 && reason.status < 500 && reason.status !== 408);
 }

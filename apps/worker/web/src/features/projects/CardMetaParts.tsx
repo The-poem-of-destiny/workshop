@@ -1,26 +1,27 @@
 import { clsx } from "clsx";
-import { Bookmark, BookOpen, Check, Code2, Compass, Download, ThumbsUp } from "lucide-react";
-import { type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { DiscoveryResponse, ProjectSummary } from "../../api";
+import { Bookmark, Check, Download, ThumbsUp } from "lucide-react";
+import { type MouseEvent, type ReactNode, useLayoutEffect, useRef } from "react";
+import type { ProjectSummary } from "../../api";
+import { Avatar } from "../../components/ui/avatar";
 import type { InstallState } from "../installed/projectInstallState";
 import type { DiscordPromptTarget } from "../policy/DiscordLinkPrompt";
+import { DISCOVERY_POOL_LABELS, type DiscoveryPool } from "./discoveryPool";
 import { projectCoverStyle } from "./projectCoverStyle";
+import { PREVIEW_KIND_META, PREVIEW_KINDS } from "./projectKinds";
 import { ProjectTypeIcon } from "./projectTypeIcons";
-
-export type DiscoveryPool = DiscoveryResponse["items"][number]["pool"];
 
 export interface ProjectCardProps {
   project: ProjectSummary;
-  layout?: "cards" | "list";
+  layout: "cards" | "list";
   compact?: boolean;
   installHint?: { message: string } | null;
-  subscribed?: boolean | "loading" | "failed";
-  subscribing?: boolean;
-  installState?: InstallState;
-  installing?: boolean;
+  subscribed: boolean | "loading" | "failed";
+  subscribing: boolean;
+  installState: InstallState;
+  installing: boolean;
   discoveryPool?: DiscoveryPool | null;
-  canEdit?: boolean;
-  canHide?: boolean;
+  canEdit: boolean;
+  canHide: boolean;
   onOpen: (p: ProjectSummary, opener: HTMLElement) => void;
   onAuthor?: (author: { id: string; name: string }) => void;
   onDiscordPrompt?: (target: DiscordPromptTarget) => void;
@@ -43,14 +44,6 @@ export const CARD_LIST_STYLE =
 
 export const TITLE_BUTTON_CLASS =
   "card-title block w-full max-w-full overflow-hidden border-0 bg-transparent p-0 text-left [font:inherit] text-ink [overflow-wrap:anywhere] hover:text-accent-strong focus:outline-none focus-visible:bg-surface-muted focus-visible:text-accent";
-
-export const POOL_LABELS: Record<DiscoveryPool, string> = {
-  recommended: "编辑推荐",
-  verified: "口碑佳作",
-  hot: "近期热门",
-  new: "新鲜上架",
-  underexposed: "小众发掘",
-};
 
 export const POOL_CARD_BADGE_CLASSES: Record<DiscoveryPool, string> = {
   recommended: "border-accent/55 bg-[#16120c]/88 font-semibold text-accent-strong",
@@ -77,19 +70,32 @@ export const TYPE_ACCENT_CLASS: Record<string, string> = {
   开局设定: "[--type-accent:#f2985c]",
 };
 
-const INSTALL_BADGE_CLASSES: Record<"upToDate" | "localChanged" | "updateAvailable", string> = {
-  upToDate: "border-[#84d9b3]/48 bg-[#122b22]/92 text-[#9be8c4]",
-  localChanged: "border-[#b0d8f2]/48 bg-[#182634]/92 text-[#b0d8f2]",
-  updateAvailable: "border-[#f2b558]/55 bg-[#30200e]/94 text-[#f7cf86]",
+const badges = {
+  upToDate: {
+    title: "已安装到酒馆",
+    label: "已安装",
+    short: "已安装",
+    className: "border-[#84d9b3]/48 bg-[#122b22]/92 text-[#9be8c4]",
+    status: "compact-status-installed",
+  },
+  localChanged: {
+    title: "已安装（本地有修改）",
+    label: "已安装 · 已改",
+    short: "已改",
+    className: "border-[#b0d8f2]/48 bg-[#182634]/92 text-[#b0d8f2]",
+    status: "compact-status-changed",
+  },
+  updateAvailable: {
+    title: "有可安装的新版本",
+    label: "可更新",
+    short: null,
+    className: "border-[#f2b558]/55 bg-[#30200e]/94 text-[#f7cf86]",
+    status: "compact-status-update",
+  },
 };
-
-export const CATALOGUE_HEADING_CLASS =
-  "inline-flex items-center gap-2.5 m-0 text-heading font-semibold tracking-wide text-ink max-sm:text-md before:h-4.5 before:w-[3.5px] before:rounded-full before:bg-[linear-gradient(180deg,var(--accent-strong),var(--accent))] before:content-['']";
-
-export const CATALOGUE_LOAD_MORE_BTN_CLASS =
-  "relative inline-flex min-h-11 w-full min-w-[min(100%,260px)] cursor-pointer items-center justify-center overflow-hidden rounded-lg border border-accent/36 bg-accent/8 px-6 py-2.5 text-sm font-medium text-ink transition-colors hover:enabled:border-accent/60 hover:enabled:bg-accent/16 hover:enabled:text-accent-strong disabled:cursor-default disabled:opacity-65";
-
-export const SKELETON_BAR_CLASS = "block flex-none rounded bg-white/8 animate-pulse motion-reduce:animate-none";
+export function cardInstallBadge(state: InstallState) {
+  return state === "upToDate" || state === "localChanged" || state === "updateAvailable" ? badges[state] : null;
+}
 
 const FULL_NUM_FMT = new Intl.NumberFormat("zh-CN");
 const COMPACT_NUM_FMT = new Intl.NumberFormat("zh-CN", { notation: "compact", maximumFractionDigits: 1 });
@@ -133,15 +139,44 @@ export function CardStatGroup({
         >
           {icon}
           <span className="sr-only">{label}</span>
-          <strong className={compact ? "compact-stat-count" : "font-medium text-[#dedcd5]"}>
-            {COMPACT_NUM_FMT.format(n)}
-          </strong>
+          <strong className="font-medium text-[#dedcd5]">{COMPACT_NUM_FMT.format(n)}</strong>
         </span>
       ))}
     </div>
   );
 }
 
+export function CardEntryCounts({
+  project,
+  hasCover,
+  list = false,
+}: {
+  project: ProjectSummary;
+  hasCover?: boolean;
+  list?: boolean;
+}) {
+  return PREVIEW_KINDS.map((kind) => {
+    if (kind !== "worldbook" && !project.entries[kind]) return null;
+    const { Icon, color, iconColor, short } = PREVIEW_KIND_META[kind];
+    return (
+      <span
+        key={kind}
+        className={clsx(
+          "inline-flex items-center gap-1 whitespace-nowrap tabular-nums",
+          list ? "text-compact" : "shrink-0",
+          !list && kind !== "worldbook" && "@max-[245px]/card:hidden",
+          !hasCover && color,
+        )}
+      >
+        <Icon
+          className={clsx("flex-none", list ? "size-3.25 opacity-90" : "size-3 opacity-92", !hasCover && iconColor)}
+          aria-hidden="true"
+        />
+        {short} {project.entries[kind]}
+      </span>
+    );
+  });
+}
 function CardContentCounts({ project, hasCover }: { project: ProjectSummary; hasCover: boolean }) {
   const versionText = [
     project.schemaVersion ? `适配 ${project.schemaVersion}` : "",
@@ -151,40 +186,7 @@ function CardContentCounts({ project, hasCover }: { project: ProjectSummary; has
     .join(" · ");
   return (
     <div className="card-content-counts pointer-events-none absolute bottom-0 left-0 flex w-full items-center gap-2 bg-[linear-gradient(180deg,rgba(24,27,35,0)_0%,rgba(24,27,35,0.1)_22%,rgba(24,27,35,0.34)_48%,rgba(24,27,35,0.64)_74%,rgba(24,27,35,0.88)_92%,rgba(24,27,35,0.96)_100%)] px-2.5 pt-6 pb-1 text-xs text-[#f2f0eb] [text-shadow:0_1px_2px_rgba(0,0,0,0.45)] @max-[245px]/card:gap-1.5 @max-[245px]/card:px-2 @max-[245px]/card:pt-4.5 @max-[245px]/card:pb-1">
-      <span
-        className={clsx(
-          "inline-flex shrink-0 items-center gap-1 whitespace-nowrap tabular-nums",
-          !hasCover && "text-[color-mix(in_srgb,var(--kind-worldbook)_72%,#f2f0eb)]",
-        )}
-      >
-        <BookOpen
-          className={clsx("size-3 flex-none opacity-92", !hasCover && "text-kind-worldbook")}
-          aria-hidden="true"
-        />
-        世界书 {project.entries.worldbook}
-      </span>
-      {project.entries.regex > 0 ? (
-        <span
-          className={clsx(
-            "inline-flex shrink-0 items-center gap-1 whitespace-nowrap tabular-nums @max-[245px]/card:hidden",
-            !hasCover && "text-[color-mix(in_srgb,var(--kind-regex)_72%,#f2f0eb)]",
-          )}
-        >
-          <Code2 className={clsx("size-3 flex-none opacity-92", !hasCover && "text-kind-regex")} aria-hidden="true" />
-          正则 {project.entries.regex}
-        </span>
-      ) : null}
-      {project.entries.start > 0 ? (
-        <span
-          className={clsx(
-            "inline-flex shrink-0 items-center gap-1 whitespace-nowrap tabular-nums @max-[245px]/card:hidden",
-            !hasCover && "text-[color-mix(in_srgb,var(--kind-start)_72%,#f2f0eb)]",
-          )}
-        >
-          <Compass className={clsx("size-3 flex-none opacity-92", !hasCover && "text-kind-start")} aria-hidden="true" />
-          开局 {project.entries.start}
-        </span>
-      ) : null}
+      <CardEntryCounts project={project} hasCover={hasCover} />
       <span className="ml-auto min-w-0 flex-1 truncate text-right text-xs font-normal text-[#ebe9e3]/72">
         {versionText}
       </span>
@@ -203,28 +205,18 @@ export function CardAuthorByline({
   compact?: boolean;
   onAuthor?: (author: { id: string; name: string }) => void;
 }) {
-  const [avatarFailed, setAvatarFailed] = useState(false);
-  useEffect(() => {
-    void author.avatarUrl;
-    setAvatarFailed(false);
-  }, [author.avatarUrl]);
-
   const inner = (
     <>
-      {author.avatarUrl && !avatarFailed ? (
-        <img
-          src={author.avatarUrl}
-          alt=""
-          loading="lazy"
-          decoding="async"
-          className="size-4.25 flex-none rounded-full border border-white/12 object-cover"
-          onError={() => setAvatarFailed(true)}
-        />
-      ) : (
+      <Avatar
+        src={author.avatarUrl}
+        loading="lazy"
+        decoding="async"
+        className="size-4.25 flex-none rounded-full border border-white/12 object-cover"
+      >
         <span className="inline-grid size-4.25 flex-none place-items-center rounded-full bg-[#333540] text-[10px] font-semibold text-accent-strong">
           {author.name.slice(0, 1)}
         </span>
-      )}
+      </Avatar>
       <span className="min-w-0 truncate">{author.name}</span>
     </>
   );
@@ -282,30 +274,22 @@ export function CardInstallHint({
 }
 
 export function CardCoverMedia({
-  project,
-  layout,
-  compact = false,
+  card: { project, layout, compact, subscribed },
   hasCover,
-  subscribed,
-  installState,
+  badge,
   effectivePool,
   moreMenu,
   onOpen,
   onCoverError,
 }: {
-  project: ProjectSummary;
-  layout: "cards" | "list";
-  compact?: boolean;
+  card: Pick<ProjectCardProps, "project" | "layout" | "compact" | "subscribed">;
   hasCover: boolean;
-  subscribed: boolean | "loading" | "failed";
-  installState: InstallState;
+  badge: ReturnType<typeof cardInstallBadge>;
   effectivePool: DiscoveryPool | null;
   moreMenu: ReactNode;
   onOpen: (event: MouseEvent<HTMLElement>) => void;
   onCoverError: () => void;
 }) {
-  const hasInstallBadge =
-    installState === "upToDate" || installState === "updateAvailable" || installState === "localChanged";
   return (
     <div
       className={clsx(
@@ -361,51 +345,35 @@ export function CardCoverMedia({
         </span>
       </button>
 
-      {hasInstallBadge ? (
+      {badge ? (
         <span
           className={clsx(
             "pointer-events-none absolute top-1.75 z-2 inline-flex min-h-5.75 items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold tracking-wide shadow-[0_2px_8px_rgba(0,0,0,0.35)]",
             subscribed === true ? "left-7.5" : "left-1.75",
-            INSTALL_BADGE_CLASSES[installState],
+            badge.className,
           )}
-          title={
-            installState === "updateAvailable"
-              ? "有可安装的新版本"
-              : installState === "localChanged"
-                ? "已安装（本地有修改）"
-                : "已安装到酒馆"
-          }
+          title={badge.title}
         >
-          {installState === "updateAvailable" ? (
+          {badge.short === null ? (
             <>
               <span
                 className="size-1.5 rounded-full bg-[#f5b951] shadow-[0_0_8px_rgba(245,185,81,0.8)]"
                 aria-hidden="true"
               />
-              <span>可更新</span>
-            </>
-          ) : installState === "localChanged" ? (
-            <>
-              <Check className="size-3 stroke-[2.6]" aria-hidden="true" />
-              {compact ? (
-                <>
-                  <span className="compact-badge-wide">已安装 · 已改</span>
-                  <span className="compact-badge-narrow">已改</span>
-                </>
-              ) : (
-                <span>已安装 · 已改</span>
-              )}
+              <span>{badge.label}</span>
             </>
           ) : (
             <>
               <Check className="size-3 stroke-[2.6]" aria-hidden="true" />
               {compact ? (
                 <>
-                  <span className="compact-badge-wide">已安装</span>
-                  <span className="sr-only compact-badge-narrow">已安装</span>
+                  <span className="compact-badge-wide">{badge.label}</span>
+                  <span className={clsx(badge.label === badge.short && "sr-only", "compact-badge-narrow")}>
+                    {badge.short}
+                  </span>
                 </>
               ) : (
-                <span>已安装</span>
+                <span>{badge.label}</span>
               )}
             </>
           )}
@@ -430,11 +398,11 @@ export function CardCoverMedia({
           className={clsx(
             "card-editorial-badge pointer-events-none absolute top-1.5 right-9 z-2 rounded-md border px-2 py-0.5 text-xs font-medium leading-[1.4] shadow-[0_2px_8px_rgba(0,0,0,0.35)]",
             POOL_CARD_BADGE_CLASSES[effectivePool],
-            hasInstallBadge && "@max-[245px]/card:top-9 @max-[245px]/card:right-1.5",
+            badge && "@max-[245px]/card:top-9 @max-[245px]/card:right-1.5",
           )}
           data-pool={effectivePool}
         >
-          {POOL_LABELS[effectivePool]}
+          {DISCOVERY_POOL_LABELS[effectivePool]}
         </span>
       ) : null}
 

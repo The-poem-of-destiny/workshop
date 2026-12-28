@@ -1,12 +1,8 @@
-import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
-import {
-  api,
-  type MyRecommendationsResponse,
-  type ReportRequiredError,
-  type UserFacingError,
-  withErrorPrefix,
-} from "../../api";
+import { useCallback, useRef, useState } from "react";
+import { api, type MyRecommendationsResponse, type ReportRequiredError, withErrorPrefix } from "../../api";
 import { InlineErrorBanner } from "../../components/ui/error-state";
+import { useLatestRead } from "../../hooks/useLatestRead";
+import { useReportDirtyState } from "../../hooks/useReportDirtyState";
 import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
 import { ReviewDecisionDialog } from "./ReviewDecisionDialog";
 import { ReviewEvidence } from "./ReviewEvidence";
@@ -92,66 +88,57 @@ function useStableCallback<Args extends unknown[], Result>(fn: (...args: Args) =
 }
 
 export function ReviewWorkbench({
+  accountIsCurrent,
   onError,
   onNotice,
   onOpenProject,
   onDirtyChange,
 }: {
+  accountIsCurrent: () => boolean;
   onError: ReportRequiredError;
   onNotice: (message: string) => void;
   onOpenProject?: (projectId: string) => void;
   onDirtyChange: (dirty: boolean) => void;
 }) {
   const [myRecs, setMyRecs] = useState<MyRecommendationsResponse | null>(null);
-  const [loadingMyRecs, setLoadingMyRecs] = useState(true);
-  const [myRecsError, setMyRecsError] = useState<UserFacingError | null>(null);
   const [withdrawingId, setWithdrawingId] = useState<string | null>(null);
-  const myRecsGuard = useSessionRequestGuard();
-  const loadMyRecs = useEffectEvent(() => {
-    const req = myRecsGuard.begin();
-    setLoadingMyRecs(true);
-    setMyRecsError(null);
-    void api
-      .myRecommendations()
-      .then(
-        (data) => {
-          if (!req.isCurrent()) return;
-          setMyRecs(data);
-          setMyRecsError(null);
-        },
-        (reason) => {
-          if (!req.isCurrent()) return;
-          const formatted = withErrorPrefix("加载我的编辑推荐失败：", reason);
-          setMyRecsError(formatted);
-          onError(formatted);
-        },
-      )
-      .finally(() => {
-        if (req.isCurrent()) setLoadingMyRecs(false);
-      });
+  const withdrawGuard = useSessionRequestGuard();
+  const {
+    state,
+    load: { reload: loadMyRecs },
+    cancel,
+  } = useLatestRead({ input: undefined }, api.myRecommendations, (data) => {
+    if (accountIsCurrent()) setMyRecs(data);
   });
-  useEffect(() => {
-    loadMyRecs();
-  }, []);
+  const myRecsError =
+    state.stage === "failed" && accountIsCurrent() ? withErrorPrefix("加载我的编辑推荐失败：", state.cause) : null;
   const withdrawRec = (item: MyRecommendationsResponse["items"][number]) => {
-    if (withdrawingId) return;
+    if (withdrawingId || !accountIsCurrent()) return;
+    const req = withdrawGuard.begin();
     setWithdrawingId(item.id);
     void api
       .playerRecommendation(item.projectId, { projectVersionId: item.projectVersionId }, true)
       .then(
         () => {
+          if (!req.isCurrent() || !accountIsCurrent()) return;
+          cancel();
           setMyRecs((prev) => (prev ? { ...prev, items: prev.items.filter((x) => x.id !== item.id) } : prev));
           onNotice("编辑推荐已撤回。");
         },
-        (reason) => onError(withErrorPrefix("撤回失败：", reason)),
+        (reason) => {
+          if (req.isCurrent() && accountIsCurrent()) onError(withErrorPrefix("撤回失败：", reason));
+        },
       )
-      .finally(() => setWithdrawingId(null));
+      .finally(() => {
+        if (req.isCurrent()) setWithdrawingId(null);
+      });
   };
-  const queue = useReviewQueue({ onError, onNotice });
+  const queue = useReviewQueue({ onError, onNotice, accountIsCurrent });
   const decisionState = useReviewDecision({ ...queue, onError, onNotice });
   const evidence = useReviewEvidence({ ...queue, ...decisionState, onError, onNotice });
   const {
     refresh,
+    recheck,
     loadingQueue,
     queueError,
     counts,
@@ -169,8 +156,7 @@ export function ReviewWorkbench({
     position,
     decision,
   } = queue;
-  const { checking, decisionConflict, recheck, openDecision, manualApproval, trimmedReason, routeGate, report } =
-    decisionState;
+  const { checking, decisionConflict, openDecision, manualApproval, trimmedReason, routeGate, report } = decisionState;
   const { exporting, exportMarkdown, downloadKind } = evidence;
   const stableSelect = useStableCallback(queue.select);
   const stableReloadDiff = useStableCallback(queue.reloadDiff);
@@ -179,10 +165,7 @@ export function ReviewWorkbench({
   const stableOnError = useStableCallback(onError);
   const stableOnNotice = useStableCallback(onNotice);
   const hasUnsavedReason = decision !== null && detail !== null && trimmedReason.length > 0;
-  useEffect(() => {
-    onDirtyChange(hasUnsavedReason);
-    return () => onDirtyChange(false);
-  }, [hasUnsavedReason, onDirtyChange]);
+  useReportDirtyState(hasUnsavedReason, onDirtyChange, [queue.reason, decision, detail?.version.id, busy]);
 
   const conflictNotice = decisionConflict ? (
     <p
@@ -216,14 +199,7 @@ export function ReviewWorkbench({
         </button>
       </header>
 
-      {myRecsError ? (
-        <InlineErrorBanner
-          error={myRecsError}
-          retrying={loadingMyRecs}
-          onRetry={() => loadMyRecs()}
-          className="my-2.5"
-        />
-      ) : null}
+      {myRecsError ? <InlineErrorBanner error={myRecsError} onRetry={() => loadMyRecs()} className="my-2.5" /> : null}
 
       {myRecs ? (
         <MyRecommendationsSection

@@ -106,6 +106,14 @@ function embeddedHost(base, projectId, { longPreview = false, toolbar = false, c
           source.postMessage({ type: "cw:preview-install-result", requestId: data.requestId, ok: true, result }, origin);
         } else if (data.type === "cw:preview-install" && data.intent?.action === "uninstall") {
           source.postMessage({ type: "cw:preview-install-result", requestId: data.requestId, ok: true, result: ${JSON.stringify(preview)} }, origin);
+        } else if (data.type === "cw:repair-ambiguous") {
+          const ok = data.repairIds?.length === 1 && data.repairIds[0] === "cleanup";
+          window.finishCleanup = () => source.postMessage({ type: "cw:repair-ambiguous-result", requestId: data.requestId, ok, result: { repaired: 1, skipped: 0 } }, origin);
+        } else if (data.type === "cw:scan") {
+          const ok = window.installRequests.filter(type => type === "cw:scan").length > 1;
+          const result = ${JSON.stringify(context.installationScan)};
+          result.ambiguous = result.ambiguous.filter(item => item.repair?.id !== "cleanup");
+          source.postMessage({ type: "cw:scan-result", requestId: data.requestId, ok, result, message: "重新读取失败" }, origin);
         } else if (data.type === "cw:cancel-install") {
           source.postMessage({ type: "cw:cancel-install-result", requestId: data.requestId, ok: true, result: { cancelled: true } }, origin);
         }
@@ -250,6 +258,37 @@ async function waitUntilShown(locator) {
   });
 }
 
+async function checkCleanupRecovery(page, workshop, cleanup) {
+  const start = workshop.getByRole("button", { name: "一键预览并修复（1）" });
+  await start.click();
+  await cleanup.getByRole("checkbox").check();
+  await cleanup.getByRole("button", { name: /确认执行/ }).click();
+  await page.waitForFunction(() => typeof window.finishCleanup === "function");
+  const [retry] = await Promise.all([
+    page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/projects/batch"),
+    workshop.getByRole("button", { name: "重试项目信息" }).click(),
+  ]);
+  assert(retry.ok(), "project details can reload during cleanup");
+  assert(
+    !(await page.evaluate(() => window.installRequests.includes("cw:scan"))),
+    "a retry cannot scan before cleanup finishes",
+  );
+  await page.evaluate(() => window.finishCleanup());
+  await workshop
+    .getByRole("status")
+    .filter({ hasText: /重新扫描后再操作/ })
+    .waitFor();
+  const receipt = workshop.getByRole("status").filter({ hasText: /已修复\/清理 1 项/ });
+  assert(!(await receipt.innerText()).includes("已刷新"), "a completed write does not imply a successful scan");
+  assert(await start.isDisabled(), "a stale scan cannot repeat a completed cleanup");
+  await workshop.getByRole("button", { name: "重新扫描", exact: true }).click();
+  await start.waitFor({ state: "hidden" });
+  await receipt.waitFor({ state: "hidden" });
+  await workshop.getByRole("button", { name: "恢复安装记录", disabled: false }).waitFor();
+  const writes = await page.evaluate(() => window.installRequests.filter((type) => type === "cw:repair-ambiguous"));
+  assert(writes.length === 1, "the retry reads the surviving recovery item without repeating cleanup");
+}
+
 export async function runInstalledDialogScrollCheck({ api, base, browser, observePage, check, screenshot }, projectId) {
   const member = await api("/api/v1/me", {}, tokens.member);
   assert(member.response.ok, "the Tavern preview scenario starts with an active member session");
@@ -274,7 +313,13 @@ export async function runInstalledDialogScrollCheck({ api, base, browser, observ
           if (mobile) {
             await workshop.getByRole("button", { name: "打开导航与筛选", exact: true }).click();
             const drawer = workshop.getByRole("dialog", { name: "工坊导航与筛选" });
+            await page.route(
+              (url) => url.pathname === "/api/v1/projects/batch",
+              (route) => route.fulfill({ status: 503, json: { error: { message: "项目信息暂不可用" } } }),
+              { times: 1 },
+            );
             await drawer.getByRole("button", { name: "已安装", exact: true }).click();
+            await workshop.getByRole("button", { name: "重试项目信息" }).waitFor();
             await workshop.getByRole("button", { name: "一键预览并修复（1）" }).click();
             const cleanup = workshop.getByRole("dialog", { name: "确认勾选并修复异常项" });
             await cleanup.waitFor();
@@ -294,6 +339,7 @@ export async function runInstalledDialogScrollCheck({ api, base, browser, observ
               !(await page.evaluate(() => window.installRequests.includes("cw:repair-ambiguous"))),
               "cancel cannot change records",
             );
+            await checkCleanupRecovery(page, workshop, cleanup);
           } else {
             await workshop.getByRole("banner").getByRole("button", { name: "已安装", exact: true }).click();
           }

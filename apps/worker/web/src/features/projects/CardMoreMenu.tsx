@@ -1,11 +1,9 @@
 import { clsx } from "clsx";
 import { Check, Copy, MoreHorizontal } from "lucide-react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import type { ProjectSummary } from "../../api";
 import { copyToClipboard } from "../../lib/clipboard";
 import { WorkshopLink } from "../../lib/WorkshopLink";
-import type { InstallState } from "../installed/projectInstallState";
-import type { DiscordPromptTarget } from "../policy/DiscordLinkPrompt";
+import type { ProjectCardProps } from "./CardMetaParts";
 
 function positionCardActions(menu: HTMLDetailsElement, actions: HTMLDivElement) {
   const trigger = menu.getBoundingClientRect();
@@ -46,6 +44,7 @@ const MENU_ITEM_CLASS =
 export function CardMoreMenu({
   project,
   layout,
+  compact,
   installState,
   installing,
   subscribed,
@@ -61,23 +60,7 @@ export function CardMoreMenu({
   onHide,
   onDiscordPrompt,
   onOpenChange,
-}: {
-  project: ProjectSummary;
-  layout: "cards" | "list" | "compact-card";
-  installState: InstallState;
-  installing: boolean;
-  subscribed: boolean | "loading" | "failed";
-  subscribing: boolean;
-  canEdit: boolean;
-  canHide: boolean;
-  onOpen: (p: ProjectSummary, opener: HTMLElement) => void;
-  onInstall?: (p: ProjectSummary) => void;
-  onUpdate?: (p: ProjectSummary) => void;
-  onUninstall?: (p: ProjectSummary) => void;
-  onToggleSubscription?: (p: ProjectSummary, trigger: HTMLElement | null) => void;
-  onEdit?: (p: ProjectSummary) => void;
-  onHide?: (p: ProjectSummary) => void;
-  onDiscordPrompt?: (target: DiscordPromptTarget) => void;
+}: ProjectCardProps & {
   onOpenChange?: (open: boolean) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -157,22 +140,31 @@ export function CardMoreMenu({
     });
   }
 
-  const showInstall = (installState === "notInstalled" || installState === "needsRepair") && Boolean(onInstall);
-  const showUpdate =
-    installState !== "notInstalled" &&
-    installState !== "upToDate" &&
-    installState !== "needsRepair" &&
-    Boolean(onUpdate);
-  const showUninstall = installState !== "notInstalled" && installState !== "needsRepair" && Boolean(onUninstall);
+  function action(label: string, invoke: ProjectCardProps["onInstall"], disabled = false, danger = false) {
+    return invoke ? (
+      <button
+        type="button"
+        className={clsx(MENU_ITEM_CLASS, danger && "text-danger hover:enabled:bg-danger-soft")}
+        disabled={disabled}
+        onClick={() => {
+          closeMenu();
+          invoke(project);
+        }}
+      >
+        {label}
+      </button>
+    ) : null;
+  }
+  const install = installState === "notInstalled" || installState === "needsRepair";
   const showManage = (canEdit && Boolean(onEdit)) || (canHide && Boolean(onHide));
 
   return (
     <details
       className={clsx(
         "card-more group/more",
-        layout === "cards"
+        layout === "cards" && !compact
           ? "absolute top-1.5 right-1.5 z-2 [@media(hover:hover)_and_(pointer:fine)_and_(prefers-reduced-motion:no-preference)]:opacity-45 [@media(hover:hover)_and_(pointer:fine)_and_(prefers-reduced-motion:no-preference)]:transition-opacity [@media(hover:hover)_and_(pointer:fine)_and_(prefers-reduced-motion:no-preference)]:duration-150 [@media(hover:hover)_and_(pointer:fine)_and_(prefers-reduced-motion:no-preference)]:group-hover/card:opacity-100 [@media(hover:hover)_and_(pointer:fine)_and_(prefers-reduced-motion:no-preference)]:group-focus-within/card:opacity-100 [@media(hover:hover)_and_(pointer:fine)_and_(prefers-reduced-motion:no-preference)]:open:opacity-100"
-          : layout === "compact-card"
+          : layout === "cards"
             ? "relative"
             : "relative -mt-0.5 flex-none",
       )}
@@ -190,9 +182,9 @@ export function CardMoreMenu({
         aria-label={`${project.title}：更多`}
         className={clsx(
           "grid cursor-pointer list-none place-items-center focus:outline-none focus-visible:bg-surface-muted focus-visible:text-accent [&::-webkit-details-marker]:hidden",
-          layout === "cards"
+          layout === "cards" && !compact
             ? "size-6.5 rounded-md bg-[#101218]/86 text-[#ececea] hover:bg-white/10 hover:text-ink group-open/more:bg-white/10 group-open/more:text-ink"
-            : layout === "compact-card"
+            : layout === "cards"
               ? "size-6.5 rounded-md bg-transparent text-[#ececea] hover:bg-white/10 hover:text-ink group-open/more:bg-white/10 group-open/more:text-ink"
               : "size-8 rounded-full bg-white/5 text-ink hover:bg-white/13 group-open/more:bg-white/13 max-sm:size-7.5",
         )}
@@ -216,45 +208,10 @@ export function CardMoreMenu({
         >
           查看详情
         </button>
-        {showInstall ? (
-          <button
-            type="button"
-            className={MENU_ITEM_CLASS}
-            disabled={installing}
-            onClick={() => {
-              closeMenu();
-              onInstall?.(project);
-            }}
-          >
-            {installState === "needsRepair" ? "修复并重新安装" : "安装"}
-          </button>
-        ) : null}
-        {showUpdate ? (
-          <button
-            type="button"
-            className={MENU_ITEM_CLASS}
-            disabled={installing}
-            onClick={() => {
-              closeMenu();
-              onUpdate?.(project);
-            }}
-          >
-            更新
-          </button>
-        ) : null}
-        {showUninstall ? (
-          <button
-            type="button"
-            className={MENU_ITEM_CLASS}
-            disabled={installing}
-            onClick={() => {
-              closeMenu();
-              onUninstall?.(project);
-            }}
-          >
-            卸载
-          </button>
-        ) : null}
+        {install
+          ? action(installState === "needsRepair" ? "修复并重新安装" : "安装", onInstall, installing)
+          : installState !== "upToDate" && action("更新", onUpdate, installing)}
+        {!install && action("卸载", onUninstall, installing)}
         {onToggleSubscription ? (
           <button
             type="button"
@@ -297,30 +254,8 @@ export function CardMoreMenu({
           <span>{copiedId ? "已复制 ID" : "复制项目 ID"}</span>
         </button>
         {showManage ? <hr className="mx-0.5 my-1 h-px border-0 bg-border" /> : null}
-        {canEdit && onEdit ? (
-          <button
-            type="button"
-            className={MENU_ITEM_CLASS}
-            onClick={() => {
-              closeMenu();
-              onEdit(project);
-            }}
-          >
-            编辑项目
-          </button>
-        ) : null}
-        {canHide && onHide ? (
-          <button
-            type="button"
-            className={clsx(MENU_ITEM_CLASS, "text-danger hover:enabled:bg-danger-soft")}
-            onClick={() => {
-              closeMenu();
-              onHide(project);
-            }}
-          >
-            隐藏项目
-          </button>
-        ) : null}
+        {canEdit && action("编辑项目", onEdit)}
+        {canHide && action("隐藏项目", onHide, false, true)}
       </div>
     </details>
   );

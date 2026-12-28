@@ -1,139 +1,16 @@
-import type { InstallUnmanagedGroup } from "@workshop/contracts";
 import { BookOpen, Layers, Regex } from "lucide-react";
-import type { ComponentType, ReactNode } from "react";
-import { lazy, useCallback, useEffect, useId, useRef, useState } from "react";
+import { lazy, useCallback, useEffect, useId, useState } from "react";
+import type { ProjectSummary } from "../../api";
+import { DeferredView } from "../../components/DeferredView";
 import { handleTabListKeyDown, TabButton } from "../../components/ui/tabs";
-import type {
-  RegexInitialFilter,
-  WorldbookInitialProjectFilter,
-  WorldbookManagerTabId,
-} from "../worldbook-manager/WorldbookManager";
-import type { useHostConnection } from "./useHostConnection";
-import type { useInstalledProjects } from "./useInstalledProjects";
+import { useDirtyRevision, useReportDirtyState } from "../../hooks/useReportDirtyState";
+import { ManualContentWorkspace } from "./ManualContent";
+import type { InstalledWorkspaceCommand, InstalledWorkspaceTab, useInstallation } from "./useInstallation";
 
+const Installed = lazy(() => import("./Installed").then((module) => ({ default: module.Installed })));
 const WorldbookManager = lazy(() =>
   import("../worldbook-manager/WorldbookManager").then((module) => ({ default: module.WorldbookManager })),
 );
-
-export type InstalledWorkspaceTab = "mods" | WorldbookManagerTabId;
-
-export interface InstalledWorkspaceCommand {
-  tab: InstalledWorkspaceTab;
-  projectFilter?: WorldbookInitialProjectFilter;
-  regexFilter?: RegexInitialFilter;
-  nonce: number;
-}
-
-export function useInstalledWorkspaceCommands({
-  setView,
-  clearSavedScroll,
-  setSelected,
-  setInstallTarget,
-  prepareInstallInspection,
-}: {
-  setView: (view: "installed") => Promise<boolean>;
-  clearSavedScroll: () => void;
-  setSelected: (project: null) => void;
-  setInstallTarget: (target: null) => void;
-  prepareInstallInspection: () => void;
-}) {
-  const [installedCommand, setInstalledCommand] = useState<InstalledWorkspaceCommand | null>(null);
-  const installedCommandNonceRef = useRef(0);
-  const issueInstalledCommand = useCallback(
-    (
-      tab: InstalledWorkspaceTab,
-      filters?: {
-        projectFilter?: Omit<WorldbookInitialProjectFilter, "nonce">;
-        regexFilter?: Omit<RegexInitialFilter, "nonce">;
-      },
-    ) => {
-      installedCommandNonceRef.current += 1;
-      const nonce = installedCommandNonceRef.current;
-      setInstalledCommand({
-        tab,
-        ...(filters?.projectFilter ? { projectFilter: { ...filters.projectFilter, nonce } } : {}),
-        ...(filters?.regexFilter ? { regexFilter: { ...filters.regexFilter, nonce } } : {}),
-        nonce,
-      });
-    },
-    [],
-  );
-  const clearInstalledCommand = useCallback(() => {
-    setInstalledCommand(null);
-  }, []);
-  const inspectInstall = () => {
-    void setView("installed").then((moved) => {
-      if (!moved) return;
-      clearSavedScroll();
-      setSelected(null);
-      setInstallTarget(null);
-      prepareInstallInspection();
-      issueInstalledCommand("mods");
-    });
-  };
-  const openWorldbookManager = useCallback(() => {
-    void setView("installed").then((moved) => {
-      if (!moved) return;
-      clearSavedScroll();
-      setSelected(null);
-      issueInstalledCommand("worldbooks");
-    });
-  }, [clearSavedScroll, issueInstalledCommand, setSelected, setView]);
-  const openWorldbookEntriesForItem = useCallback(
-    (item: {
-      instance: { projectId: string; location: { worldbook: string | null } };
-      project?: { title?: string } | null;
-    }) => {
-      void setView("installed").then((moved) => {
-        if (!moved) return;
-        clearSavedScroll();
-        setSelected(null);
-        issueInstalledCommand("worldbooks", {
-          projectFilter: {
-            projectId: item.instance.projectId,
-            projectTitle: item.project?.title,
-            worldbook: item.instance.location.worldbook,
-          },
-        });
-      });
-    },
-    [clearSavedScroll, issueInstalledCommand, setSelected, setView],
-  );
-  const openUnmanagedGroup = useCallback(
-    (group: InstallUnmanagedGroup) => {
-      void setView("installed").then((moved) => {
-        if (!moved) return;
-        clearSavedScroll();
-        setSelected(null);
-        if (group.kind === "worldbook") {
-          issueInstalledCommand("worldbooks", {
-            projectFilter: {
-              worldbook: group.location.worldbook,
-              origin: "workshop",
-              search: group.groupName ?? "",
-            },
-          });
-        } else {
-          issueInstalledCommand("regexes", {
-            regexFilter: {
-              search: group.groupName ?? "",
-              workshopOnly: true,
-            },
-          });
-        }
-      });
-    },
-    [clearSavedScroll, issueInstalledCommand, setSelected, setView],
-  );
-  return {
-    installedCommand,
-    clearInstalledCommand,
-    inspectInstall,
-    openWorldbookManager,
-    openWorldbookEntriesForItem,
-    openUnmanagedGroup,
-  };
-}
 
 const INSTALLED_SUB_TABS: ReadonlyArray<{ id: InstalledWorkspaceTab; label: string }> = [
   { id: "mods", label: "工坊模组" },
@@ -141,10 +18,7 @@ const INSTALLED_SUB_TABS: ReadonlyArray<{ id: InstalledWorkspaceTab; label: stri
   { id: "regexes", label: "角色正则" },
 ];
 
-const NOOP = () => undefined;
-
-function resolveInitialInstalledSubTab(command: InstalledWorkspaceCommand | null): InstalledWorkspaceTab {
-  if (command) return command.tab;
+function initialTab(): InstalledWorkspaceTab {
   if (import.meta.env.DEV) {
     const params = new URLSearchParams(location.search);
     const debugTab = params.get("debug-tab");
@@ -155,103 +29,45 @@ function resolveInitialInstalledSubTab(command: InstalledWorkspaceCommand | null
 }
 
 export function InstalledWorkspace({
-  command,
-  onClearCommand,
+  state: { command, onClearCommand, manager, panel },
   onDirtyChange,
-  DeferredWrapper,
-  installedPanel,
-  context,
-  worldbookBridge,
-  worldbookManagerSupported,
-  installedItems,
+  onOpenProject,
+  onSearchWorkshop,
+  onReinstall,
   isMobile,
-  onHostMutated,
 }: {
-  command: InstalledWorkspaceCommand | null;
-  onClearCommand: () => void;
+  state: ReturnType<typeof useInstallation>["workspace"];
   onDirtyChange: (dirty: boolean) => void;
-  DeferredWrapper: ComponentType<{ title: string; children: ReactNode }>;
-  installedPanel: ReactNode;
-  context: ReturnType<typeof useHostConnection>["context"];
-  worldbookBridge: ReturnType<typeof useHostConnection>["worldbookBridge"];
-  worldbookManagerSupported: boolean;
-  installedItems: ReturnType<typeof useInstalledProjects>["installedItems"];
+  onOpenProject: (project: ProjectSummary) => void;
+  onSearchWorkshop: (query: string) => void;
+  onReinstall: () => void;
   isMobile: boolean;
-  onHostMutated: () => void;
 }) {
-  const [activeTab, setActiveTab] = useState<InstalledWorkspaceTab>(() => resolveInitialInstalledSubTab(command));
-  const [hasVisitedWorldbooks, setHasVisitedWorldbooks] = useState(
-    () => resolveInitialInstalledSubTab(command) === "worldbooks",
+  const [target, setTarget] = useState<InstalledWorkspaceCommand | { tab: InstalledWorkspaceTab }>(
+    () => command ?? { tab: initialTab() },
   );
-  const [hasVisitedRegexes, setHasVisitedRegexes] = useState(
-    () => resolveInitialInstalledSubTab(command) === "regexes",
-  );
-  const [pendingProjectFilter, setPendingProjectFilter] = useState<WorldbookInitialProjectFilter | null>(
-    () => command?.projectFilter ?? null,
-  );
-  const [pendingRegexFilter, setPendingRegexFilter] = useState<RegexInitialFilter | null>(
-    () => command?.regexFilter ?? null,
-  );
-  const [worldbookDirty, setWorldbookDirty] = useState(false);
-  const [regexDirty, setRegexDirty] = useState(false);
-  const consumedNonceRef = useRef<number | null>(null);
+  const activeTab = target.tab;
+  const pending = "jump" in target && target.jump ? target : null;
+  const [visited, setVisited] = useState([activeTab]);
+  if (!visited.includes(activeTab)) setVisited([...visited, activeTab]);
+  const [worldbookDirty, setWorldbookDirty] = useDirtyRevision();
+  const [regexDirty, setRegexDirty] = useDirtyRevision();
   const tabIdPrefix = useId();
 
-  const selectTab = useCallback((next: InstalledWorkspaceTab) => {
-    setActiveTab(next);
-    if (next === "worldbooks") {
-      setHasVisitedWorldbooks(true);
-      setPendingRegexFilter(null);
-    } else {
-      setPendingProjectFilter(null);
-      if (next === "regexes") {
-        setHasVisitedRegexes(true);
-      } else {
-        setPendingRegexFilter(null);
-      }
-    }
-  }, []);
-
+  // Keep a lazy jump local to this visit. A late dismissal cannot consume a newer target.
   useEffect(() => {
-    if (!command || command.nonce === consumedNonceRef.current) return;
-    consumedNonceRef.current = command.nonce;
-    setActiveTab(command.tab);
-    if (command.tab === "worldbooks") {
-      setHasVisitedWorldbooks(true);
-      setPendingProjectFilter(command.projectFilter ?? null);
-      setPendingRegexFilter(null);
-    } else if (command.tab === "regexes") {
-      setHasVisitedRegexes(true);
-      setPendingRegexFilter(command.regexFilter ?? null);
-      setPendingProjectFilter(null);
-    } else {
-      setPendingProjectFilter(null);
-      setPendingRegexFilter(null);
-    }
+    if (!command) return;
+    if (command !== target) setTarget(command);
     onClearCommand();
-  }, [command, onClearCommand]);
-
-  useEffect(() => {
-    onDirtyChange(worldbookDirty || regexDirty);
-  }, [worldbookDirty, regexDirty, onDirtyChange]);
-
-  useEffect(() => () => onDirtyChange(false), [onDirtyChange]);
-
-  const clearPendingProjectFilter = useCallback(() => {
-    setPendingProjectFilter(null);
-  }, []);
-
-  const clearPendingRegexFilter = useCallback(() => {
-    setPendingRegexFilter(null);
-  }, []);
-
-  const handleWorldbookDirtyChange = useCallback((dirty: boolean) => {
-    setWorldbookDirty(dirty);
-  }, []);
-
-  const handleRegexDirtyChange = useCallback((dirty: boolean) => {
-    setRegexDirty(dirty);
-  }, []);
+  }, [command, onClearCommand, target]);
+  const clearJump = useCallback(
+    () => setTarget((current) => (current === pending ? { tab: current.tab } : current)),
+    [pending],
+  );
+  function selectTab(tab: InstalledWorkspaceTab) {
+    if (tab !== activeTab) setTarget({ tab });
+  }
+  useReportDirtyState(Boolean(worldbookDirty || regexDirty), onDirtyChange, [worldbookDirty, regexDirty]);
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -294,58 +110,44 @@ export function InstalledWorkspace({
         aria-labelledby={`${tabIdPrefix}-mods`}
         hidden={activeTab !== "mods"}
       >
-        {installedPanel}
+        <DeferredView title="已安装">
+          <Installed
+            {...panel}
+            onOpen={(item) => {
+              if (item.project) onOpenProject(item.project);
+            }}
+            onSearchWorkshop={onSearchWorkshop}
+            onReinstall={onReinstall}
+          />
+          {import.meta.env.VITE_WORKSHOP_MANUAL_ASSOCIATION === "1" ? <ManualContentWorkspace /> : null}
+        </DeferredView>
       </div>
 
-      <div
-        role="tabpanel"
-        id={`${tabIdPrefix}-panel-worldbooks`}
-        aria-labelledby={`${tabIdPrefix}-worldbooks`}
-        hidden={activeTab !== "worldbooks"}
-      >
-        {hasVisitedWorldbooks ? (
-          <DeferredWrapper title="世界书条目管理">
-            <WorldbookManager
-              activeTab="worldbooks"
-              context={context}
-              bridge={worldbookBridge}
-              supported={worldbookManagerSupported}
-              installedItems={installedItems}
-              initialProjectFilter={pendingProjectFilter}
-              onClearInitialProjectFilter={clearPendingProjectFilter}
-              isMobile={isMobile}
-              onDirtyChange={handleWorldbookDirtyChange}
-              onHostMutated={onHostMutated}
-            />
-          </DeferredWrapper>
-        ) : null}
-      </div>
-
-      <div
-        role="tabpanel"
-        id={`${tabIdPrefix}-panel-regexes`}
-        aria-labelledby={`${tabIdPrefix}-regexes`}
-        hidden={activeTab !== "regexes"}
-      >
-        {hasVisitedRegexes ? (
-          <DeferredWrapper title="角色正则管理">
-            <WorldbookManager
-              activeTab="regexes"
-              context={context}
-              bridge={worldbookBridge}
-              supported={worldbookManagerSupported}
-              installedItems={installedItems}
-              initialProjectFilter={null}
-              onClearInitialProjectFilter={NOOP}
-              initialRegexFilter={pendingRegexFilter}
-              onClearInitialRegexFilter={clearPendingRegexFilter}
-              isMobile={isMobile}
-              onDirtyChange={handleRegexDirtyChange}
-              onHostMutated={onHostMutated}
-            />
-          </DeferredWrapper>
-        ) : null}
-      </div>
+      {(["worldbooks", "regexes"] as const).map((tab) => {
+        const books = tab === "worldbooks";
+        return (
+          <div
+            role="tabpanel"
+            key={tab}
+            id={`${tabIdPrefix}-panel-${tab}`}
+            aria-labelledby={`${tabIdPrefix}-${tab}`}
+            hidden={activeTab !== tab}
+          >
+            {visited.includes(tab) && (
+              <DeferredView title={books ? "世界书条目管理" : "角色正则管理"}>
+                <WorldbookManager
+                  {...manager}
+                  activeTab={tab}
+                  command={pending?.tab === tab ? pending : null}
+                  onClearCommand={clearJump}
+                  isMobile={isMobile}
+                  onDirtyChange={books ? setWorldbookDirty : setRegexDirty}
+                />
+              </DeferredView>
+            )}
+          </div>
+        );
+      })}
     </div>
   );
 }

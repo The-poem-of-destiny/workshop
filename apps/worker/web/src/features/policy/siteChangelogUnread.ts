@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
 const SITE_CHANGELOG_STORAGE_KEY = "workshop:site-changelog:seen";
 
@@ -28,6 +28,15 @@ function markChangelogAsRead(): void {
 
 export function useSiteChangelogUnread(): { hasUnread: boolean; markRead: () => void } {
   const [hasUnread, setHasUnread] = useState(() => readHasUnreadChangelog());
+  useEffect(() => {
+    function onStorage(event: StorageEvent) {
+      if (event.key === SITE_CHANGELOG_STORAGE_KEY && event.newValue === LATEST_SITE_CHANGELOG_ID) {
+        setHasUnread(false);
+      }
+    }
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
   const markRead = useCallback(() => {
     markChangelogAsRead();
     setHasUnread(false);

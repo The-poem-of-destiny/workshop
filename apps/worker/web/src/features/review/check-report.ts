@@ -188,7 +188,7 @@ function parseRawKey(value: unknown): CheckerRawKey | undefined {
   return undefined;
 }
 
-function finding(value: unknown): CheckFinding | null {
+export function parseCheckFinding(value: unknown): CheckFinding | null {
   const source = record(value);
   if (!source) return null;
   const ruleId = text(source.ruleId);
@@ -231,7 +231,7 @@ function finding(value: unknown): CheckFinding | null {
 
 function findings(value: unknown): CheckFinding[] {
   if (!Array.isArray(value)) return [];
-  return value.map(finding).filter((item): item is CheckFinding => item !== null);
+  return value.map(parseCheckFinding).filter((item): item is CheckFinding => item !== null);
 }
 
 function files(value: unknown): CheckReportFile[] {
@@ -319,7 +319,7 @@ export interface FindingGroup {
   entry: string;
   entryId: string;
   findings: CheckFinding[];
-  blocking: boolean;
+  blockingCount: number;
 }
 
 /** Groups findings by checker entry id, falling back to book/entry labels. */
@@ -336,13 +336,13 @@ export function groupFindings(list: CheckFinding[]): FindingGroup[] {
         entry: item.entry,
         entryId: item.entryId,
         findings: [],
-        blocking: false,
+        blockingCount: 0,
       };
       index.set(key, group);
       groups.push(group);
     }
     group.findings.push(item);
-    if (isBlockingFinding(item)) group.blocking = true;
+    if (isBlockingFinding(item)) group.blockingCount++;
   }
   return groups;
 }
@@ -405,7 +405,7 @@ export interface ExternalLinkSummary {
 }
 
 /** Summarizes the external targets the report mentions; static URLs first. */
-export function summarizeExternalLinks(report: CheckReport): ExternalLinkSummary[] {
+export function summarizeExternalLinks(findings: CheckFinding[]): ExternalLinkSummary[] {
   const seen = new Map<string, ExternalLinkSummary>();
   const add = (url: string, dynamic: boolean, ruleId: string) => {
     const key = `${dynamic ? "dynamic" : "static"}\u0000${url}`;
@@ -417,7 +417,7 @@ export function summarizeExternalLinks(report: CheckReport): ExternalLinkSummary
     }
     seen.set(key, { url, dynamic, count: 1, rules: [ruleId] });
   };
-  for (const item of report.findings) {
+  for (const item of findings) {
     const evidence = readableEvidence(item);
     if (!evidence) continue;
     if (evidence.staticUrl) add(evidence.staticUrl, false, item.ruleId);

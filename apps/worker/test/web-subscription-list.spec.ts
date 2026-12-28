@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
-  filterAndSortSubscriptions,
+  filterSubscriptions,
   type SubscriptionListItem,
   sortSubscriptions,
   summarizeSubscriptionTypes,
-} from "../web/src/features/projects/subscriptionList";
+} from "../web/src/features/subscriptions/subscriptionList";
 
 function makeItem(overrides: Partial<SubscriptionListItem> & { id: string; title: string }): SubscriptionListItem {
   return {
@@ -56,34 +56,32 @@ describe("Subscriptions sort and filter", () => {
     expect(sortSubscriptions(items, "title").map((item) => item.id)).toEqual(["sub-2", "sub-1", "sub-3"]);
   });
 
-  it("combines search, project type, and unread-update filters before sorting", () => {
+  it("combines search, project type, and unread-update filters after sorting", () => {
+    const sorted = sortSubscriptions(items, "updated");
     const updatedIds = new Set(["sub-1", "sub-3"]);
     expect(
-      filterAndSortSubscriptions(items, {
+      filterSubscriptions(sorted, {
         search: "阿青",
         projectType: null,
         onlyUpdated: true,
-        sort: "updated",
         updatedIds,
       }).map((item) => item.id),
     ).toEqual(["sub-1", "sub-3"]);
 
     expect(
-      filterAndSortSubscriptions(items, {
+      filterSubscriptions(sorted, {
         search: "",
         projectType: "美化与优化",
         onlyUpdated: true,
-        sort: "updated",
         updatedIds,
       }).map((item) => item.id),
     ).toEqual(["sub-3"]);
 
     expect(
-      filterAndSortSubscriptions(items, {
+      filterSubscriptions(sorted, {
         search: "",
         projectType: "角色",
         onlyUpdated: true,
-        sort: "updated",
         updatedIds,
       }),
     ).toEqual([]);
