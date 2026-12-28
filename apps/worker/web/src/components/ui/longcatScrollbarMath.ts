@@ -1,12 +1,6 @@
 /**
  * Longcat viewport scrollbar geometry, continuous three-section noodle mesh & sit mesh builders,
  * and damped spring animation helpers.
- *
- * Sprite artwork (`noodle.webp`, `sit_happy.webp`) attribution:
- * Character concept by @ZipZipPipe; artwork adapted from Hajimi0721owo/HachiPet
- * (https://github.com/Hajimi0721owo/HachiPet, web/art/anime/noodle_free.png & sit_happy.png).
- * Licensed under CC BY-NC-SA 4.0 (https://creativecommons.org/licenses/by-nc-sa/4.0/),
- * excluded from the repository's root MIT License. See `/ui/longcat/NOTICE.txt`.
  */
 
 export type LongcatPose = "sit" | "noodle";
@@ -17,36 +11,31 @@ export const LONGCAT_SPRITE_PATHS = {
 } as const;
 
 /**
- * Single source of truth for `noodle.webp` dimensions and cut coordinates.
- * Exact 0.5x mapping of HachiPet `web/art/anime/art.json` noodle metrics after crop (180, 14, 590, 1576).
+ * Single source of truth for `noodle.webp` (295x789) dimensions and straight-torso cut bounds.
  */
 export const LONGCAT_SPRITE_METRICS = {
   width: 295,
-  height: 788,
-  /** Horizontal body centerline: (463 - 180) / 2. */
+  height: 789,
+  /** Horizontal body centerline measured across the straight torso band. */
   cx: 141.5,
   top: 2,
-  cut1: 464.5,
-  cut2: 557.5,
+  cut1: 465,
+  cut2: 555,
   foot: 786,
-  bodyW: 123.5,
+  bodyW: 122,
 } as const;
 
 /**
- * Single source of truth for `sit_happy.webp` dimensions and HachiPet 1:1 head matching.
- * Exact 0.25x mapping of HachiPet `web/art/anime/art.json` sit metrics after crop (85, 36, 1044, 1160).
+ * Single source of truth for `sit_happy.webp` (261x290) dimensions and 1:1 head matching.
  */
 export const LONGCAT_SIT_METRICS = {
   width: 261,
   height: 290,
-  /** Horizontal centerline: (627 - 85) / 4. */
-  cx: 135.5,
-  /** Top offset: (41 - 36) / 4. */
-  top: 1.25,
-  /** Foot baseline: (1190 - 36) / 4. */
-  foot: 288.5,
-  /** HachiPet anime headRatio between sit (0.25x) and noodle (0.5x) sprites. */
-  headRatio: 1.97,
+  cx: 130,
+  top: 1,
+  foot: 288,
+  /** Ratio matching head width 1:1 between sit and noodle sprites. */
+  headRatio: 1.95,
   /** Vertical mochi stretch ratio at which sit pops into noodle pose. */
   popStretchRatio: 1.35,
 } as const;
@@ -209,7 +198,7 @@ function emptyLayout(isScrollable: boolean, maxScroll: number, trackPaddingY: nu
 }
 
 /**
- * Compute continuous longcat geometry with HachiPet-style sit <-> noodle transitions.
+ * Compute continuous longcat geometry with sit <-> noodle transitions.
  * - scrollTop = 0: head sits at track top, noodle middle strip stretches to fill the track.
  * - scrollTop increases: head travels downward while middle strip shortens continuously.
  * - totalHeight <= popHeight: morphs into the sitting cat (`sit_happy`), stretching softly like mochi
@@ -271,7 +260,10 @@ export function computeLongcatLayout(input: LongcatLayoutInput): LongcatLayout {
   const totalHeight = Math.max(0, feetBottom - headTop);
 
   if (totalHeight <= popHeight + POSE_EPSILON_PX) {
-    const sitStretch = clampNumber(totalHeight / Math.max(1, sitHeight), 1, LONGCAT_SIT_METRICS.popStretchRatio);
+    const sitStretch =
+      progress >= 1 - 1e-6
+        ? 1
+        : clampNumber(totalHeight / Math.max(1, sitHeight), 1, LONGCAT_SIT_METRICS.popStretchRatio);
     return {
       canFit: true,
       isScrollable,
@@ -347,7 +339,7 @@ function buildSitMesh(layout: LongcatLayout, centerX: number, anim: LongcatAnimI
     const v = i / rows;
     const up = (foot - v * height) * layout.sitScale;
     const t = footScaled > 0 ? Math.max(0, up / footScaled) : 0;
-    // Match HachiPet sitRows: lower body bulges wider on squash while head stays natural.
+    // Lower body bulges wider on squash while head stays natural.
     const wide = sx + (1 - sx) * (t * 0.45);
     const sway = anim.jelly * 0.35 * t * t * Math.sin(anim.jellyPhase * 20);
     const y = layout.feetBottom - up * sy;
@@ -365,7 +357,7 @@ function buildSitMesh(layout: LongcatLayout, centerX: number, anim: LongcatAnimI
 }
 
 /**
- * Build either the HachiPet-style sitting mochi mesh (`pose === "sit"`)
+ * Build either the sitting mochi mesh (`pose === "sit"`)
  * or the continuous three-section noodle mesh (`pose === "noodle"`).
  */
 export function buildLongcatMesh(layout: LongcatLayout, centerX: number, anim: LongcatAnimInput): LongcatMesh {

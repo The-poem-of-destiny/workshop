@@ -1,7 +1,5 @@
 /**
  * Minimal WebGL2 textured triangle-mesh renderer for the desktop longcat scrollbar.
- * Independently implemented under this repository's MIT License; single-mesh rendering
- * approach inspired by Hajimi0721owo/HachiPet (MIT-licensed `web/gl.js`).
  *
  * Returns `null` when WebGL2 is unavailable or pipeline setup fails so the host cleanly
  * falls back to the browser's native scrollbar.

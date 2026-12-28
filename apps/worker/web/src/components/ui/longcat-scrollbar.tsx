@@ -181,7 +181,7 @@ interface LongcatViewportScrollbarProps {
 }
 
 /**
- * Full-viewport longcat scrollbar powered by HachiPet-style sit <-> noodle seamless mesh rendering.
+ * Full-viewport longcat scrollbar powered by seamless sit <-> noodle WebGL2 mesh rendering.
  * Activates only on desktop fine-pointer viewports (>= 769px) once WebGL2 and both sprites are ready;
  * cleanly falls back to the native scrollbar on touch/mobile, very short windows, or any load/context failure.
  */
