@@ -1,0 +1,47 @@
+/* Standalone desktop viewport longcat scrollbar styling (components/ui/longcat-scrollbar.tsx). */
+
+:root {
+  --longcat-viewport-gutter: 0px;
+  --longcat-viewport-main-gutter: 0px;
+}
+
+@media (hover: hover) and (pointer: fine) and (min-width: 769px) {
+  html[data-longcat-viewport="enabled"] {
+    --longcat-viewport-gutter: 52px;
+    --longcat-viewport-main-gutter: 34px;
+    scrollbar-gutter: auto;
+    scrollbar-width: none;
+  }
+  html[data-longcat-viewport="enabled"]::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+}
+
+html[data-longcat-dragging="true"] {
+  user-select: none;
+  cursor: grabbing;
+}
+
+[data-longcat-track] .longcat-stage {
+  transition: filter 160ms ease;
+}
+
+[data-longcat-track]:hover .longcat-stage {
+  filter: drop-shadow(0 0 6px rgba(185, 151, 247, 0.35));
+}
+
+[data-longcat-track][data-scrolling="true"] .longcat-stage {
+  filter: drop-shadow(0 0 6px rgba(185, 151, 247, 0.42));
+}
+
+[data-longcat-track][data-dragging="true"] .longcat-stage {
+  filter: drop-shadow(0 0 8px rgba(185, 151, 247, 0.44));
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-longcat-track] .longcat-stage {
+    transition: none;
+  }
+}

@@ -29,12 +29,12 @@ import { WorkshopRouteLinks } from "./WorkshopRouteLinks";
 
 const HEADER_TWO_ROW_GRID = {
   embeddedAuth:
-    "max-[1680px]:grid-cols-[minmax(0,1fr)_auto] max-[1680px]:gap-x-3.5 max-[1680px]:gap-y-2 max-[820px]:min-h-0 max-[820px]:gap-2 max-[820px]:px-3 max-[820px]:py-2",
-  auth: "max-[1380px]:grid-cols-[minmax(0,1fr)_auto] max-[1380px]:gap-x-3.5 max-[1380px]:gap-y-2 max-[820px]:min-h-0 max-[820px]:gap-2 max-[820px]:px-3 max-[820px]:py-2",
+    "max-[1680px]:grid-cols-[minmax(0,1fr)_auto] max-[1680px]:gap-x-3.5 max-[1680px]:gap-y-2 max-[820px]:min-h-0 max-[820px]:gap-2 max-[820px]:py-2 max-[820px]:pl-3",
+  auth: "max-[1380px]:grid-cols-[minmax(0,1fr)_auto] max-[1380px]:gap-x-3.5 max-[1380px]:gap-y-2 max-[820px]:min-h-0 max-[820px]:gap-2 max-[820px]:py-2 max-[820px]:pl-3",
   embedded:
-    "max-[1180px]:grid-cols-[minmax(0,1fr)_auto] max-[1180px]:gap-x-3.5 max-[1180px]:gap-y-2 max-[820px]:min-h-0 max-[820px]:gap-2 max-[820px]:px-3 max-[820px]:py-2",
+    "max-[1180px]:grid-cols-[minmax(0,1fr)_auto] max-[1180px]:gap-x-3.5 max-[1180px]:gap-y-2 max-[820px]:min-h-0 max-[820px]:gap-2 max-[820px]:py-2 max-[820px]:pl-3",
   default:
-    "max-[820px]:grid-cols-[minmax(0,1fr)_auto] max-[820px]:min-h-0 max-[820px]:gap-2 max-[820px]:px-3 max-[820px]:py-2",
+    "max-[820px]:grid-cols-[minmax(0,1fr)_auto] max-[820px]:min-h-0 max-[820px]:gap-2 max-[820px]:py-2 max-[820px]:pl-3",
 } as const;
 
 const CENTER_TWO_ROW = {
@@ -226,7 +226,7 @@ function HeaderAccountControls({
         {menuOpen ? (
           <div
             id={accountId}
-            className="account-popover fixed top-15.5 right-[max(12px,calc((100vw_-_2320px)_/_2_+_20px))] bottom-auto left-auto z-50 m-0 max-h-[calc(100dvh_-_70px)] w-[min(224px,90vw)] overflow-y-auto rounded-xl border border-border-strong bg-surface-raised p-1.5 text-ink shadow-[0_12px_32px_#0006] max-[820px]:top-13.5"
+            className="account-popover fixed top-15.5 right-[max(calc(12px_+_var(--longcat-viewport-gutter,0px)),calc((100vw_-_2320px)_/_2_+_20px))] bottom-auto left-auto z-50 m-0 max-h-[calc(100dvh_-_70px)] w-[min(224px,90vw)] overflow-y-auto rounded-xl border border-border-strong bg-surface-raised p-1.5 text-ink shadow-[0_12px_32px_#0006] max-[820px]:top-13.5"
           >
             <strong className="block border-b border-border px-3 py-2 [overflow-wrap:anywhere]">{displayName}</strong>
             <Button
@@ -408,13 +408,17 @@ export function WorkshopHeader({
     <header
       ref={headerRef}
       className={clsx(
-        "site-header sticky top-0 z-40 isolate grid min-h-[var(--header-height)] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3.5 gap-y-2 overflow-hidden border-b border-border-strong bg-bg px-5 py-2 lg:px-[max(20px,calc((100vw_-_2320px)_/_2_+_20px))]",
+        "site-header sticky top-0 z-40 isolate grid min-h-[var(--header-height)] grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3.5 gap-y-2 overflow-hidden border-b border-border-strong bg-bg py-2 pl-5 lg:pl-[max(20px,calc((100vw_-_2320px)_/_2_+_20px))]",
         "before:pointer-events-none before:absolute before:-top-25.5 before:left-[max(-24px,calc((100vw_-_2320px)_/_2_-_24px))] before:-z-1 before:size-70 before:-rotate-10 before:bg-[linear-gradient(135deg,rgba(250,226,163,0.2)_0%,rgba(157,182,213,0.13)_100%)] before:[mask:url('/brand-icon.svg')_center/contain_no-repeat] before:content-[''] [html[data-watermark-mode='off']_&]:before:hidden",
         HEADER_TWO_ROW_GRID[layoutTier],
+        !embedded &&
+          "pr-[calc(20px_+_var(--longcat-viewport-gutter,0px))] max-[820px]:pr-[calc(12px_+_var(--longcat-viewport-gutter,0px))] lg:pr-[max(calc(20px_+_var(--longcat-viewport-gutter,0px)),calc((100vw_-_2320px)_/_2_+_20px))]",
         embedded &&
           !hostToolbar &&
-          "pr-13 lg:pr-[max(52px,calc((100vw_-_2320px)_/_2_+_20px))] max-sm:[--header-control-height:2.125rem] max-sm:gap-1.5 max-sm:pr-13 max-sm:pl-2.5",
-        embedded && hostToolbar && "pr-[max(12px,calc((100vw_-_2320px)_/_2_+_20px))]",
+          "pr-[calc(52px_+_var(--longcat-viewport-gutter,0px))] max-[820px]:pr-[calc(52px_+_var(--longcat-viewport-gutter,0px))] lg:pr-[max(calc(52px_+_var(--longcat-viewport-gutter,0px)),calc((100vw_-_2320px)_/_2_+_20px))] max-sm:[--header-control-height:2.125rem] max-sm:gap-1.5 max-sm:pr-13 max-sm:pl-2.5",
+        embedded &&
+          hostToolbar &&
+          "pr-[max(calc(12px_+_var(--longcat-viewport-gutter,0px)),calc((100vw_-_2320px)_/_2_+_20px))] max-[820px]:pr-[calc(12px_+_var(--longcat-viewport-gutter,0px))]",
         hasPendingPolicy && "max-[480px]:gap-1.5 max-[480px]:px-2.5",
         hasPendingPolicy && embedded && !hostToolbar && "max-[480px]:pr-13",
         "max-[390px]:gap-x-2 max-[390px]:gap-y-1.5 max-[390px]:px-2.5",
@@ -671,7 +675,7 @@ export function WorkshopHeader({
         />
       </div>
       {!hostBuildStamp ? (
-        <span className="pointer-events-none absolute right-3.25 bottom-0 whitespace-nowrap text-[9px]/[9px] text-muted">
+        <span className="pointer-events-none absolute right-[calc(13px_+_var(--longcat-viewport-gutter,0px))] bottom-0 whitespace-nowrap text-[9px]/[9px] text-muted">
           网页 {webBuildLabel}
         </span>
       ) : null}

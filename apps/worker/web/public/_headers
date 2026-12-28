@@ -12,6 +12,9 @@
 /intro/*
   Cache-Control: public, max-age=604800
 
+/ui/*
+  Cache-Control: public, max-age=604800
+
 /brand-icon.svg
   Cache-Control: public, max-age=86400
 
