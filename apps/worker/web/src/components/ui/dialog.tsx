@@ -11,7 +11,6 @@ import {
   useEffect,
   useMemo,
 } from "react";
-import { LongcatScrollArea } from "./longcat-scrollbar";
 import { useMediaQuery, useSheetPullDismiss } from "./use-sheet-pull-dismiss";
 
 const Dialog = DialogPrimitive.Root;
@@ -264,21 +263,17 @@ function DialogHeader({
 }
 
 /** The single reachable reading area in a stacked dialog; header/footer stay outside it. */
-function DialogBody({ className, onScroll, children, ...props }: HTMLAttributes<HTMLDivElement>) {
+function DialogBody({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   const registerScrollBody = useSheetScrollBodyRef();
   return (
-    <LongcatScrollArea
+    <div
       ref={registerScrollBody}
-      className="min-h-0 min-w-0 flex-1"
-      viewportClassName={clsx(
-        "overscroll-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent",
+      className={clsx(
+        "min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent",
         className,
       )}
-      viewportProps={props}
-      onScroll={onScroll}
-    >
-      {children}
-    </LongcatScrollArea>
+      {...props}
+    />
   );
 }
 

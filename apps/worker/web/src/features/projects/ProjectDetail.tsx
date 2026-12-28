@@ -519,7 +519,7 @@ export function ProjectDetail({
             <aside
               id="detail-summary-rail"
               className={clsx(
-                "sticky top-0 col-start-2 row-span-2 row-start-1 flex max-h-[calc(100dvh_-_140px)] min-w-0 flex-col gap-3 overflow-y-auto max-[900px]:static max-[900px]:col-start-1 max-[900px]:row-span-1 max-[900px]:row-start-2 max-[900px]:flex max-[900px]:max-h-none max-[900px]:overflow-y-visible",
+                "sticky top-0 col-start-2 row-span-2 row-start-1 flex max-h-[calc(100dvh_-_140px)] min-w-0 flex-col gap-3 overflow-y-auto [scrollbar-width:thin] max-[900px]:static max-[900px]:col-start-1 max-[900px]:row-span-1 max-[900px]:row-start-2 max-[900px]:flex max-[900px]:max-h-none max-[900px]:overflow-y-visible",
                 railCollapsed && "hidden",
               )}
               aria-label="项目信息与操作"

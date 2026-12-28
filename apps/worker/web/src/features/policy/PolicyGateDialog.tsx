@@ -5,7 +5,6 @@ import { type Dispatch, type SetStateAction, useEffect, useLayoutEffect, useStat
 import { ApiError, api, formatUserError, type MeResponse, type UserPolicyState } from "../../api";
 import { Button } from "../../components/ui/button";
 import { DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
-import { LongcatScrollArea } from "../../components/ui/longcat-scrollbar";
 
 export interface PolicyQuizDraft {
   agreed: boolean;
@@ -111,14 +110,12 @@ export function PolicyGateDialogContent({
         </DialogDescription>
       </DialogHeader>
 
-      <LongcatScrollArea
-        className="min-h-0 max-h-[min(78dvh,720px)] max-sheet:max-h-none max-sheet:flex-1"
-        viewportClassName={clsx(
-          "grid gap-3.5 overscroll-contain px-5 pt-4 pb-4.5 max-sheet:p-3.5",
+      <div
+        className={clsx(
+          "grid min-h-0 max-h-[min(78dvh,720px)] gap-3.5 overflow-y-auto overscroll-contain px-5 pt-4 pb-4.5 max-sheet:max-h-none max-sheet:flex-1 max-sheet:p-3.5",
           requiresQuiz &&
             "min-[900px]:grid-cols-[minmax(0,1fr)_minmax(0,1.08fr)] min-[900px]:items-start min-[900px]:gap-4.5",
         )}
-        scrollbarLabel="使用政策滚动条"
       >
         <div className="flex min-w-0 flex-col gap-2.5">
           <div className={clsx("grid gap-2", requiresQuiz && "min-[900px]:gap-1.75")}>
@@ -228,7 +225,7 @@ export function PolicyGateDialogContent({
             </span>
           </p>
         ) : null}
-      </LongcatScrollArea>
+      </div>
 
       <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-border bg-surface px-5 py-3 max-sheet:px-3.5 max-sheet:pt-2.5 max-sheet:pb-[calc(10px_+_env(safe-area-inset-bottom))]">
         {requiresQuiz ? (

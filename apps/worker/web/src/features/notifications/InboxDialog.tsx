@@ -16,7 +16,6 @@ import type { NotificationItem, UnreadNotificationsByKind, UserFacingError } fro
 import { Button } from "../../components/ui/button";
 import { DialogDescription, DialogHeader, DialogTitle, useSheetScrollBodyRef } from "../../components/ui/dialog";
 import { InlineErrorBanner, LoadErrorPanel } from "../../components/ui/error-state";
-import { LongcatScrollArea } from "../../components/ui/longcat-scrollbar";
 import {
   countUnreadForCategory,
   DISCOVERY_POOL_LABELS,
@@ -871,11 +870,9 @@ export function InboxDialogContent({
         ) : null}
       </div>
 
-      <LongcatScrollArea
+      <div
         ref={registerScrollBody}
-        className="min-h-0 flex-1"
-        viewportClassName="overscroll-y-contain px-5 py-3 max-sheet:px-4"
-        scrollbarLabel="收件箱消息滚动条"
+        className="min-h-0 flex-1 overflow-y-auto overscroll-y-contain px-5 py-3 max-sheet:px-4"
       >
         {error && items.length > 0 ? (
           <InlineErrorBanner error={error} onRetry={onReload} retrying={loading} className="mb-3" />
@@ -971,7 +968,7 @@ export function InboxDialogContent({
             </Button>
           </div>
         ) : null}
-      </LongcatScrollArea>
+      </div>
 
       <div className="flex flex-none items-center justify-between gap-2 border-t border-border px-5 py-3 text-xs text-dim max-sheet:px-4 max-sheet:pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))]">
         <span>

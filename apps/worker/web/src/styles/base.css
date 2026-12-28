@@ -74,8 +74,6 @@
   --header-control-height: 2.5rem;
   --toolbar-control-height: 2.25rem;
   --sidebar-width: 272px;
-  --longcat-viewport-gutter: 0px;
-  --longcat-viewport-main-gutter: 0px;
 }
 
 @media (max-width: 640px) {
@@ -136,126 +134,6 @@
     color: var(--dim);
     opacity: 1;
   }
-
-  /* Unified dark starlight-purple slim scrollbars for non-longcat scroll containers. */
-  @supports not selector(::-webkit-scrollbar) {
-    * {
-      scrollbar-width: thin;
-      scrollbar-color: rgba(157, 136, 214, 0.36) transparent;
-    }
-  }
-
-  ::-webkit-scrollbar {
-    width: 7px;
-    height: 7px;
-  }
-  ::-webkit-scrollbar-button {
-    display: none;
-    width: 0;
-    height: 0;
-  }
-  ::-webkit-scrollbar-track,
-  ::-webkit-scrollbar-corner {
-    background: transparent;
-  }
-  ::-webkit-scrollbar-thumb {
-    border: 1.5px solid transparent;
-    border-radius: 9999px;
-    background-clip: padding-box;
-    background-color: rgba(157, 136, 214, 0.34);
-  }
-  ::-webkit-scrollbar-thumb:hover {
-    background-color: rgba(185, 151, 247, 0.56);
-  }
-  ::-webkit-scrollbar-thumb:active {
-    background-color: rgba(206, 179, 255, 0.76);
-  }
-}
-
-@media (hover: hover) and (pointer: fine) and (min-width: 769px) {
-  html[data-longcat-viewport="enabled"] {
-    --longcat-viewport-gutter: 52px;
-    --longcat-viewport-main-gutter: 34px;
-    scrollbar-gutter: auto;
-    scrollbar-width: none;
-  }
-  html[data-longcat-viewport="enabled"]::-webkit-scrollbar {
-    display: none;
-    width: 0;
-    height: 0;
-  }
-  .longcat-scroll-native-hidden {
-    scrollbar-width: none;
-  }
-  .longcat-scroll-native-hidden::-webkit-scrollbar {
-    display: none;
-    width: 0;
-    height: 0;
-  }
-}
-
-html[data-longcat-dragging="true"] {
-  user-select: none;
-  cursor: grabbing;
-}
-
-@keyframes longcat-tail-wag-idle {
-  0%,
-  100% {
-    transform: rotate(-5deg);
-  }
-  50% {
-    transform: rotate(6deg);
-  }
-}
-
-@keyframes longcat-tail-wag-active {
-  0%,
-  100% {
-    transform: rotate(-9deg);
-  }
-  50% {
-    transform: rotate(10deg);
-  }
-}
-
-@keyframes longcat-head-lift {
-  0% {
-    transform: scale(1) rotate(0deg);
-  }
-  45% {
-    transform: scale(1.06) rotate(-2deg);
-  }
-  100% {
-    transform: scale(1.04) rotate(0deg);
-  }
-}
-
-[data-longcat-track] .longcat-tail-img {
-  animation: longcat-tail-wag-idle 2.8s ease-in-out infinite;
-  transition: filter 160ms ease;
-}
-
-[data-longcat-track][data-scrolling="true"] .longcat-tail-img,
-[data-longcat-track][data-dragging="true"] .longcat-tail-img {
-  animation: longcat-tail-wag-active 0.56s ease-in-out infinite;
-  filter: drop-shadow(0 0 5px rgba(185, 151, 247, 0.45));
-}
-
-[data-longcat-track] .longcat-head-img {
-  transition:
-    transform 140ms cubic-bezier(0.22, 1, 0.36, 1),
-    filter 160ms ease;
-}
-
-[data-longcat-track] .longcat-head-btn:hover .longcat-head-img {
-  transform: scale(1.03);
-  filter: drop-shadow(0 0 6px rgba(185, 151, 247, 0.35));
-}
-
-[data-longcat-track][data-dragging="true"] .longcat-head-img {
-  animation: longcat-head-lift 180ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
-  filter: drop-shadow(0 2px 10px rgba(185, 151, 247, 0.55));
 }
 
 @keyframes cw-install-circle {
@@ -300,10 +178,5 @@ html[data-longcat-dragging="true"] {
     scroll-behavior: auto;
     transition-duration: 0.01ms;
     animation-duration: 0.01ms;
-  }
-  [data-longcat-track] .longcat-tail-img,
-  [data-longcat-track] .longcat-head-img {
-    animation: none;
-    transition: none;
   }
 }

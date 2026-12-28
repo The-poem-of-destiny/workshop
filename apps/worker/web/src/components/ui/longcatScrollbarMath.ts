@@ -12,7 +12,6 @@ export const LONGCAT_SPRITE_PATHS = {
 export const LONGCAT_SPRITE_METRICS = {
   canvasWidth: 144,
   headHeight: 252,
-  bodyHeight: 48,
   feetHeight: 136,
   tailHeight: 136,
   /** Tail rotation pivot in percentages of the tail sprite box (x=92/144, y=111/136). */
@@ -35,8 +34,6 @@ export interface LongcatSizingOptions {
   minTravel: number;
   /** Vertical inset (px) at top and bottom of the track. */
   trackPaddingY: number;
-  /** Horizontal breathing room (px) added to sprite width to form the rail width. */
-  railExtraWidth: number;
 }
 
 export const LONGCAT_VIEWPORT_SIZING: LongcatSizingOptions = {
@@ -45,16 +42,6 @@ export const LONGCAT_VIEWPORT_SIZING: LongcatSizingOptions = {
   maxStaticShare: 0.55,
   minTravel: 36,
   trackPaddingY: 4,
-  railExtraWidth: 2,
-};
-
-export const LONGCAT_AREA_SIZING: LongcatSizingOptions = {
-  maxWidth: 44,
-  minWidth: 28,
-  maxStaticShare: 0.55,
-  minTravel: 32,
-  trackPaddingY: 4,
-  railExtraWidth: 2,
 };
 
 interface LongcatLayoutInput {
@@ -69,16 +56,14 @@ interface LongcatLayoutInput {
 export interface LongcatLayout {
   /** Whether the track is tall enough to fit the cat with usable travel. */
   canFit: boolean;
-  /** Whether the container actually overflows vertically (scrollHeight > clientHeight + 1). */
+  /** Whether the viewport actually overflows vertically (scrollHeight > clientHeight + 1). */
   isScrollable: boolean;
   /** Whether the cat scrollbar should be rendered and interactive. */
   visible: boolean;
   maxScroll: number;
   /** Normalized scroll progress in [0, 1]. */
   progress: number;
-  ariaValueNow: number;
   catWidth: number;
-  railWidth: number;
   trackPaddingY: number;
   headHeight: number;
   feetHeight: number;
@@ -129,9 +114,7 @@ function emptyLayout(isScrollable: boolean, maxScroll: number, trackPaddingY: nu
     visible: false,
     maxScroll,
     progress: 0,
-    ariaValueNow: 0,
     catWidth: 0,
-    railWidth: 0,
     trackPaddingY,
     headHeight: 0,
     feetHeight: 0,
@@ -225,9 +208,7 @@ export function computeLongcatLayout(input: LongcatLayoutInput): LongcatLayout {
     visible: isScrollable,
     maxScroll,
     progress,
-    ariaValueNow: Math.round(progress * 100),
     catWidth,
-    railWidth: Math.ceil(catWidth + sizing.railExtraWidth),
     trackPaddingY,
     headHeight,
     feetHeight,
@@ -282,39 +263,4 @@ export function computeTrackJump(input: LongcatTrackJumpInput): {
   const localHeadTop = clampNumber(desiredLocalTop, 0, input.maxHeadTop);
   const scrollTop = (localHeadTop / input.maxHeadTop) * input.maxScroll;
   return { scrollTop, localHeadTop };
-}
-
-interface LongcatKeyboardScrollInput {
-  key: string;
-  scrollTop: number;
-  clientHeight: number;
-  maxScroll: number;
-}
-
-const KEYBOARD_LINE_STEP_PX = 48;
-const KEYBOARD_PAGE_RATIO = 0.85;
-
-/**
- * Resolve keyboard navigation when focus is on the scrollbar control.
- * Returns null for unhandled keys.
- */
-export function computeKeyboardScrollTop(input: LongcatKeyboardScrollInput): number | null {
-  if (input.maxScroll <= 0) return null;
-  const pageStep = Math.max(KEYBOARD_LINE_STEP_PX, Math.round(input.clientHeight * KEYBOARD_PAGE_RATIO));
-  switch (input.key) {
-    case "ArrowUp":
-      return clampNumber(input.scrollTop - KEYBOARD_LINE_STEP_PX, 0, input.maxScroll);
-    case "ArrowDown":
-      return clampNumber(input.scrollTop + KEYBOARD_LINE_STEP_PX, 0, input.maxScroll);
-    case "PageUp":
-      return clampNumber(input.scrollTop - pageStep, 0, input.maxScroll);
-    case "PageDown":
-      return clampNumber(input.scrollTop + pageStep, 0, input.maxScroll);
-    case "Home":
-      return 0;
-    case "End":
-      return input.maxScroll;
-    default:
-      return null;
-  }
 }

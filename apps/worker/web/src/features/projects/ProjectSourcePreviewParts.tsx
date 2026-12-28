@@ -2,7 +2,6 @@ import type { EntryAuthorTokenEstimateContract } from "@workshop/contracts";
 import type { EntryTokenEstimate, ProjectType } from "@workshop/domain";
 import { clsx } from "clsx";
 import { BookOpen, Code2, Compass } from "lucide-react";
-import { LongcatScrollArea } from "../../components/ui/longcat-scrollbar";
 import { useHorizontalSwipe } from "../../components/ui/use-horizontal-swipe";
 import { BehaviorConfiguration } from "./BehaviorConfiguration";
 import { contentKindBadgeClass } from "./detailStyles";
@@ -228,11 +227,7 @@ export function PreviewReadingPane({
           </div>
         </div>
       </div>
-      <LongcatScrollArea
-        className="min-h-0 min-w-0 flex-1"
-        viewportClassName="overscroll-contain px-5 pb-6 pt-3.5 max-preview:px-3.5 max-preview:pt-3 max-preview:pb-[calc(20px_+_env(safe-area-inset-bottom))]"
-        scrollbarLabel="条目正文滚动条"
-      >
+      <div className="min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-6 pt-3.5 max-preview:px-3.5 max-preview:pt-3 max-preview:pb-[calc(20px_+_env(safe-area-inset-bottom))]">
         <BehaviorConfiguration entry={entry} open={behaviorOpen} onToggle={onToggleBehavior} />
         {previewKind === "worldbook" ? (
           <EjsHighlightedContent content={entry.content} />
@@ -241,7 +236,7 @@ export function PreviewReadingPane({
             {entry.content}
           </pre>
         )}
-      </LongcatScrollArea>
+      </div>
     </article>
   );
 }

@@ -1,0 +1,100 @@
+/* Standalone desktop viewport longcat scrollbar styling & animations (components/ui/longcat-scrollbar.tsx). */
+
+:root {
+  --longcat-viewport-gutter: 0px;
+  --longcat-viewport-main-gutter: 0px;
+}
+
+@media (hover: hover) and (pointer: fine) and (min-width: 769px) {
+  html[data-longcat-viewport="enabled"] {
+    --longcat-viewport-gutter: 52px;
+    --longcat-viewport-main-gutter: 34px;
+    scrollbar-gutter: auto;
+    scrollbar-width: none;
+  }
+  html[data-longcat-viewport="enabled"]::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+}
+
+html[data-longcat-dragging="true"] {
+  user-select: none;
+  cursor: grabbing;
+}
+
+@keyframes longcat-tail-wag-idle {
+  0%,
+  100% {
+    transform: rotate(-5deg);
+  }
+  50% {
+    transform: rotate(6deg);
+  }
+}
+
+@keyframes longcat-tail-wag-active {
+  0%,
+  100% {
+    transform: rotate(-9deg);
+  }
+  50% {
+    transform: rotate(10deg);
+  }
+}
+
+[data-longcat-track] .longcat-stage {
+  transition: filter 160ms ease;
+}
+
+[data-longcat-track]:hover .longcat-stage {
+  filter: drop-shadow(0 0 6px rgba(185, 151, 247, 0.35));
+}
+
+[data-longcat-track][data-scrolling="true"] .longcat-stage {
+  filter: drop-shadow(0 0 6px rgba(185, 151, 247, 0.42));
+}
+
+[data-longcat-track][data-dragging="true"] .longcat-stage {
+  filter: drop-shadow(0 0 8px rgba(185, 151, 247, 0.44));
+}
+
+[data-longcat-track] .longcat-tail-img {
+  animation: longcat-tail-wag-idle 2.8s ease-in-out infinite;
+}
+
+[data-longcat-track][data-scrolling="true"] .longcat-tail-img,
+[data-longcat-track][data-dragging="true"] .longcat-tail-img {
+  animation: longcat-tail-wag-active 0.56s ease-in-out infinite;
+}
+
+[data-longcat-track] .longcat-head-img {
+  transform-origin: 50% 100%;
+  transition: transform 340ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+[data-longcat-track] .longcat-head-btn:hover .longcat-head-img {
+  transform: scaleY(0.95);
+  transition: transform 160ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+[data-longcat-track][data-dragging="true"] .longcat-stage .longcat-head-btn .longcat-head-img,
+[data-longcat-track][data-pressed="true"] .longcat-stage .longcat-head-btn .longcat-head-img {
+  transform: scaleY(0.66);
+  transition: transform 85ms cubic-bezier(0.2, 0.9, 0.25, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-longcat-track] .longcat-stage,
+  [data-longcat-track] .longcat-tail-img,
+  [data-longcat-track] .longcat-head-img {
+    animation: none;
+    transition: none;
+  }
+  [data-longcat-track] .longcat-head-btn:hover .longcat-head-img,
+  [data-longcat-track][data-dragging="true"] .longcat-stage .longcat-head-btn .longcat-head-img,
+  [data-longcat-track][data-pressed="true"] .longcat-stage .longcat-head-btn .longcat-head-img {
+    transform: none;
+  }
+}

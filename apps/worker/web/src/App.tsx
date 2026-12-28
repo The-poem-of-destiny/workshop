@@ -52,6 +52,9 @@ import { WorkshopMessages } from "./shell/WorkshopMessages";
 import { WorkshopSidebar } from "./shell/WorkshopSidebar";
 import { DeferredView, WorkshopWorkspaces } from "./shell/WorkshopWorkspaces";
 
+/** Single toggle to enable or disable the desktop viewport longcat scrollbar site-wide. */
+const ENABLE_LONGCAT_SCROLLBAR = true;
+
 const ProjectDetail = lazy(() =>
   import("./features/projects/ProjectDetail").then((module) => ({ default: module.ProjectDetail })),
 );
@@ -1005,7 +1008,7 @@ function WorkshopApp() {
         installedItems={installedItems}
       />
 
-      <LongcatViewportScrollbar />
+      <LongcatViewportScrollbar disabled={!ENABLE_LONGCAT_SCROLLBAR} />
       <ToastViewport toasts={toasts} onDismiss={dismissToast} />
       <IntroSplash blocked={policyDialogOpen} />
       <TurnstileDialog />
