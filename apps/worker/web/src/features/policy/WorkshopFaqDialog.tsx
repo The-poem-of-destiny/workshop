@@ -220,7 +220,7 @@ export function WorkshopFaqDialogContent({
                     >
                       <span
                         className={clsx(
-                          "mt-0.5 inline-flex shrink-0 items-center rounded border px-1.5 py-0.5 text-[11px] font-medium leading-none",
+                          "mt-0.5 inline-flex h-5 w-12 shrink-0 items-center justify-center rounded border text-[11px] font-medium leading-none",
                           KIND_BADGE_CLASSES[item.kind],
                         )}
                       >
