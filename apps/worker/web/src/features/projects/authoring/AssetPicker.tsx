@@ -271,6 +271,14 @@ function WorldbookPickerRow({
           {worldbook && worldbook.entries.length === 0 ? (
             <FieldError role="alert">没有识别到条目，请检查 JSON 结构。</FieldError>
           ) : null}
+          {hasEntries ? (
+            <p className="m-0 text-xs leading-relaxed text-muted">
+              普通条目未指定分类时沿用项目主分类，未指定组名时用项目标题；已写好的有效分类和组名会保留。
+              {projectType === "角色"
+                ? "角色查看器会收录标为 [DLC][角色] 的条目。配套地点可在原文件中写成 [DLC][世界与事件][北境]港口，再在「查看明细」核对名称。"
+                : null}
+            </p>
+          ) : null}
           {worldbook && hasEntries && metadataUnsaved ? (
             <p className="m-0 rounded-md border border-warning/35 bg-warning/10 px-3 py-2 text-xs leading-relaxed text-warning">
               当前表单中的标题或主要分类尚未保存；保存世界书或点击顶栏「保存草稿」后，服务端将按已保存的标题与主要分类同步写入最终条目名。
