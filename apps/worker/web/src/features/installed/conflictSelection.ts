@@ -197,7 +197,7 @@ export function formatConflictCompletionToast(
   if (summary.disabled.length > 0) parts.push(`已自动关闭 ${summary.disabled.length} 条冲突条目`);
   if (summary.notDisabled.length > 0) parts.push(`${summary.notDisabled.length} 条未关闭请手动核对`);
   if (parts.length === 0 && summary.alreadyDisabled.length > 0) {
-    parts.push(`${summary.alreadyDisabled.length} 条冲突条目原本已关闭`);
+    parts.push(`${summary.alreadyDisabled.length} 条冲突条目未重复操作`);
   }
   const base = actionNotice.replace(/。$/, "");
   return {

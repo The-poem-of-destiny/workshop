@@ -12,8 +12,8 @@ import {
   isInternalWorkshopSystemRegex,
   readRegexRowEnabled,
   readRegexRowName,
+  readTrimmedWorldbookDisplayName,
   readWorldbookRowEnabled,
-  readWorldbookRowName,
 } from "./host-entry-primitives.js";
 import {
   bookDisplayName,
@@ -49,10 +49,6 @@ interface RegexUnmanagedBucket {
   entryCount: number;
   enabledCount: number;
   entryNames: string[];
-}
-
-function readTrimmedWorldbookDisplayName(row: Row): string {
-  return readWorldbookRowName(row).trim() || (typeof row.name === "string" ? row.name.trim() : "");
 }
 
 function isCleanUntaggedWorldbookPrefixRow(row: Row): boolean {

@@ -326,7 +326,7 @@ export function InstallConflictPreviewSection({
 
       {alreadyDisabledItems.length > 0 ? (
         <p className="m-0 text-xs text-muted">
-          另有 {alreadyDisabledItems.length} 条原卡冲突条目已处于关闭状态，无需重复操作（
+          另有 {alreadyDisabledItems.length} 条原卡冲突条目在预览时显示已关闭，不执行自动关闭（
           {alreadyDisabledItems.map((item) => item.matches?.[0]?.entryName ?? item.label).join("、")}）。
         </p>
       ) : null}
@@ -388,7 +388,7 @@ export function InstallConflictReportSection({ report }: { report: readonly Inst
 
       {summary.alreadyDisabled.length > 0 ? (
         <div className="flex flex-col gap-1">
-          <p className="m-0 font-medium text-muted">原本已关闭，无需操作（{summary.alreadyDisabled.length} 条）</p>
+          <p className="m-0 font-medium text-muted">未重复操作（{summary.alreadyDisabled.length} 条）</p>
           <ul className="m-0 flex max-h-28 list-none flex-col gap-1 overflow-y-auto p-0 pr-1 text-muted">
             {keyedItems(summary.alreadyDisabled).map(({ item, key }) => (
               <li key={`already:${key}`} className="[overflow-wrap:anywhere]">
@@ -396,6 +396,7 @@ export function InstallConflictReportSection({ report }: { report: readonly Inst
                   {entryKindBadge(item.entryKind)}
                   <span>{item.entryName ?? item.label}</span>
                   {item.location ? <span>· {formatConflictLocation(item.entryKind, item.location)}</span> : null}
+                  {item.reason ? <span>· {item.reason}</span> : null}
                 </span>
               </li>
             ))}

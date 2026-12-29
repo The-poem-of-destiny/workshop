@@ -1,6 +1,8 @@
 // Player-facing diagnostics are fixed strings. Never include a host response,
 // a JSON parser error, or the contents of a card in an installation receipt.
 export class CharacterWriteConflict extends Error {}
+// Only produced BEFORE a scoped regex mutation request is dispatched.
+export class RegexWriteCancelled extends CharacterWriteConflict {}
 
 // SillyTavern 1.19.1 strips ".png" and appends it again when saving. Reject empty
 // stems, repeated or embedded ".png" segments, wrong suffixes, path separators, and NUL bytes.

@@ -1,5 +1,7 @@
 import { copyDiagnosticText } from "./diagnostics.js";
 import type { OriginSettings } from "./origin-settings.js";
+import type { AppendDifference } from "./worldbook-append.js";
+import { HostAppendCancelled } from "./worldbook-host.js";
 
 const MODAL_OVERLAY_STYLE = {
   position: "fixed",
@@ -510,4 +512,105 @@ export function showHostToast(
   scheduleDismiss();
 
   return dismiss;
+}
+
+export type HostFieldDifference = {
+  item: string;
+  field: string;
+  current: unknown;
+  saved: unknown;
+  result: unknown;
+  currentLabel?: string;
+  savedLabel?: string;
+  // Keep the raw evidence for the consent token; render a separate user-readable value when available.
+  display?: { current?: string; saved?: string; result?: string };
+};
+export class HostFieldReviewUnavailable extends Error {}
+
+/** The player sees the actual conflicting values only in the local host. */
+export async function confirmSavedFields(
+  subject: string,
+  differences: readonly HostFieldDifference[],
+  action: string,
+  wording: { explanation?: string; button?: string } = {},
+) {
+  const win = hostWindow();
+  const value = (data: unknown) =>
+    data === undefined ? "（不存在）" : typeof data === "string" ? data || "（空字符串）" : JSON.stringify(data);
+  const explanation =
+    wording.explanation ?? "本次操作会写入下列差异的最终值；请核对。取消会保留现状，可先在酒馆核对和保存。";
+  const text =
+    subject +
+    "本次操作发现以下差异。" +
+    explanation +
+    differences
+      .map(
+        (d) =>
+          `\n\n${d.item} · ${d.field}\n${d.currentLabel ?? "当前显示"}：${d.display?.current ?? value(d.current)}\n${d.savedLabel ?? "已经保存"}：${d.display?.saved ?? value(d.saved)}\n${action}后：${d.display?.result ?? value(d.result)}`,
+      )
+      .join("");
+  const host = (
+    win as Window & {
+      SillyTavern?: {
+        getContext?: () => {
+          callGenericPopup?: (
+            content: HTMLElement,
+            type: number,
+            value: string,
+            options: Record<string, unknown>,
+          ) => Promise<unknown>;
+          POPUP_TYPE?: { CONFIRM: number };
+          POPUP_RESULT?: { AFFIRMATIVE: number; NEGATIVE: number };
+        };
+      };
+    }
+  ).SillyTavern?.getContext?.();
+  if (!host?.callGenericPopup || !host.POPUP_TYPE || !host.POPUP_RESULT) {
+    throw new HostFieldReviewUnavailable(
+      `当前酒馆无法完整显示本次差异，尚未${action}。请保留现场，先在酒馆核对并保存，再重试。`,
+    );
+  }
+  const body = win.document.createElement("pre");
+  body.textContent = text;
+  Object.assign(body.style, { whiteSpace: "pre-wrap", overflowWrap: "anywhere", userSelect: "text" });
+  return (
+    (await host.callGenericPopup(body, host.POPUP_TYPE.CONFIRM, "", {
+      okButton: wording.button ?? `确认${action}`,
+      cancelButton: "取消，保留现状",
+      defaultResult: host.POPUP_RESULT.NEGATIVE,
+      allowVerticalScrolling: true,
+      leftAlign: true,
+    })) === host.POPUP_RESULT.AFFIRMATIVE
+  );
+}
+
+export async function confirmSavedBookAppend(
+  name: string,
+  differences: AppendDifference[],
+  operation?: "toggle" | "conflict-disable" | "update" | "uninstall",
+) {
+  const action =
+    operation === "conflict-disable"
+      ? "关闭已选冲突条目"
+      : operation === "toggle"
+        ? "切换状态"
+        : operation === "update"
+          ? "更新"
+          : operation === "uninstall"
+            ? "卸载"
+            : "安装";
+  try {
+    return await confirmSavedFields(`世界书「${name}」`, differences, action, {
+      explanation:
+        operation === "conflict-disable"
+          ? "作品已安装。关闭所选条目需要保存这本世界书；按已保存版关闭将舍弃下列当前编辑差异。取消仅跳过冲突关闭，可先在酒馆核对和保存。"
+          : `按已保存版${action}将舍弃下列当前编辑差异；取消会保留现状，可先在酒馆核对和保存。`,
+      button: `按已保存版${action}`,
+    });
+  } catch (error) {
+    if (!(error instanceof HostFieldReviewUnavailable)) throw error;
+    throw new HostAppendCancelled(
+      `当前酒馆无法完整显示本次世界书差异，${operation === "conflict-disable" ? "作品已安装，未关闭冲突条目" : operation === "toggle" ? "未切换状态" : "作品未写入"}。请保留现场，先在酒馆核对并保存，再重试${action}。`,
+    );
+  }
 }

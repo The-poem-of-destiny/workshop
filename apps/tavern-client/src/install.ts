@@ -101,7 +101,7 @@ function normalizeScanWorldbooks(worldbooks: unknown): string[] | undefined {
 }
 
 export function createInstallManager(host: InstallHost, options: InstallPlanOptions = {}) {
-  const pending = new Map<string, Plan>();
+  const pending = new Map<string, { plan: Plan; refresh: () => Promise<Plan> }>();
   const comparisons = new Map<string, SessionComparison>();
   const repairs = new Map<string, RepairPreview>();
   let repairSequence = 0;
@@ -130,9 +130,20 @@ export function createInstallManager(host: InstallHost, options: InstallPlanOpti
   async function preview(intent: InstallIntent): Promise<InstallPreview> {
     const current = generation;
     const extraWorldbooks = intent.instanceId ? [...(observedInstanceBooks.get(intent.instanceId) ?? [])] : [];
-    const plan = await preparePlan(host, intent, extraWorldbooks, options, comparisons);
+    // Recompute the actual operation under the write lock. Reuse generated copy IDs:
+    // an unrelated host edit must not appear to change the project the player reviewed.
+    const allocated: string[] = [];
+    const request = copy(intent);
+    const refresh = () => {
+      let index = 0;
+      return preparePlan(host, request, extraWorldbooks, options, comparisons, () => {
+        if (index === allocated.length) allocated.push(host.uuid());
+        return allocated[index++]!;
+      });
+    };
+    const plan = await refresh();
     if (current !== generation) throw new Error("预览已取消，请重新预览");
-    pending.set(plan.result.previewId, plan);
+    pending.set(plan.result.previewId, { plan, refresh });
     return copy(plan.result);
   }
   function cancel(previewId: string) {
@@ -217,8 +228,8 @@ export function createInstallManager(host: InstallHost, options: InstallPlanOpti
     if (busy) {
       throw new InstallWriteError("content_not_written", "另一个安装操作正在执行", "另一个安装操作正在执行");
     }
-    const plan = pending.get(previewId);
-    if (!plan) {
+    const pendingPreview = pending.get(previewId);
+    if (!pendingPreview) {
       throw new InstallWriteError(
         "content_not_written",
         "预览不存在或已取消，请重新预览",
@@ -237,7 +248,15 @@ export function createInstallManager(host: InstallHost, options: InstallPlanOpti
           throw new InstallWriteError("content_not_written", "预览已取消，请重新预览", "预览已取消，请重新预览");
         }
         enteredApply = true;
-        return applyPlan(host, plan, checkCancelled, scan, comparisons, confirmOptions);
+        return applyPlan(
+          host,
+          pendingPreview.plan,
+          pendingPreview.refresh,
+          checkCancelled,
+          scan,
+          comparisons,
+          confirmOptions,
+        );
       });
     } catch (error) {
       if (!enteredApply && !(error instanceof InstallWriteError)) {
@@ -247,7 +266,7 @@ export function createInstallManager(host: InstallHost, options: InstallPlanOpti
     }
   }
   function previewAction(previewId: string) {
-    return pending.get(previewId)?.intent.action;
+    return pending.get(previewId)?.plan.intent.action;
   }
   return { scan, preview, previewAction, confirm, cancel, cancelAll, convertLegacy, repairAmbiguous };
 }

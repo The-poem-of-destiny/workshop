@@ -175,7 +175,7 @@ function reservedRuleIds(snapshot: Snapshot, previous: Row[], projectId: string)
 }
 
 export function planRuleIds(
-  host: InstallHost,
+  allocate: () => string,
   snapshot: Snapshot,
   _found: Discovery,
   intent: InstallIntent,
@@ -233,9 +233,9 @@ export function planRuleIds(
     });
 
   let copyId =
-    candidateCopyId && !hasCollisionForCopy(candidateCopyId) ? candidateCopyId : normalizeCopyId(host.uuid(), 0);
+    candidateCopyId && !hasCollisionForCopy(candidateCopyId) ? candidateCopyId : normalizeCopyId(allocate(), 0);
   for (let attempt = 1; attempt <= 16 && hasCollisionForCopy(copyId); attempt += 1) {
-    copyId = normalizeCopyId(host.uuid(), attempt);
+    copyId = normalizeCopyId(allocate(), attempt);
   }
   if (hasCollisionForCopy(copyId)) {
     throw new Error("无法分配唯一工坊正则编号");
