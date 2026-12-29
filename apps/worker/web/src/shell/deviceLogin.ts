@@ -13,11 +13,12 @@ function recordKey(): string {
 }
 const EXPIRED = "本次登录已过期，请重新点击登录。";
 const NO_RECEIPT = "Discord 已授权，但这个页面没有收到登录结果。请重新点击登录。";
-const MAX_AGE = 180_000;
+const REQUEST_TIMEOUT = 30_000;
+const NETWORK_TIMEOUT = "连接服务器超时，请检查网络后重新登录。";
 
-type Handoff = { id: string; deviceCode: string; binding: string | null; expiresAt: number; redeeming?: true };
+type Handoff = { id: string; deviceCode: string; binding: string | null; redeeming?: true };
 
-function peek(onExpired?: (message: string) => void): Handoff | null {
+function peek(): Handoff | null {
   try {
     const data = JSON.parse(sessionStorage.getItem(recordKey()) ?? "null");
     if (
@@ -25,14 +26,9 @@ function peek(onExpired?: (message: string) => void): Handoff | null {
       typeof data.id === "string" &&
       typeof data.deviceCode === "string" &&
       (typeof data.binding === "string" || data.binding === null) &&
-      Number.isFinite(data.expiresAt) &&
-      data.expiresAt <= Date.now() + MAX_AGE &&
       (data.redeeming === true || data.redeeming === undefined)
     ) {
-      if (data.expiresAt > Date.now()) return data;
-      sessionStorage.removeItem(recordKey());
-      onExpired?.(data.redeeming ? NO_RECEIPT : EXPIRED);
-      return null;
+      return data;
     }
     if (data) sessionStorage.removeItem(recordKey());
   } catch {
@@ -53,15 +49,13 @@ function write(value: Handoff): boolean {
 
 export type DeviceLogin = { flow: Handoff; saved: boolean };
 
-export function resumeDeviceLogin(onExpired?: (message: string) => void): DeviceLogin | null {
-  const flow = peek(onExpired);
+export function resumeDeviceLogin(): DeviceLogin | null {
+  const flow = peek();
   return flow ? { flow, saved: true } : null;
 }
 
 export function beginDeviceLogin(flow: Handoff, embedded: boolean): DeviceLogin {
-  flow.expiresAt = Math.min(flow.expiresAt, Date.now() + MAX_AGE);
-  const previous = embedded ? resumeDeviceLogin() : null;
-  return previous ?? { flow, saved: embedded && write(flow) };
+  return { flow, saved: embedded && write(flow) };
 }
 
 export function forgetDeviceLogin(login: DeviceLogin | null): void {
@@ -98,6 +92,14 @@ function waitForForeground(signal: AbortSignal, delay: number): Promise<void> {
   });
 }
 
+function retryableFlowError(error: unknown, redeeming?: boolean): boolean {
+  return (
+    error instanceof TypeError ||
+    (error instanceof ApiError &&
+      (error.status >= 500 || error.status === 429 || Boolean(redeeming && error.status === 409)))
+  );
+}
+
 /** Poll only in the foreground. A lost redemption response is not permission to redeem a second time. */
 export async function finishDeviceLogin(
   login: DeviceLogin,
@@ -107,55 +109,68 @@ export async function finishDeviceLogin(
   const { flow, saved } = login;
   const { signal } = controller;
   const current = () => !signal.aborted && (!saved || peek()?.id === flow.id);
-  const deadline = window.setTimeout(() => controller.abort(), Math.max(0, flow.expiresAt - Date.now()));
+  // Only server status decides expiry. Local elapsed time controls polling and transport.
+  const fastPollUntil = performance.now() + 15_000;
+  let timedOut = false;
   let delay = 0;
   let sent = false;
-  try {
-    while (current() && !api.hasSession()) {
-      await waitForForeground(signal, delay);
-      if (!current() || document.hidden || api.hasSession()) continue;
-      delay = flow.expiresAt - Date.now() > MAX_AGE - 15_000 ? 3000 : 10_000;
-      try {
-        const status = await api.authFlowStatus(flow.id, flow.deviceCode, flow.binding, signal);
-        if (!current() || api.hasSession()) break;
-        if (status.error) throw new Error(status.error);
-        if (status.status === "expired") throw new Error(EXPIRED);
-        if (status.status === "pending") continue;
-        const exchange = async (): Promise<boolean> => {
-          if (!current() || api.hasSession()) return true;
-          if (status.status === "redeemed" || flow.redeeming || (saved && peek()?.redeeming)) {
-            // With the per-flow lock, any live writer has already finished. On older hosts
-            // let a different iframe finish rather than clearing its pending receipt.
-            if (!navigator.locks && saved && !sent) return false;
-            throw new Error(NO_RECEIPT);
-          }
-          flow.redeeming = true;
-          if (saved && !write(flow)) throw new Error("无法保存本次登录进度，请重新登录。");
-          sent = true;
-          const result = await api.redeemFlow(flow.id, flow.deviceCode, flow.binding, signal);
-          if (current() && !api.hasSession()) {
-            clearTimeout(deadline);
-            await accept(result.token);
-          }
-          return true;
-        };
-        const completed = navigator.locks
-          ? await navigator.locks.request("cw-device-redeem:" + flow.id, { signal }, exchange)
-          : await exchange();
-        if (completed) return;
-      } catch (error) {
-        if (signal.aborted) break;
-        if (
-          error instanceof ApiError &&
-          (error.status >= 500 || error.status === 429 || (flow.redeeming && error.status === 409))
-        )
-          continue;
-        if (error instanceof TypeError) continue; // offline: next foreground check uses the same server flow
-        throw error;
+  let receiptWaitStarted: number | undefined;
+  let failureStarted: number | undefined;
+  while (current() && !api.hasSession()) {
+    await waitForForeground(signal, delay);
+    if (!current() || document.hidden || api.hasSession()) continue;
+    delay = performance.now() < fastPollUntil ? 3000 : 10_000;
+    const timeout = window.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, REQUEST_TIMEOUT);
+    try {
+      const status = await api.authFlowStatus(flow.id, flow.deviceCode, flow.binding, signal);
+      if (!current() || api.hasSession()) break;
+      if (status.error) throw new Error(status.error);
+      if (status.status === "expired") throw new Error(EXPIRED);
+      if (status.status === "pending") {
+        failureStarted = undefined;
+        continue;
       }
+      const exchange = async (): Promise<boolean> => {
+        if (!current() || api.hasSession()) return true;
+        if (status.status === "redeemed" || flow.redeeming || (saved && peek()?.redeeming)) {
+          // With the per-flow lock, any live writer has already finished. On older hosts
+          // let a different iframe finish rather than clearing its pending receipt.
+          if (!navigator.locks && saved && !sent) {
+            if (status.status !== "redeemed") return false;
+            receiptWaitStarted ??= performance.now();
+            if (performance.now() - receiptWaitStarted < REQUEST_TIMEOUT) return false;
+          }
+          throw new Error(NO_RECEIPT);
+        }
+        flow.redeeming = true;
+        if (saved && !write(flow)) throw new Error("无法保存本次登录进度，请重新登录。");
+        sent = true;
+        const result = await api.redeemFlow(flow.id, flow.deviceCode, flow.binding, signal);
+        if (current() && !api.hasSession()) {
+          clearTimeout(timeout);
+          await accept(result.token);
+        }
+        return true;
+      };
+      const completed = navigator.locks
+        ? await navigator.locks.request("cw-device-redeem:" + flow.id, { signal }, exchange)
+        : await exchange();
+      if (completed) return;
+      failureStarted = undefined;
+    } catch (error) {
+      if (signal.aborted) break;
+      // Retry only transient transport failures or a disputed redemption; never resend redemption.
+      if (!retryableFlowError(error, flow.redeeming)) throw error;
+      failureStarted ??= performance.now();
+      if (performance.now() - failureStarted >= REQUEST_TIMEOUT) {
+        throw new Error(flow.redeeming ? NO_RECEIPT : NETWORK_TIMEOUT);
+      }
+    } finally {
+      clearTimeout(timeout);
     }
-  } finally {
-    clearTimeout(deadline);
   }
-  if (Date.now() >= flow.expiresAt) throw new Error(flow.redeeming ? NO_RECEIPT : EXPIRED);
+  if (timedOut) throw new Error(flow.redeeming ? NO_RECEIPT : NETWORK_TIMEOUT);
 }

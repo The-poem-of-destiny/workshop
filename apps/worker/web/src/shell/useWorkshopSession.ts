@@ -93,18 +93,13 @@ async function executeOAuthFlow({
     const { flow, binding } = await api.createAuthFlow("device");
     if (controller.signal.aborted || api.hasSession()) return;
     if (!flow.deviceCode) throw new Error("未收到登录凭据，请重新登录。");
-    login = beginDeviceLogin(
-      { id: flow.id, deviceCode: flow.deviceCode, binding, expiresAt: Date.parse(flow.expiresAt) },
-      mode === "device",
-    );
+    login = beginDeviceLogin({ id: flow.id, deviceCode: flow.deviceCode, binding }, mode === "device");
     deviceLogin.current = login;
-    if (login.flow.id === flow.id) {
-      setLoginFallback(flow.url);
-      const warn = mode === "device" && !login.saved ? " 当前无法保留登录进度，请勿关闭工坊。" : "";
-      setNotice("请前往 Discord 授权，然后返回此页。" + warn);
-      // The host opener can suspend on mobile. Start waiting for the receipt independently.
-      if (mode === "device") void openDeviceLoginUrl(flow.url, openExternalUrl).catch(() => false);
-    } else setLoginFallback("");
+    setLoginFallback(flow.url);
+    const warn = mode === "device" && !login.saved ? " 当前无法保留登录进度，请勿关闭工坊。" : "";
+    setNotice("请前往 Discord 授权，然后返回此页。" + warn);
+    // The host opener can suspend on mobile. Start waiting for the receipt independently.
+    if (mode === "device") void openDeviceLoginUrl(flow.url, openExternalUrl).catch(() => false);
   } else {
     deviceLogin.current = login;
     setLoginFallback("");
@@ -287,7 +282,7 @@ export function useWorkshopSession({
       forgetDeviceLogin(resumeDeviceLogin());
       return;
     }
-    const pending = resumeDeviceLogin((message) => setLoginError({ message, detail: null }));
+    const pending = resumeDeviceLogin();
     if (pending) startLogin(pending);
   });
 
@@ -361,7 +356,7 @@ export function useWorkshopSession({
       setAuthInviteHint(false);
     },
     logout,
-    login: () => startLogin(embedded ? resumeDeviceLogin() : null),
+    login: () => startLogin(),
     cancelLogin,
     loginFallback,
     refreshMe,

@@ -208,9 +208,10 @@ describe("OAuth flows", () => {
     expect(redeemed.status).toBe(403);
   });
 
-  it("expires pending device flows only after validating their reader", async () => {
+  it.each(["pending", "authorized"])("expires %s device flows only after validating their reader", async (status) => {
     const created = await createFlow({ mode: "device" });
-    const flow = (await created.json()) as { id: string; deviceCode: string };
+    const flow = (await created.json()) as { id: string; state: string; deviceCode: string };
+    if (status === "authorized") expect((await callback(flow.state)).status).toBe(200);
     await bindings.DB.prepare("UPDATE oauth_flows SET expires_at = ? WHERE id = ?")
       .bind("2000-01-01T00:00:00.000Z", flow.id)
       .run();
@@ -220,7 +221,7 @@ describe("OAuth flows", () => {
     expect(denied.status).toBe(404);
     await expect(
       bindings.DB.prepare("SELECT status FROM oauth_flows WHERE id = ?").bind(flow.id).first(),
-    ).resolves.toMatchObject({ status: "pending" });
+    ).resolves.toMatchObject({ status });
     const expired = await request(`/api/v1/auth/flows/${flow.id}?deviceCode=${flow.deviceCode}`, {
       headers: withBinding(),
     });
