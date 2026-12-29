@@ -1,5 +1,12 @@
 import { clsx } from "clsx";
-import { type PointerEvent as ReactPointerEvent, useCallback, useEffect, useRef, useState } from "react";
+import {
+  type PointerEvent as ReactPointerEvent,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import {
   buildLongcatMesh,
   computeDragScrollTop,
@@ -14,20 +21,38 @@ import {
 } from "./longcatScrollbarMath";
 import { createLongcatRenderer, type LongcatRenderer } from "./longcatScrollbarRenderer";
 
+/** Single toggle to enable or disable the desktop longcat scrollbar site-wide. */
+const ENABLE_LONGCAT_SCROLLBAR = true;
+
 const DESKTOP_FINE_POINTER_QUERY = "(hover: hover) and (pointer: fine) and (min-width: 769px)";
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 const SCROLL_IDLE_DELAY_MS = 220;
 const MIN_PRESS_VISUAL_MS = 180;
 const TRACK_WIDTH_PX = 52;
-const CANVAS_RIGHT_BLEED_PX = 6;
-const CANVAS_WIDTH_PX = 82;
-// Keep cat centered inside the 52px track while leaving extra room on both sides for squash & jelly sway.
-const CAT_CENTER_X = CANVAS_WIDTH_PX - CANVAS_RIGHT_BLEED_PX - TRACK_WIDTH_PX / 2 - 1;
 const HEAD_SQUASH_IDLE = 1;
 const HEAD_SQUASH_HOVER = 0.95;
 const HEAD_SQUASH_PRESSED = 0.85;
 const MAX_SCROLL_JELLY = 2.6;
 const MAX_RELEASE_JELLY = 3.2;
+
+interface ScrollGeometry {
+  canvasWidth: number;
+  canvasRightBleed: number;
+  catCenterX: number;
+}
+
+const VIEWPORT_GEOMETRY: ScrollGeometry = {
+  canvasWidth: 82,
+  canvasRightBleed: 6,
+  // Keep cat centered inside the 52px track while leaving extra room on both sides for squash & jelly sway.
+  catCenterX: 82 - 6 - TRACK_WIDTH_PX / 2 - 1,
+};
+
+const ELEMENT_GEOMETRY: ScrollGeometry = {
+  canvasWidth: 76,
+  canvasRightBleed: 0,
+  catCenterX: 76 - TRACK_WIDTH_PX / 2 - 2,
+};
 
 interface DragSession {
   pointerId: number;
@@ -152,9 +177,19 @@ function getViewportScrollElement(): HTMLElement | null {
   return (document.scrollingElement as HTMLElement | null) ?? document.documentElement ?? document.body;
 }
 
-function readViewportLayout(trackEl: HTMLElement): LongcatLayout {
-  const el = getViewportScrollElement();
+function readTargetLayout(trackEl: HTMLElement, targetEl: HTMLElement | null): LongcatLayout {
   const dpr = typeof window !== "undefined" ? Math.max(1, window.devicePixelRatio || 1) : 1;
+  if (targetEl) {
+    return computeLongcatLayout({
+      trackHeight: trackEl.clientHeight,
+      scrollHeight: targetEl.scrollHeight,
+      clientHeight: targetEl.clientHeight,
+      scrollTop: targetEl.scrollTop,
+      devicePixelRatio: dpr,
+      sizing: LONGCAT_VIEWPORT_SIZING,
+    });
+  }
+  const el = getViewportScrollElement();
   return computeLongcatLayout({
     trackHeight: trackEl.clientHeight,
     scrollHeight: Math.max(document.documentElement.scrollHeight, document.body?.scrollHeight ?? 0),
@@ -165,7 +200,11 @@ function readViewportLayout(trackEl: HTMLElement): LongcatLayout {
   });
 }
 
-function writeViewportScrollTop(nextScrollTop: number): void {
+function writeTargetScrollTop(nextScrollTop: number, targetEl: HTMLElement | null): void {
+  if (targetEl) {
+    targetEl.scrollTop = nextScrollTop;
+    return;
+  }
   const el = getViewportScrollElement();
   if (el) el.scrollTop = nextScrollTop;
   else window.scrollTo({ top: nextScrollTop, behavior: "auto" });
@@ -175,18 +214,33 @@ function isViewportScrollLocked(): boolean {
   return document.body?.hasAttribute("data-scroll-locked") ?? false;
 }
 
-interface LongcatViewportScrollbarProps {
+/** The rail is a sibling of the scrolling element, so native wheel targeting misses the element. */
+function forwardElementWheel(event: WheelEvent, target: HTMLElement): void {
+  if (event.ctrlKey || event.shiftKey || !event.deltaY) return;
+  const unit =
+    event.deltaMode === WheelEvent.DOM_DELTA_LINE
+      ? Number.parseFloat(getComputedStyle(target).lineHeight) || 16
+      : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
+        ? target.clientHeight
+        : 1;
+  event.preventDefault();
+  target.scrollTop += event.deltaY * unit;
+}
+
+interface LongcatScrollbarProps {
   className?: string;
-  disabled?: boolean;
+  targetRef?: RefObject<HTMLElement | null>;
+  contentRef?: RefObject<HTMLElement | null>;
 }
 
 /**
- * Full-viewport longcat scrollbar powered by seamless sit <-> noodle WebGL2 mesh rendering.
- * Activates only on desktop fine-pointer viewports (>= 769px) once WebGL2 and both sprites are ready;
- * cleanly falls back to the native scrollbar on touch/mobile, very short windows, or any load/context failure.
+ * Shared seamless sit <-> noodle WebGL2 longcat scrollbar engine supporting either
+ * the main viewport (`!targetRef`) or an overflow-y scroll container (`targetRef`).
  */
-export function LongcatViewportScrollbar({ className, disabled = false }: LongcatViewportScrollbarProps) {
-  const desktopEnabled = useMediaQuery(DESKTOP_FINE_POINTER_QUERY, !disabled);
+export function LongcatScrollbar({ className, targetRef, contentRef }: LongcatScrollbarProps) {
+  const isElementMode = targetRef !== undefined;
+  const geometry = isElementMode ? ELEMENT_GEOMETRY : VIEWPORT_GEOMETRY;
+  const desktopEnabled = useMediaQuery(DESKTOP_FINE_POINTER_QUERY, ENABLE_LONGCAT_SCROLLBAR);
   const reducedMotion = useMediaQuery(REDUCED_MOTION_QUERY, desktopEnabled);
   const [canFit, setCanFit] = useState<boolean>(true);
   const [renderReady, setRenderReady] = useState<boolean>(false);
@@ -215,21 +269,32 @@ export function LongcatViewportScrollbar({ className, disabled = false }: Longca
   const lastFrameTimeRef = useRef<number | null>(null);
 
   reducedMotionRef.current = reducedMotion;
-  const viewportActive = desktopEnabled && canFit && renderReady;
+  const hostActive = desktopEnabled && canFit && renderReady;
 
   const updateRenderReady = useCallback((ready: boolean) => {
     renderReadyRef.current = ready;
     setRenderReady(ready);
   }, []);
 
+  const isLocked = useCallback(() => (isElementMode ? false : isViewportScrollLocked()), [isElementMode]);
+
   useEffect(() => {
     if (typeof document === "undefined") return;
-    if (viewportActive) document.documentElement.dataset.longcatViewport = "enabled";
-    else delete document.documentElement.dataset.longcatViewport;
+    if (!isElementMode) {
+      if (hostActive) document.documentElement.dataset.longcatViewport = "enabled";
+      else delete document.documentElement.dataset.longcatViewport;
+      return () => {
+        delete document.documentElement.dataset.longcatViewport;
+      };
+    }
+    const targetEl = targetRef?.current;
+    if (!targetEl) return;
+    if (hostActive) targetEl.dataset.longcatScrollHost = "enabled";
+    else delete targetEl.dataset.longcatScrollHost;
     return () => {
-      delete document.documentElement.dataset.longcatViewport;
+      delete targetEl.dataset.longcatScrollHost;
     };
-  }, [viewportActive]);
+  }, [hostActive, isElementMode, targetRef]);
 
   const getTargetHeadSquash = useCallback((): number => {
     if (reducedMotionRef.current) return HEAD_SQUASH_IDLE;
@@ -242,39 +307,42 @@ export function LongcatViewportScrollbar({ className, disabled = false }: Longca
     animRef.current.jelly = Math.max(-maxAmp, Math.min(maxAmp, animRef.current.jelly + impulse));
   }, []);
 
-  const renderFrame = useCallback((layout: LongcatLayout, trackHeight: number, locked: boolean) => {
-    const trackEl = trackRef.current;
-    const headEl = headRef.current;
-    const renderer = rendererRef.current;
-    if (!trackEl || !headEl) return;
+  const renderFrame = useCallback(
+    (layout: LongcatLayout, trackHeight: number, locked: boolean) => {
+      const trackEl = trackRef.current;
+      const headEl = headRef.current;
+      const renderer = rendererRef.current;
+      if (!trackEl || !headEl) return;
 
-    const show = layout.visible && renderReadyRef.current && readyPosesRef.current[layout.pose];
-    const interactive = show && !locked;
-    trackEl.style.opacity = show ? "1" : "0";
-    trackEl.style.visibility = show ? "visible" : "hidden";
-    trackEl.style.pointerEvents = interactive ? "auto" : "none";
-    headEl.style.pointerEvents = interactive ? "auto" : "none";
+      const show = layout.visible && renderReadyRef.current && readyPosesRef.current[layout.pose];
+      const interactive = show && !locked;
+      trackEl.style.opacity = show ? "1" : "0";
+      trackEl.style.visibility = show ? "visible" : "hidden";
+      trackEl.style.pointerEvents = interactive ? "auto" : "none";
+      headEl.style.pointerEvents = interactive ? "auto" : "none";
 
-    if (show && layout.canFit && renderer) {
-      headEl.style.height = `${layout.headHitHeight}px`;
-      headEl.style.transform = `translate3d(0, ${layout.headTop}px, 0)`;
-      const dpr = typeof window !== "undefined" ? Math.max(1, window.devicePixelRatio || 1) : 1;
-      const mesh = buildLongcatMesh(layout, CAT_CENTER_X, {
-        jelly: reducedMotionRef.current ? 0 : animRef.current.jelly,
-        jellyPhase: animRef.current.jellyPhase,
-        headSquash: reducedMotionRef.current ? HEAD_SQUASH_IDLE : animRef.current.headSquash,
-        sitBounceQ: reducedMotionRef.current ? 1 : animRef.current.sitBounceQ,
-      });
-      renderer.render(CANVAS_WIDTH_PX, trackHeight, dpr, layout.pose, mesh);
-    } else if (renderer) {
-      renderer.clear();
-    }
+      if (show && layout.canFit && renderer) {
+        headEl.style.height = `${layout.headHitHeight}px`;
+        headEl.style.transform = `translate3d(0, ${layout.headTop}px, 0)`;
+        const dpr = typeof window !== "undefined" ? Math.max(1, window.devicePixelRatio || 1) : 1;
+        const mesh = buildLongcatMesh(layout, geometry.catCenterX, {
+          jelly: reducedMotionRef.current ? 0 : animRef.current.jelly,
+          jellyPhase: animRef.current.jellyPhase,
+          headSquash: reducedMotionRef.current ? HEAD_SQUASH_IDLE : animRef.current.headSquash,
+          sitBounceQ: reducedMotionRef.current ? 1 : animRef.current.sitBounceQ,
+        });
+        renderer.render(geometry.canvasWidth, trackHeight, dpr, layout.pose, mesh);
+      } else if (renderer) {
+        renderer.clear();
+      }
 
-    if (lastCanFitRef.current !== layout.canFit) {
-      lastCanFitRef.current = layout.canFit;
-      setCanFit(layout.canFit);
-    }
-  }, []);
+      if (lastCanFitRef.current !== layout.canFit) {
+        lastCanFitRef.current = layout.canFit;
+        setCanFit(layout.canFit);
+      }
+    },
+    [geometry],
+  );
 
   const endDragRef = useRef<(silent?: boolean) => void>(() => {});
 
@@ -282,9 +350,11 @@ export function LongcatViewportScrollbar({ className, disabled = false }: Longca
     (nowMs?: number): boolean => {
       const trackEl = trackRef.current;
       if (!trackEl) return true;
+      const targetEl = targetRef?.current ?? null;
+      if (isElementMode && !targetEl) return true;
 
-      const layout = readViewportLayout(trackEl);
-      const locked = isViewportScrollLocked();
+      const layout = readTargetLayout(trackEl, targetEl);
+      const locked = isLocked();
       if (locked) {
         delete trackEl.dataset.scrolling;
         endDragRef.current(true);
@@ -316,7 +386,7 @@ export function LongcatViewportScrollbar({ className, disabled = false }: Longca
       renderFrame(layout, trackEl.clientHeight, locked);
       return settled;
     },
-    [getTargetHeadSquash, injectJelly, renderFrame],
+    [getTargetHeadSquash, injectJelly, isElementMode, isLocked, renderFrame, targetRef],
   );
 
   const scheduleFrame = useCallback(() => {
@@ -352,10 +422,9 @@ export function LongcatViewportScrollbar({ className, disabled = false }: Longca
       const trackEl = trackRef.current;
       if (trackEl) {
         delete trackEl.dataset.dragging;
-        const remaining = silent
-          ? 0
-          : MIN_PRESS_VISUAL_MS -
-            ((typeof performance !== "undefined" ? performance.now() : Date.now()) - dragStartedAtRef.current);
+        const elapsed =
+          (typeof performance !== "undefined" ? performance.now() : Date.now()) - dragStartedAtRef.current;
+        const remaining = silent ? 0 : MIN_PRESS_VISUAL_MS - elapsed;
         if (remaining > 0) {
           pressTimerRef.current = window.setTimeout(() => {
             pressTimerRef.current = null;
@@ -382,14 +451,14 @@ export function LongcatViewportScrollbar({ className, disabled = false }: Longca
 
   const markScrolling = useCallback(() => {
     const trackEl = trackRef.current;
-    if (!trackEl || isViewportScrollLocked()) return;
+    if (!trackEl || isLocked()) return;
     trackEl.dataset.scrolling = "true";
     if (scrollIdleTimerRef.current !== null) window.clearTimeout(scrollIdleTimerRef.current);
     scrollIdleTimerRef.current = window.setTimeout(() => {
       scrollIdleTimerRef.current = null;
       if (trackRef.current) delete trackRef.current.dataset.scrolling;
     }, SCROLL_IDLE_DELAY_MS);
-  }, []);
+  }, [isLocked]);
 
   useEffect(() => {
     if (!desktopEnabled) {
@@ -449,6 +518,7 @@ export function LongcatViewportScrollbar({ className, disabled = false }: Longca
         evaluateReady();
         endDragRef.current(true);
         renderer.clear();
+        syncFrame();
       },
     );
 
@@ -474,24 +544,36 @@ export function LongcatViewportScrollbar({ className, disabled = false }: Longca
       return;
     }
 
+    const scrollTarget: Window | HTMLElement | null = isElementMode ? (targetRef?.current ?? null) : window;
     const onScroll = () => {
       markScrolling();
       scheduleFrame();
     };
     const onLayoutChange = () => scheduleFrame();
-    window.addEventListener("scroll", onScroll, { passive: true });
+    const trackEl = trackRef.current;
+    const targetEl = targetRef?.current;
+    const onWheel = (event: WheelEvent) => {
+      if (targetEl) forwardElementWheel(event, targetEl);
+    };
+    if (targetEl) trackEl?.addEventListener("wheel", onWheel, { passive: false });
+    scrollTarget?.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", onLayoutChange, { passive: true });
 
     let resizeObserver: ResizeObserver | null = null;
     if (typeof ResizeObserver !== "undefined") {
       resizeObserver = new ResizeObserver(onLayoutChange);
-      resizeObserver.observe(document.documentElement);
-      if (document.body) resizeObserver.observe(document.body);
+      if (isElementMode) {
+        if (targetRef?.current) resizeObserver.observe(targetRef.current);
+        if (contentRef?.current) resizeObserver.observe(contentRef.current);
+      } else {
+        resizeObserver.observe(document.documentElement);
+        if (document.body) resizeObserver.observe(document.body);
+      }
       if (trackRef.current) resizeObserver.observe(trackRef.current);
     }
 
     let bodyObserver: MutationObserver | null = null;
-    if (typeof MutationObserver !== "undefined" && document.body) {
+    if (!isElementMode && typeof MutationObserver !== "undefined" && document.body) {
       bodyObserver = new MutationObserver(onLayoutChange);
       bodyObserver.observe(document.body, {
         attributes: true,
@@ -503,7 +585,8 @@ export function LongcatViewportScrollbar({ className, disabled = false }: Longca
     scheduleFrame();
 
     return () => {
-      window.removeEventListener("scroll", onScroll);
+      trackEl?.removeEventListener("wheel", onWheel);
+      scrollTarget?.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onLayoutChange);
       resizeObserver?.disconnect();
       bodyObserver?.disconnect();
@@ -519,27 +602,29 @@ export function LongcatViewportScrollbar({ className, disabled = false }: Longca
       hoveredRef.current = false;
       if (trackRef.current) delete trackRef.current.dataset.pressed;
     };
-  }, [desktopEnabled, endDrag, markScrolling, scheduleFrame, syncFrame]);
+  }, [contentRef, desktopEnabled, endDrag, isElementMode, markScrolling, scheduleFrame, syncFrame, targetRef]);
 
   useEffect(() => {
     if (!desktopEnabled) return;
     const onMove = (event: PointerEvent) => {
       const session = dragSessionRef.current;
       if (!session || session.pointerId !== event.pointerId) return;
-      if (isViewportScrollLocked() || (event.pointerType === "mouse" && !(event.buttons & 1))) {
+      if (isLocked() || (event.pointerType === "mouse" && !(event.buttons & 1))) {
         endDrag(true);
         return;
       }
       const trackEl = trackRef.current;
       if (!trackEl) return;
-      const fresh = readViewportLayout(trackEl);
-      writeViewportScrollTop(
+      const targetEl = targetRef?.current ?? null;
+      const fresh = readTargetLayout(trackEl, targetEl);
+      writeTargetScrollTop(
         computeDragScrollTop({
           startLocalHeadTop: session.startLocalHeadTop,
           deltaY: event.clientY - session.startClientY,
           maxHeadTop: fresh.maxHeadTop,
           maxScroll: fresh.maxScroll,
         }),
+        targetEl,
       );
       markScrolling();
       scheduleFrame();
@@ -560,7 +645,7 @@ export function LongcatViewportScrollbar({ className, disabled = false }: Longca
       window.removeEventListener("pointercancel", onEnd);
       window.removeEventListener("blur", onBlur);
     };
-  }, [desktopEnabled, endDrag, markScrolling, scheduleFrame]);
+  }, [desktopEnabled, endDrag, isLocked, markScrolling, scheduleFrame, targetRef]);
 
   useEffect(() => {
     if (!desktopEnabled) return;
@@ -603,12 +688,12 @@ export function LongcatViewportScrollbar({ className, disabled = false }: Longca
     (event: ReactPointerEvent<HTMLDivElement>) => {
       if (!event.isPrimary || event.button !== 0) return;
       const layout = layoutRef.current;
-      if (!layout || !layout.visible || !renderReadyRef.current || isViewportScrollLocked()) return;
+      if (!layout || !layout.visible || !renderReadyRef.current || isLocked()) return;
       event.preventDefault();
       event.stopPropagation();
       startDrag(event, layout.headTop - layout.trackPaddingY);
     },
-    [startDrag],
+    [isLocked, startDrag],
   );
 
   const handleTrackPointerDown = useCallback(
@@ -616,7 +701,7 @@ export function LongcatViewportScrollbar({ className, disabled = false }: Longca
       if (!event.isPrimary || event.button !== 0) return;
       const trackEl = trackRef.current;
       const layout = layoutRef.current;
-      if (!trackEl || !layout || !layout.visible || !renderReadyRef.current || isViewportScrollLocked()) return;
+      if (!trackEl || !layout || !layout.visible || !renderReadyRef.current || isLocked()) return;
       event.preventDefault();
       const jump = computeTrackJump({
         pointerOffsetY: event.clientY - trackEl.getBoundingClientRect().top,
@@ -625,12 +710,12 @@ export function LongcatViewportScrollbar({ className, disabled = false }: Longca
         maxHeadTop: layout.maxHeadTop,
         maxScroll: layout.maxScroll,
       });
-      writeViewportScrollTop(jump.scrollTop);
+      writeTargetScrollTop(jump.scrollTop, targetRef?.current ?? null);
       markScrolling();
       syncFrame();
       startDrag(event, jump.localHeadTop);
     },
-    [markScrolling, startDrag, syncFrame],
+    [isLocked, markScrolling, startDrag, syncFrame, targetRef],
   );
 
   if (!desktopEnabled) return null;
@@ -642,7 +727,8 @@ export function LongcatViewportScrollbar({ className, disabled = false }: Longca
       aria-hidden="true"
       onPointerDown={handleTrackPointerDown}
       className={clsx(
-        "fixed inset-y-0 right-0 z-[45] w-[52px] select-none touch-none opacity-0 transition-opacity duration-150",
+        isElementMode ? "absolute inset-y-0 right-0 z-[10]" : "fixed inset-y-0 right-0 z-[45]",
+        "w-[52px] select-none touch-none opacity-0 transition-opacity duration-150",
         className,
       )}
       style={{ contain: "layout style", visibility: "hidden", pointerEvents: "none" }}
@@ -655,7 +741,7 @@ export function LongcatViewportScrollbar({ className, disabled = false }: Longca
         <canvas
           ref={canvasRef}
           className="pointer-events-none absolute top-0 block h-full select-none"
-          style={{ width: `${CANVAS_WIDTH_PX}px`, right: `${-CANVAS_RIGHT_BLEED_PX}px` }}
+          style={{ width: `${geometry.canvasWidth}px`, right: `${-geometry.canvasRightBleed}px` }}
         />
         <div
           ref={headRef}

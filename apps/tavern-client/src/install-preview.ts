@@ -870,6 +870,7 @@ export async function preparePlan(
   extraWorldbooks: readonly string[] = [],
   options: InstallPlanOptions = {},
   comparisons?: ReadonlyMap<string, SessionComparison>,
+  allocate: () => string = () => host.uuid(),
 ): Promise<Plan> {
   const compatibilityMode = Boolean(options.compatibilityMode);
   const { scopeWorldbooks, snapshot, found, old } = await inspectTargets(host, intent, extraWorldbooks, comparisons);
@@ -900,7 +901,7 @@ export async function preparePlan(
   const plannedRules =
     intent.action === "migrate"
       ? { rows: content.regex, regexRuleKeys: undefined, omittedKeysAnomaly: false }
-      : planRuleIds(host, snapshot, found, intent, old, content.regex, {
+      : planRuleIds(allocate, snapshot, found, intent, old, content.regex, {
           previousRows: cleanup.regexRows,
           ownedPreviousRows: ownedCleanupRegexRows,
           reusableCopyId: collected.reusableCopyId,
@@ -937,7 +938,7 @@ export async function preparePlan(
     standaloneBook ??
     standaloneRegexTarget(snapshot, intent, old, regex, cleanupRecordIdSet) ??
     standaloneStartTarget(snapshot, intent, old, cleanupRecordIdSet);
-  const instanceId = old?.instance.instanceId ?? standalone ?? host.uuid();
+  const instanceId = old?.instance.instanceId ?? standalone ?? allocate();
   const bookKeys = book.map((row) => identity(row)?.key);
   if (bookKeys.some((key) => !key)) throw new Error("世界书条目缺少有效身份");
   if (new Set(bookKeys).size !== book.length) throw new Error("世界书条目身份重复");
@@ -1004,7 +1005,7 @@ export async function preparePlan(
     incomingWorldbook: book,
   });
   const result: InstallPreview = {
-    previewId: host.uuid(),
+    previewId: allocate(),
     instanceId,
     action: intent.action,
     instance: old?.instance ?? null,

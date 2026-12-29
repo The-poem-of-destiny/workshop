@@ -1,42 +1,17 @@
-import { cloneValue, hasOwn } from "@workshop/domain";
-import { checkCharacterFilename } from "./character-target.js";
-import { coerceSubstituteRegex } from "./host-projection.js";
-import { type Row, stable } from "./install-model.js";
+import { cloneValue } from "@workshop/domain";
+import { checkCharacterFilename, RegexWriteCancelled } from "./character-target.js";
+import { type HostFieldDifference, HostFieldReviewUnavailable } from "./dialogs.js";
+import { type Row, type ScopedRegexOptions, stable } from "./install-model.js";
+import { planNativeRegexScope, strictNativeRegexPlan } from "./regex-scope-plan.js";
+
+export { rawRule } from "./regex-native-rows.js";
 
 type Context = ReturnType<NonNullable<typeof SillyTavern.getContext>>;
 export type RegexPersistence = {
   context: () => Context | undefined;
   request: typeof fetch;
-  editor?: () => { value: string } | null;
+  confirm?: (subject: string, diffs: readonly HostFieldDifference[]) => Promise<boolean>;
 };
-
-const placement = [
-  ["user_input", 1],
-  ["ai_output", 2],
-  ["slash_command", 3],
-  ["world_info", 5],
-  ["reasoning", 6],
-] as const;
-
-export function rawRule(row: Row) {
-  const source = row.source as Row,
-    destination = row.destination as Row;
-  return {
-    id: row.id,
-    scriptName: row.script_name,
-    disabled: !row.enabled,
-    runOnEdit: row.run_on_edit,
-    findRegex: row.find_regex,
-    trimStrings: row.trim_strings,
-    replaceString: row.replace_string,
-    placement: placement.filter(([key]) => source[key] === true).map(([, value]) => value),
-    substituteRegex: coerceSubstituteRegex(row.substitute_regex ?? row.substituteRegex),
-    minDepth: row.min_depth,
-    maxDepth: row.max_depth,
-    markdownOnly: destination.display,
-    promptOnly: destination.prompt,
-  };
-}
 
 function selected(ctx: Context | undefined) {
   const id = ctx?.characterId;
@@ -64,109 +39,16 @@ async function readRules(io: RegexPersistence, ctx: Context, avatar: string) {
     body: JSON.stringify({ avatar_url: avatar }),
   });
   if (!response.ok) throw Error("无法从酒馆读取角色卡，请重新扫描");
-  const card = (await response.json()) as NonNullable<Context["characters"]>[number];
+  let card: NonNullable<Context["characters"]>[number];
+  try {
+    card = await response.json();
+  } catch {
+    throw Error("酒馆角色卡响应异常，请重新扫描");
+  }
   if (card?.avatar !== avatar || !card.data || card.shallow) throw Error("无法核实角色卡文件，请重新扫描");
   const raw = card.data.extensions?.regex_scripts ?? [];
   if (!Array.isArray(raw)) throw Error("无法核实角色卡正则列表");
   return raw;
-}
-
-function preserveRaw(raw: Row[], before: Row[], next: Row[]) {
-  if (before.length !== raw.length) throw Error("角色正则与已保存内容不一致，请重新加载");
-  const prior = new Map<string | undefined, number[]>();
-  for (const [i, row] of before.entries()) {
-    if (!raw[i] || raw[i]!.id !== row.id) throw Error("角色正则顺序已改变，请重新扫描");
-    const indices = prior.get(row.id) ?? [];
-    indices.push(i);
-    prior.set(row.id, indices);
-  }
-  const used = new Map<string | undefined, number>();
-  const ambiguous = "正则编号缺失或重复，无法安全修改，请先核对角色卡";
-  const result = next.map((row) => {
-    const indices = prior.get(row.id);
-    const offset = used.get(row.id) ?? 0;
-    used.set(row.id, offset + 1);
-    if (!indices) {
-      if (offset || !row.id) throw Error(ambiguous);
-      return rawRule(row);
-    }
-    const index = indices[offset];
-    if (index === undefined) throw Error(ambiguous);
-    const original = before[index]!;
-    if (stable(original) === stable(row)) return raw[index]!;
-    if (!row.id || indices.length !== 1) throw Error(ambiguous);
-
-    // The helper normalizes defaults and hides fields. Patch only visible changes
-    // onto the verified raw rule, including when the only change is its name.
-    const previous: Row = rawRule(original);
-    const updated: Row = { ...raw[index] };
-    const incomingRaw = rawRule(row);
-    const hasExplicitSubstitute = hasOwn(row, "substitute_regex") || hasOwn(row, "substituteRegex");
-    for (const [key, value] of Object.entries(incomingRaw)) {
-      if (key === "substituteRegex") {
-        if (hasExplicitSubstitute && stable(value) !== stable(updated[key])) {
-          updated[key] = value;
-        }
-        continue;
-      }
-      if (stable(value) === stable(previous[key])) continue;
-      if (key === "placement" && Array.isArray(updated.placement) && Array.isArray(value)) {
-        // Only toggle sources represented in the helper. Preserve other host extensions.
-        const kept = updated.placement.filter(
-          (flag) => !placement.some(([, code]) => code === flag) || value.includes(flag),
-        );
-        updated.placement = [...kept, ...value.filter((flag) => !kept.includes(flag))];
-      } else updated[key] = value;
-    }
-    return updated;
-  });
-  // Unrelated duplicates may remain untouched, and removing ALL copies of a duplicated
-  // target-owned ID (used === 0) is unambiguous. Never infer partial removal of duplicates
-  // or any removal/edit of missing-ID rows.
-  for (const [id, indices] of prior) {
-    const keptCount = used.get(id) ?? 0;
-    if (!id && keptCount !== indices.length) throw Error(ambiguous);
-    if (id && indices.length > 1 && keptCount > 0 && keptCount !== indices.length) throw Error(ambiguous);
-  }
-  return result;
-}
-
-function mirrorRegexIntoJsonString(rawJson: string, avatar: string, original: string, next: Row[]): string | null {
-  try {
-    const parsed = JSON.parse(rawJson) as { avatar?: string; data?: { extensions?: Record<string, unknown> } };
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
-    if (parsed.avatar && parsed.avatar !== avatar) return null;
-    if (!parsed.data || typeof parsed.data !== "object" || Array.isArray(parsed.data)) return null;
-    parsed.data.extensions ??= {};
-    if (typeof parsed.data.extensions !== "object" || Array.isArray(parsed.data.extensions)) return null;
-    if (stable(parsed.data.extensions.regex_scripts ?? []) !== original) return null;
-    parsed.data.extensions.regex_scripts = cloneValue(next);
-    return JSON.stringify(parsed);
-  } catch {
-    return null;
-  }
-}
-
-async function syncRegexMirrors(io: RegexPersistence, ctx: Context, avatar: string, original: string, next: Row[]) {
-  if (typeof ctx.getOneCharacter === "function") {
-    try {
-      await ctx.getOneCharacter(avatar);
-    } catch {
-      // Disk and live runtime already verified; fallback to mirroring json_data directly below.
-    }
-  }
-  const { card, raw } = selected(io.context());
-  if (card.avatar !== avatar || stable(raw) !== stable(next))
-    throw Error("刷新时角色卡或正则已改变，请重新加载并核对保存结果");
-  if (typeof card.json_data === "string" && card.json_data) {
-    const updatedCardJson = mirrorRegexIntoJsonString(card.json_data, avatar, original, next);
-    if (updatedCardJson) card.json_data = updatedCardJson;
-  }
-  const field = io.editor?.();
-  if (field && typeof field.value === "string" && field.value) {
-    const updatedEditorJson = mirrorRegexIntoJsonString(field.value, avatar, original, next);
-    if (updatedEditorJson) field.value = updatedEditorJson;
-  }
 }
 
 // The native API treats an empty avatar list as ALL characters. Construct only a
@@ -185,11 +67,19 @@ export async function runNativeRules(
   if (current.avatar !== avatar || stable(current.raw) !== original || stable(saved) !== original)
     throw Error("角色卡或已保存的正则已改变，请重新加载并核对");
   const rows = read();
-  const next = preserveRaw(saved, rows, update(cloneValue(rows)));
+  const next = strictNativeRegexPlan(saved, rows, update(cloneValue(rows)));
   // Never carry the prepared rows across an earlier worldbook or journal write.
   if (mode !== "write") return;
   const expected = stable(next);
   if (expected === original) return;
+  await writeVerifiedRules(io, ctx, avatar, next);
+}
+
+async function writeVerifiedRules(io: RegexPersistence, ctx: Context, avatar: string, next: Row[]) {
+  const expected = stable(next);
+  // SillyTavern 1.19.1 and 1.20.2 writeExtensionFieldBulk (public/scripts/extensions.js)
+  // synchronize runtime, json_data and the active editor themselves. A full card reload
+  // here is unrelated to our write and could disturb the player's active editor/chat.
   try {
     await ctx.writeExtensionFieldBulk!([avatar], "regex_scripts", next);
   } catch {
@@ -200,5 +90,57 @@ export async function runNativeRules(
   const live = selected(io.context());
   if (live.avatar !== avatar || stable(actual) !== expected || stable(live.raw) !== expected)
     throw Error("正则保存结果与酒馆不一致，请重新加载角色卡后核对");
-  await syncRegexMirrors(io, ctx, avatar, original, next);
+}
+
+// Fresh raw state supplies the write; the review token contains only the exact local
+// difference evidence and is not carried across operations. No retry after a write.
+export async function runScopedRules(
+  io: RegexPersistence,
+  ctx: Context,
+  before: Row[],
+  after: Row[],
+  reviewed?: string,
+  checkContext?: () => void,
+  options?: ScopedRegexOptions,
+): Promise<string> {
+  let proposal: { avatar: string; current: Row[]; saved: Row[]; next: Row[]; token: string; needsWrite: boolean };
+  try {
+    checkContext?.();
+    const { avatar } = selected(ctx);
+    const saved = await readRules(io, ctx, avatar);
+    const live = selected(io.context());
+    if (live.avatar !== avatar) throw Error("当前角色卡已切换，请重新扫描");
+    const current = cloneValue(live.raw);
+    const { next, changes, needsWrite } = planNativeRegexScope(before, after, current, saved, options);
+    const token = changes.length ? stable(changes) : "";
+    if (token && token !== reviewed) {
+      let approved = false;
+      try {
+        approved = Boolean(await io.confirm?.(`角色卡「${avatar}」正则：`, changes));
+      } catch (error) {
+        if (error instanceof HostFieldReviewUnavailable) throw error;
+        throw Error("当前酒馆无法完整显示本次正则差异，尚未写入；请在酒馆核对并保存。");
+      }
+      if (!approved) throw Error("已取消正则操作，当前编辑和已保存内容均未被更改。");
+    }
+    checkContext?.();
+    const checked = selected(io.context());
+    if (checked.avatar !== avatar || stable(checked.raw) !== stable(current))
+      throw Error("核对期间角色卡正则再次变化，请重新预览。");
+    proposal = { avatar, current, saved, next, token, needsWrite };
+    // Preflight is read-only. The write path re-plans against the latest state.
+    if (reviewed === undefined) return token;
+    if (token && stable(await readRules(io, ctx, avatar)) !== stable(saved))
+      throw Error("核对期间已保存的正则再次变化，请重新预览。");
+    checkContext?.();
+    const final = selected(io.context());
+    if (final.avatar !== avatar || stable(final.raw) !== stable(current))
+      throw Error("核对期间当前角色卡正则再次变化，请重新预览。");
+  } catch (error) {
+    // The caller can distinguish a known pre-write cancellation/review problem
+    // from an ambiguous host write. Do not include raw private values in errors.
+    throw new RegexWriteCancelled(error instanceof Error ? error.message : "核对角色正则失败，请重新预览");
+  }
+  if (proposal.needsWrite) await writeVerifiedRules(io, ctx, proposal.avatar, proposal.next);
+  return proposal.token;
 }

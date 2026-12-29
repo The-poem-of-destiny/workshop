@@ -59,6 +59,7 @@ declare const SillyTavern: {
     getRequestHeaders?: () => HeadersInit;
     loadWorldInfo?: (name: string) => Promise<unknown>;
     saveWorldInfo?: (name: string, data: unknown, immediately?: boolean) => Promise<unknown>;
+    reloadWorldInfoEditor?: (name: string) => void;
   };
 };
 declare const getCurrentCharacterName: (() => string | null | undefined) | undefined;

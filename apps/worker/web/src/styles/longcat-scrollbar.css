@@ -12,10 +12,15 @@
     scrollbar-gutter: auto;
     scrollbar-width: none;
   }
-  html[data-longcat-viewport="enabled"]::-webkit-scrollbar {
+  html[data-longcat-viewport="enabled"]::-webkit-scrollbar,
+  [data-longcat-scroll-host="enabled"]::-webkit-scrollbar {
     display: none;
     width: 0;
     height: 0;
+  }
+  [data-longcat-scroll-host="enabled"] {
+    scrollbar-gutter: auto;
+    scrollbar-width: none;
   }
 }
 

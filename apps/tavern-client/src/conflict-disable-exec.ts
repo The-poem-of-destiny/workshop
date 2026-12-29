@@ -21,10 +21,11 @@ import {
   isProtectedWorkshopRegex,
   isProtectedWorkshopRow,
   parseExactUid,
+  readWorldbookRowName,
   setRegexRowEnabledPreservingFields,
 } from "./host-entry-primitives.js";
 import type { InstallHost, Row } from "./install-model.js";
-import { requireVerifiedWorldbook } from "./worldbook-host.js";
+import { HostAppendCancelled, requireVerifiedWorldbook } from "./worldbook-host.js";
 
 type TargetExecutionOutcome =
   | { status: "disabled"; entryKind: InstallConflictEntryKind; location: string; entryName: string }
@@ -262,26 +263,135 @@ function validateRegexTargetRow(
   return { action: "disable" };
 }
 
+async function tryScopedWorldbookConflicts(
+  host: InstallHost,
+  expectedCharacter: string | null,
+  bookName: string,
+  entries: Map<number, ConflictWorldbookSnapshotEntry>,
+  outcomes: Map<string, TargetExecutionOutcome>,
+  checkCancelled?: () => void,
+) {
+  if (!host.disableScopedBookConflicts) return null;
+  const checkOperation = () => {
+    checkCancelled?.();
+    if (host.character() !== expectedCharacter) throw new Error("当前角色卡已切换，未关闭冲突条目");
+  };
+  const result = await host.disableScopedBookConflicts(
+    bookName,
+    () => host.book(bookName),
+    (rows) => {
+      checkOperation();
+      return [...entries].flatMap(([uid, entry]) => {
+        const verdict = validateWorldbookTargetRow(rows, bookName, entry, "写入前");
+        if (verdict.action === "skip" && verdict.outcome.status !== "already_disabled") {
+          outcomes.set(conflictWorldbookTargetKey(bookName, uid), verdict.outcome);
+          return [];
+        }
+        const row = rows.find((item) => parseExactUid(item.uid) === uid)!;
+        return [{ bookName, uid, expectedName: readWorldbookRowName(row), enabled: false }];
+      });
+    },
+    checkOperation,
+  );
+  if (!result) return null;
+  for (const skipped of result.skipped) {
+    const entry = entries.get(skipped.uid)!;
+    outcomes.set(conflictWorldbookTargetKey(bookName, skipped.uid), {
+      status: "not_disabled",
+      entryKind: "worldbook",
+      location: bookName,
+      entryName: entry.entryName,
+      reason: skipped.reason,
+    });
+  }
+  if (!result.updated.length) return result.saved;
+  const latest = await host.book(bookName).catch(() => null);
+  for (const updated of result.updated) {
+    const entry = entries.get(updated.uid)!;
+    const rows = latest?.filter((row) => parseExactUid(row.uid) === updated.uid) ?? [];
+    const verified =
+      rows.length === 1 &&
+      !isProtectedWorkshopRow(rows[0]!) &&
+      buildRowFingerprints(rows[0]!).fingerprint === entry.disabledFingerprint;
+    outcomes.set(
+      conflictWorldbookTargetKey(bookName, updated.uid),
+      verified
+        ? {
+            status: result.changedUids.has(updated.uid) ? "disabled" : "already_disabled",
+            entryKind: "worldbook",
+            location: bookName,
+            entryName: entry.entryName,
+          }
+        : {
+            status: "not_disabled",
+            entryKind: "worldbook",
+            location: bookName,
+            entryName: entry.entryName,
+            reason: "关闭后原卡条目状态未核实，请手动检查。",
+          },
+    );
+  }
+  return result.saved;
+}
+
+async function reportVerifiedAlreadyDisabled(
+  host: InstallHost,
+  bookName: string,
+  alreadyDisabled: Map<number, ConflictWorldbookSnapshotEntry>,
+  outcomesByTarget: Map<string, TargetExecutionOutcome>,
+) {
+  if (alreadyDisabled.size) {
+    const verifiedRows = await host.book(bookName);
+    for (const [uid, entry] of alreadyDisabled) {
+      const verdict = validateWorldbookTargetRow(verifiedRows, bookName, entry, "写入前");
+      outcomesByTarget.set(
+        conflictWorldbookTargetKey(bookName, uid),
+        verdict.action === "skip" && verdict.outcome.status === "already_disabled"
+          ? verdict.outcome
+          : {
+              status: "not_disabled",
+              entryKind: "worldbook",
+              location: bookName,
+              entryName: entry.entryName,
+              reason: "条目在核对期间改变，未自动关闭，请手动核对。",
+            },
+      );
+    }
+  }
+}
+
 async function disableTargetsInWorldbook(
   host: InstallHost,
   expectedCharacter: string | null,
   bookName: string,
   entries: Map<number, ConflictWorldbookSnapshotEntry>,
   outcomesByTarget: Map<string, TargetExecutionOutcome>,
+  checkCancelled?: () => void,
 ): Promise<boolean> {
   const pendingUids = new Map<number, ConflictWorldbookSnapshotEntry>();
   let failure = `写入世界书「${bookName}」失败，请手动关闭该条目。`;
   try {
+    const scoped = await tryScopedWorldbookConflicts(
+      host,
+      expectedCharacter,
+      bookName,
+      entries,
+      outcomesByTarget,
+      checkCancelled,
+    );
+    if (scoped !== null) return scoped;
     const currentRows = await host.book(bookName);
+    const alreadyDisabled = new Map<number, ConflictWorldbookSnapshotEntry>();
     for (const [uid, snapshotEntry] of entries) {
       const verdict = validateWorldbookTargetRow(currentRows, bookName, snapshotEntry, "预览后");
       if (verdict.action === "skip") {
-        outcomesByTarget.set(conflictWorldbookTargetKey(bookName, uid), verdict.outcome);
+        if (verdict.outcome.status === "already_disabled") alreadyDisabled.set(uid, snapshotEntry);
+        else outcomesByTarget.set(conflictWorldbookTargetKey(bookName, uid), verdict.outcome);
       } else {
         pendingUids.set(uid, snapshotEntry);
       }
     }
-    if (pendingUids.size === 0) return false;
+    if (pendingUids.size === 0 && alreadyDisabled.size === 0) return false;
 
     try {
       await requireVerifiedWorldbook(bookName, host.verifyBookSave);
@@ -289,9 +399,12 @@ async function disableTargetsInWorldbook(
       failure = "无法核实世界书是否已保存，未执行关闭，请重新加载酒馆后手动核对。";
       throw error;
     }
+    await reportVerifiedAlreadyDisabled(host, bookName, alreadyDisabled, outcomesByTarget);
+    if (pendingUids.size === 0) return false;
     const writtenUids = new Set<number>();
     let skippedInUpdater = new Map<string, TargetExecutionOutcome>();
     const select = (rows: Row[]) => {
+      checkCancelled?.();
       writtenUids.clear();
       skippedInUpdater = new Map();
       if (host.character() !== expectedCharacter) {
@@ -302,7 +415,18 @@ async function disableTargetsInWorldbook(
       for (const [uid, snapshotEntry] of pendingUids) {
         const verdict = validateWorldbookTargetRow(rows, bookName, snapshotEntry, "写入前");
         if (verdict.action === "skip") {
-          skippedInUpdater.set(conflictWorldbookTargetKey(bookName, uid), verdict.outcome);
+          skippedInUpdater.set(
+            conflictWorldbookTargetKey(bookName, uid),
+            verdict.outcome.status === "already_disabled"
+              ? {
+                  status: "not_disabled",
+                  entryKind: "worldbook",
+                  location: bookName,
+                  entryName: snapshotEntry.entryName,
+                  reason: "条目在写入前状态已变化，请手动核对。",
+                }
+              : verdict.outcome,
+          );
         } else {
           writtenUids.add(uid);
         }
@@ -375,7 +499,8 @@ async function disableTargetsInWorldbook(
       }
     }
     return true;
-  } catch {
+  } catch (error) {
+    if (error instanceof HostAppendCancelled) failure = error.message;
     for (const [uid, snapshotEntry] of entries) {
       const key = conflictWorldbookTargetKey(bookName, uid);
       if (!outcomesByTarget.has(key)) {
@@ -585,6 +710,7 @@ function reportItemsForPlanRule(
         mode: item.mode,
         ...kindField,
         status: "already_disabled",
+        reason: "预览时显示已关闭，未执行关闭操作。",
         ...(item.matches?.[0] ? { location: item.matches[0].location, entryName: item.matches[0].entryName } : {}),
       },
     ];
@@ -749,7 +875,14 @@ export async function executePostInstallConflictDisables(
           }
           continue;
         }
-        const modified = await disableTargetsInWorldbook(host, state.character, bookName, entries, outcomesByTarget);
+        const modified = await disableTargetsInWorldbook(
+          host,
+          state.character,
+          bookName,
+          entries,
+          outcomesByTarget,
+          checkCancelled,
+        );
         if (modified) modifiedBooks.push(bookName);
       }
 

@@ -38,9 +38,12 @@ export async function identityFlowStatus(env: DataEnv, id: string, bindings: str
     (!deviceSecret || !flow.redeem_hash || (await sha256Hex(deviceSecret)) !== flow.redeem_hash)
   )
     return null;
-  const expired = flow.status === "pending" && Date.parse(flow.expires_at) <= Date.now();
+  const expired =
+    (flow.status === "pending" || flow.status === "authorized") && Date.parse(flow.expires_at) <= Date.now();
   if (expired)
-    await env.DB.prepare("UPDATE oauth_flows SET status = 'expired' WHERE id = ? AND status = 'pending'")
+    await env.DB.prepare(
+      "UPDATE oauth_flows SET status = 'expired' WHERE id = ? AND status IN ('pending', 'authorized')",
+    )
       .bind(flow.id)
       .run();
   return {

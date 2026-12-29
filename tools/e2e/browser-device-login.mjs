@@ -8,9 +8,9 @@ export async function runDeviceLoginCheck({ browser, base, observePage, check, s
     const lost = state === "lost";
     await check(
       {
-        resumed: "reopened embed resumes the same login",
+        resumed: "fresh and reopened embed login succeeds with a device clock ahead of the server",
         lost: "embed reports a lost login receipt without replay",
-        expired: "reopened embed explains an expired login once",
+        expired: "server-expired login clears its history and a fresh login succeeds",
         signedOut: "another tab signing out cancels recovery during session verification",
       }[state],
       async () => {
@@ -28,6 +28,7 @@ export async function runDeviceLoginCheck({ browser, base, observePage, check, s
           let creates = 0,
             redeems = 0,
             status = "pending";
+          if (state === "resumed") await page.clock.install({ time: new Date(Date.now() + 5 * 60_000) });
           const siteOrigin = "https://shop.test";
           const host = "https://tavern.test";
           await page.route(host + "/", (route) =>
@@ -53,7 +54,7 @@ export async function runDeviceLoginCheck({ browser, base, observePage, check, s
                 status: 201,
                 headers: { "content-type": "application/json", "x-oauth-binding": "test-binding" },
                 body: JSON.stringify({
-                  id: "fixture",
+                  id: `fixture-${creates}`,
                   mode: "device",
                   state: "test-state",
                   deviceCode: "test-device",
@@ -62,13 +63,13 @@ export async function runDeviceLoginCheck({ browser, base, observePage, check, s
                 }),
               });
             }
-            if (pathname === "/api/v1/auth/flows/fixture") {
+            if (pathname === `/api/v1/auth/flows/fixture-${creates}`) {
               assert.equal(search, "");
               assert.equal(route.request().headers()["x-device-secret"], "test-device");
               assert.equal(route.request().headers()["x-oauth-binding"], "test-binding");
               return route.fulfill({ json: { status } });
             }
-            if (pathname.endsWith("/fixture/redeem")) {
+            if (pathname.endsWith(`/fixture-${creates}/redeem`)) {
               redeems++;
               status = "redeemed";
               if (lost) await release.promise;
@@ -84,7 +85,7 @@ export async function runDeviceLoginCheck({ browser, base, observePage, check, s
           await frame.getByRole("link", { name: "打开 Discord 登录页" }).waitFor();
           await login.press("Enter");
           assert.equal(creates, 1);
-          await screenshot(page, "device-login-pending-mobile");
+          await screenshot(page, `device-login-${state}-pending-mobile`);
           if (state === "signedOut") {
             const iframe = page.locator("iframe");
             const src = await iframe.getAttribute("src");
@@ -133,8 +134,9 @@ export async function runDeviceLoginCheck({ browser, base, observePage, check, s
               page.locator("iframe").evaluate((el) => el.remove()),
             ]);
             holdHome = true;
-            // Only advance the clock after the old document has been destroyed.
-            await page.clock.install({ time: new Date(Date.now() + 180_000) });
+            // Only the server declares expiry, even when the device clock runs behind.
+            status = "expired";
+            await page.clock.install({ time: new Date(Date.now() - 5 * 60_000) });
             await page.evaluate((url) => {
               const iframe = document.createElement("iframe");
               iframe.src = url;
@@ -154,20 +156,39 @@ export async function runDeviceLoginCheck({ browser, base, observePage, check, s
             await homeReady;
             await catalogueReady.waitFor({ state: "attached" });
             assert.equal(await expired.isVisible(), true);
+            await screenshot(page, "device-login-server-expired-mobile");
             await expired.getByRole("button", { name: "关闭提示" }).click();
             await expired.waitFor({ state: "detached" });
-            await page.locator("iframe").evaluate((el) => el.replaceWith(el.cloneNode()));
-            await login.waitFor();
+            await Promise.all([
+              page.waitForEvent("framedetached"),
+              page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/home" && response.ok()),
+              page.locator("iframe").evaluate((el) => el.replaceWith(el.cloneNode())),
+            ]);
             await catalogueReady.waitFor({ state: "attached" });
             assert.equal(await frame.getByRole("alert").filter({ hasText: "已过期" }).count(), 0);
             assert.equal(creates, 1);
             assert.equal(redeems, 0);
+            // The player has returned to the Tavern, rather than leaving Discord in the foreground.
+            await page.bringToFront();
+            await Promise.all([
+              page.waitForResponse(
+                (response) => new URL(response.url()).pathname === "/api/v1/auth/flows" && response.status() === 201,
+              ),
+              login.click(),
+            ]);
+            await frame.getByRole("link", { name: "打开 Discord 登录页" }).waitFor();
+            assert.equal(creates, 2);
+            status = "authorized";
+            await frame.locator("body").evaluate(() => window.dispatchEvent(new Event("focus")));
+            await frame.getByRole("button", { name: /账号菜单/ }).waitFor();
+            assert.equal(redeems, 1);
+            await screenshot(page, "device-login-retry-success-mobile");
             return;
           }
           status = "authorized";
           if (lost) {
             await Promise.all([
-              page.waitForRequest((request) => new URL(request.url()).pathname.endsWith("/fixture/redeem")),
+              page.waitForRequest((request) => new URL(request.url()).pathname.endsWith(`/fixture-${creates}/redeem`)),
               frame.locator("body").evaluate(() => window.dispatchEvent(new Event("focus"))),
             ]);
           }
@@ -180,6 +201,7 @@ export async function runDeviceLoginCheck({ browser, base, observePage, check, s
             await frame.getByRole("button", { name: /账号菜单/ }).waitFor();
             await page.locator("iframe").evaluate((iframe) => iframe.replaceWith(iframe.cloneNode()));
             await frame.getByRole("button", { name: /账号菜单/ }).waitFor();
+            await screenshot(page, "device-login-clock-offset-success-mobile");
           }
           assert.equal(creates, 1);
           assert.equal(redeems, 1);

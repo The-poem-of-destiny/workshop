@@ -10,6 +10,8 @@ import { createComparisonCache } from "./comparison-cache.js";
 import { createCompatibilityCache, probeInstallCompatibility } from "./compatibility-cache.js";
 import { describeWindowSizeFailure, logHelp, logProblem, setClientLabel, setWebRevision } from "./diagnostics.js";
 import {
+  confirmSavedBookAppend,
+  confirmSavedFields,
   hostWindow,
   overlayMountRoot,
   showAgreement,
@@ -31,7 +33,12 @@ import { createOriginSettings, SCRIPT_RUNTIME } from "./origin-settings.js";
 import { readCharacterPacks } from "./pack-host.js";
 import { characterRegexHost, characterRegexRewriteWarning, legacyPromptWarning } from "./regex-host.js";
 import { monitorStartup, reportStartupBlocked } from "./startup.js";
-import { createWorldbookUpdater, verifyWorldbookSave } from "./worldbook-host.js";
+import {
+  createWorldbookUpdater,
+  scopedWorldbookWrites,
+  verifyWorldbookProjectSave,
+  verifyWorldbookSave,
+} from "./worldbook-host.js";
 import {
   createTavernWorldbookManager,
   disableNativeBookEntries,
@@ -361,12 +368,20 @@ function openingAdapter() {
   return nativeOpening({
     context: getSillyTavernContext,
     editor: () => hostWindow().document.querySelector<HTMLInputElement>("#character_json_data"),
+    editorAvatar: () => hostWindow().document.querySelector<HTMLInputElement>("#avatar_url_pole")?.value,
     request: (url, init) => hostWindow().fetch(url, init),
+    confirm: confirmSavedFields,
     read: () => ({ scripts: scripts({ type: "character" }), variables: getVariables({ type: "character" }) }),
     replace: (variables) => sync(variables, { type: "character" }),
   });
 }
 const opening = openingAdapter();
+const scopedBooks = scopedWorldbookWrites({
+  context: getSillyTavernContext,
+  request: (url, init) => hostWindow().fetch(url, init),
+  read: (name) => getWorldbook(name),
+  confirm: confirmSavedBookAppend,
+});
 const installationHost: InstallHost = {
   character: () => selectedCharacter(getSillyTavernContext())?.avatar ?? null,
   names: () => getWorldbookNames(),
@@ -376,6 +391,10 @@ const installationHost: InstallHost = {
     disableNativeBookEntries(name, getSillyTavernContext(), () => getWorldbook(name), select),
   verifyBookSave: (name) =>
     verifyWorldbookSave(name, getSillyTavernContext(), (url, init) => hostWindow().fetch(url, init)),
+  verifyBookProjectSave: (name, projectId, expected) =>
+    verifyWorldbookProjectSave(name, projectId, expected, getSillyTavernContext(), (url, init) =>
+      hostWindow().fetch(url, init),
+    ),
   // Resolve host globals lazily so an older helper without them fails the regex
   // operation with a reported error instead of aborting the whole script at load.
   ...characterRegexHost(
@@ -383,7 +402,7 @@ const installationHost: InstallHost = {
     (updater, options) => updateTavernRegexesWith(updater, options),
     {
       context: getSillyTavernContext,
-      editor: () => hostWindow().document.querySelector<HTMLInputElement>("#character_json_data"),
+      confirm: (subject, differences) => confirmSavedFields(subject, differences, "保存正则"),
       request: (url, init) => hostWindow().fetch(url, init),
     },
   ),
@@ -398,6 +417,7 @@ const installationHost: InstallHost = {
   },
   packs: () => readCharacterPacks(getVariables),
   ...opening,
+  ...scopedBooks,
   updateBook: createWorldbookUpdater((name, update) => updateWorldbookWith(name, update), getSillyTavernContext),
   createBook: (name) => createWorldbook(name, []),
   records: () => readInstallRecords() as Record<string, RecordSet>,
@@ -480,7 +500,11 @@ async function manualStorage() {
 
 const manualAssociations = createManualAssociations(installationHost, manualStorage);
 
-const worldbookManager = createTavernWorldbookManager(getSillyTavernContext, installationHost);
+const worldbookManager = createTavernWorldbookManager(
+  getSillyTavernContext,
+  installationHost,
+  scopedBooks.toggleScopedBook,
+);
 
 async function checkInstallCompatibility(origin: string) {
   const timeout = createTimeoutSignal(5000);
@@ -975,7 +999,11 @@ function onMessage(
     "cw:cancel-install": () => installations.cancel(String(data.previewId ?? "")),
     "cw:open-external-url": () => openExternalUrlInHost(hostWindow(), data.url, workshopOrigin()),
   };
-  const worldbookAction = dispatchWorldbookManagerAction(worldbookManager, data.type, data);
+  const worldbookAction = dispatchWorldbookManagerAction(worldbookManager, data.type, data, () => {
+    if (activeFrame !== frame || workshopOrigin() !== origin || liveOfficialInstanceCount() > 1) {
+      throw new Error("工坊会话已关闭或环境变化，未继续切换状态。");
+    }
+  });
   const handler = worldbookAction
     ? () => {
         if (data?.worldbookManagerProtocol !== WORLDBOOK_MANAGER_PROTOCOL)

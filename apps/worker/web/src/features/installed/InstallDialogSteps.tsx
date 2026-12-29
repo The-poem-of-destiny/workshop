@@ -134,6 +134,60 @@ function formatDiffContent(raw: string | null, fallback: string): string {
   return raw;
 }
 
+// Only compare the actual changed fields. Titles are already shown on each row;
+// an entire unchanged entry on either side obscures a one-field edit on mobile.
+function changedFieldSides(change: InstallDiff): [string | null, string | null] {
+  if (change.before === null || change.after === null) return [change.before, change.after];
+  const labels: Record<string, string> = {
+    name: "名称",
+    comment: "名称",
+    content: "正文",
+    enabled: "启用",
+    probability: "触发概率",
+    strategy: "触发策略",
+    keys: "关键词",
+    position: "插入位置",
+    depth: "深度",
+    order: "顺序",
+    recursion: "递归",
+    effect: "持续效果",
+    find_regex: "查找表达式",
+    replace_string: "替换内容",
+    script_name: "名称",
+    type: "类型",
+    role: "角色",
+  };
+  const sides: [string[], string[]] = [[], []];
+  const object = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+  const show = (value: unknown) =>
+    value === undefined
+      ? "（无此字段）"
+      : typeof value === "string"
+        ? value || "（空文本）"
+        : JSON.stringify(value, null, 2);
+  const visit = (a: unknown, b: unknown, path: string) => {
+    if (object(a) && object(b)) {
+      for (const key of new Set([...Object.keys(a), ...Object.keys(b)])) {
+        visit(a[key], b[key], [path, labels[key] ?? key].filter(Boolean).join(" / "));
+      }
+    } else if (JSON.stringify(a) !== JSON.stringify(b)) {
+      sides[0].push(`${path}：${show(a)}`);
+      sides[1].push(`${path}：${show(b)}`);
+    }
+  };
+  try {
+    const a: unknown = JSON.parse(change.before),
+      b: unknown = JSON.parse(change.after);
+    if (object(a) && object(b)) {
+      visit(a, b, "");
+      if (sides[0].length) return [sides[0].join("\n\n"), sides[1].join("\n\n")];
+    }
+  } catch {
+    /* Older host versions can send raw text rather than JSON. */
+  }
+  return [change.before, change.after];
+}
+
 export function diffEntryTitle(change: InstallDiff, fallbackIndex: number): string {
   for (const raw of [change.after, change.before]) {
     if (!raw) continue;
@@ -307,6 +361,7 @@ function DiffList({ changes, empty }: { changes: InstallDiff[]; empty: string })
     <ul className="m-0 flex list-none flex-col gap-3 p-0">
       {keyedChanges.map(({ change, index, isOverwrite, key }) => {
         const op = change.before === null ? "add" : change.after === null ? "remove" : "overwrite";
+        const [before, after] = changedFieldSides(change);
         const opLabel = op === "add" ? "新增" : op === "remove" ? "移除" : "覆盖";
         return (
           <li
@@ -329,19 +384,19 @@ function DiffList({ changes, empty }: { changes: InstallDiff[]; empty: string })
             </div>
             <details className="group/diff mt-2">
               <summary className="cursor-pointer select-none text-xs text-muted hover:text-ink">
-                查看改动前后内容
+                {op === "overwrite" ? "查看有变化的字段" : "查看改动前后内容"}
               </summary>
               <div className="mt-2 grid grid-cols-2 gap-2.5 max-sm:grid-cols-1">
                 <div className="min-w-0">
                   <strong className="text-xs text-muted">修改前</strong>
                   <pre className="mb-0 mt-1.5 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-surface p-2.5 text-compact leading-normal [overflow-wrap:anywhere]">
-                    {formatDiffContent(change.before, "（无）")}
+                    {formatDiffContent(before, "（无）")}
                   </pre>
                 </div>
                 <div className="min-w-0">
                   <strong className="text-xs text-muted">修改后</strong>
                   <pre className="mb-0 mt-1.5 max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md border border-border bg-surface p-2.5 text-compact leading-normal [overflow-wrap:anywhere]">
-                    {formatDiffContent(change.after, "（移除）")}
+                    {formatDiffContent(after, "（移除）")}
                   </pre>
                 </div>
               </div>

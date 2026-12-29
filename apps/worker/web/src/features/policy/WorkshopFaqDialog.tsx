@@ -3,9 +3,10 @@ import { useEffect, useState } from "react";
 import { Button } from "../../components/ui/button";
 import { DialogDescription, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import { WorkshopLink } from "../../lib/WorkshopLink";
+import { AuthorGuide } from "./AuthorGuide";
 import { SITE_CHANGELOG, SITE_CHANGELOG_KIND_LABELS, type SiteChangelogItemKind } from "./siteChangelog";
 
-type HelpTab = "faq" | "changelog";
+type HelpTab = "faq" | "author" | "changelog";
 
 const KIND_BADGE_CLASSES: Record<SiteChangelogItemKind, string> = {
   feature: "border-accent/35 bg-accent/12 text-accent",
@@ -45,7 +46,7 @@ export function WorkshopFaqDialogContent({
     <>
       <DialogHeader>
         <DialogTitle>帮助与更新日志</DialogTitle>
-        <DialogDescription>查看常见问题、账号与安装说明，以及工坊近期的线上更新记录</DialogDescription>
+        <DialogDescription>查看常见问题、作者投稿指南，以及工坊近期的线上更新记录</DialogDescription>
       </DialogHeader>
 
       <div className="flex min-h-0 flex-col">
@@ -69,6 +70,22 @@ export function WorkshopFaqDialogContent({
             )}
           >
             常见问题
+          </button>
+          <button
+            type="button"
+            role="tab"
+            id="help-tab-author"
+            aria-selected={activeTab === "author"}
+            aria-controls="help-panel-author"
+            onClick={() => setActiveTab("author")}
+            className={clsx(
+              "inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-[13px] font-medium transition-colors",
+              activeTab === "author"
+                ? "!border-accent/45 !bg-accent/14 !text-ink"
+                : "!border-transparent !bg-transparent !text-muted hover:!bg-white/[0.05] hover:!text-ink",
+            )}
+          >
+            作者指南
           </button>
           <button
             type="button"
@@ -148,46 +165,18 @@ export function WorkshopFaqDialogContent({
             </div>
           </details>
 
-          <details className={FAQ_ITEM_CLASS}>
-            <summary className={FAQ_SUMMARY_CLASS}>提交审核后发现还要修改，或者想暂时隐藏已发布作品怎么办？</summary>
-            <div className={FAQ_ANSWER_CLASS}>
-              <p>
-                在「我的项目」打开编辑页，审核中的版本可在顶部状态栏一键「撤回审核并继续修改」，不会影响线上已发布的旧版本。若想暂时隐藏项目，可在编辑页底部的可见性设置中切换为「仅自己可见」，无需删除项目。
-              </p>
-            </div>
-          </details>
-
-          <details className={FAQ_ITEM_CLASS}>
-            <summary className={FAQ_SUMMARY_CLASS}>
-              上传世界书时，条目名称为什么会被格式化为 [工坊][DLC][类别][组名]？
-            </summary>
-            <div className={FAQ_ANSWER_CLASS}>
-              <p>
-                为了在角色卡的「创意工坊」独立 Tab 中按分类与作品分组开关，工坊会在保存世界书时自动将条目名规范为{" "}
-                <code>[工坊][DLC][类别][组名]条目描述</code>（<code>开局设定</code> 主类默认归入 <code>[其他]</code>
-                ；含 <code>[命定系统]</code> 的核心条目仅保留 <code>[工坊]</code> 前缀而不套用 <code>[DLC]</code>）。
-              </p>
-              <p>
-                若你的作品是合集，想在角色卡中拆分为多个独立开关，或为条目指定独立子分类，可在原文件中按{" "}
-                <code>[DLC][类别][子组名]描述</code> 命名，工坊会保留你指定的子组名与尾缀。
-              </p>
-            </div>
-          </details>
-
-          <details className={FAQ_ITEM_CLASS}>
-            <summary className={FAQ_SUMMARY_CLASS}>「世界与事件」和「玩法机制」等六大分类应该如何区分？</summary>
-            <div className={FAQ_ANSWER_CLASS}>
-              <p>
-                <strong>系统核心</strong>指陪伴并主持整局游戏的「命定核心」主控作品；<strong>角色</strong>
-                指具体个体人物的人设与个人剧情；<strong>世界与事件</strong>
-                指向世界加入客观事物、职业与故事（地区、势力、种族、职业与超凡流派、魔物、神明、物品装备、产业设定及各类事件，配套局部机制若服务于该设定本身仍归世界与事件）；
-                <strong>玩法机制</strong>指改变整局游戏运转与判定的通用玩法子系统或全局机制规则；
-                <strong>美化与优化</strong>指视听美化、辅助面板/工具脚本或提示词纠偏补丁；<strong>开局设定</strong>
-                指从角色卡「自定义开局」导出的结构化开局包。
-              </p>
-            </div>
-          </details>
         </div>
+
+        {activeTab === "author" ? (
+          <div
+            id="help-panel-author"
+            role="tabpanel"
+            aria-labelledby="help-tab-author"
+            className={FAQ_DIALOG_BODY_CLASS}
+          >
+            <AuthorGuide />
+          </div>
+        ) : null}
 
         <div
           id="help-panel-changelog"

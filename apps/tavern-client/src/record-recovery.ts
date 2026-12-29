@@ -10,6 +10,8 @@ import {
   stable,
 } from "./install-model.js";
 
+import { projectBookEvidence } from "./project-ownership.js";
+
 // A pending marker alone says nothing about whether the content write finished.
 // Offer to keep only a complete match. Never reinterpret a stale script snapshot as authority.
 export function reportMatchingRecord(
@@ -73,20 +75,39 @@ export function reportMatchingRecord(
   return true;
 }
 
+export async function verifyRecoveredProjectBook(
+  host: InstallHost,
+  snapshot: Snapshot,
+  name: string,
+  projectId: string,
+) {
+  const reviewed = snapshot.books.get(name);
+  if (!reviewed) throw new Error("无法核实世界书内容，请重新扫描");
+  const expected = projectBookEvidence(reviewed, projectId);
+  const verifyVisible = async () => {
+    if (projectBookEvidence(await host.book(name), projectId) !== expected)
+      throw new Error("所选作品的世界书内容已变化，请重新扫描。");
+  };
+  await verifyVisible();
+  const proven = host.verifyBookProjectSave
+    ? await host.verifyBookProjectSave(name, projectId, reviewed)
+    : await host.verifyBookSave?.(name);
+  if (!proven) throw new Error("无法核实该作品的世界书保存内容，请重新扫描。");
+  await verifyVisible();
+}
+
 export async function verifyRecordContents(host: InstallHost, snapshot: Snapshot, record: RecordSet) {
   const { worldbook } = record.instance.location;
-  if (
-    worldbook &&
-    (stable(await host.book(worldbook)) !== stable(snapshot.books.get(worldbook)) ||
-      !(await host.verifyBookSave?.(worldbook)))
-  )
-    throw new Error("无法核实世界书内容，请重新扫描");
+  if (worldbook) await verifyRecoveredProjectBook(host, snapshot, worldbook, record.instance.projectId);
   if (record.baseline.regex.length) {
     if (!host.preflightRegex) throw new Error("无法核实角色正则，请重新扫描");
     await host.preflightRegex(snapshot.regex, snapshot.regex);
   }
   if (record.baseline.start) {
-    if (!host.preflightStart) throw new Error("无法核实开局设定，请重新扫描");
-    await host.preflightStart(snapshot.packs?.start, snapshot.packs?.start);
+    if (host.verifyStoredOpening) await host.verifyStoredOpening(record.instance.projectId, snapshot.packs?.start);
+    else {
+      if (!host.preflightStart) throw new Error("无法核实开局设定，请重新扫描");
+      await host.preflightStart(snapshot.packs?.start, snapshot.packs?.start);
+    }
   }
 }

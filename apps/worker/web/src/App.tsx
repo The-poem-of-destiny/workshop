@@ -17,7 +17,7 @@ import { TurnstileDialog } from "./components/TurnstileDialog";
 import { ConfirmProvider } from "./components/ui/confirm-dialog";
 import { DiagnosticDetails } from "./components/ui/diagnostic-details";
 import { RequestIdBadge } from "./components/ui/error-state";
-import { LongcatViewportScrollbar } from "./components/ui/longcat-scrollbar";
+import { LongcatScrollbar } from "./components/ui/longcat-scrollbar";
 import { ToastViewport, useToastQueue } from "./components/ui/toast";
 import { useCatalogue } from "./features/catalogue/useCatalogue";
 import { WorkshopCatalogue } from "./features/catalogue/WorkshopCatalogue";
@@ -51,9 +51,6 @@ import { WorkshopHeader } from "./shell/WorkshopHeader";
 import { WorkshopMessages } from "./shell/WorkshopMessages";
 import { WorkshopSidebar } from "./shell/WorkshopSidebar";
 import { DeferredView, WorkshopWorkspaces } from "./shell/WorkshopWorkspaces";
-
-/** Single toggle to enable or disable the desktop viewport longcat scrollbar site-wide. */
-const ENABLE_LONGCAT_SCROLLBAR = true;
 
 const ProjectDetail = lazy(() =>
   import("./features/projects/ProjectDetail").then((module) => ({ default: module.ProjectDetail })),
@@ -1008,7 +1005,7 @@ function WorkshopApp() {
         installedItems={installedItems}
       />
 
-      <LongcatViewportScrollbar disabled={!ENABLE_LONGCAT_SCROLLBAR} />
+      <LongcatScrollbar />
       <ToastViewport toasts={toasts} onDismiss={dismissToast} />
       <IntroSplash blocked={policyDialogOpen} />
       <TurnstileDialog />

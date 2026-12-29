@@ -1,6 +1,7 @@
 import type { Dispatch, SetStateAction } from "react";
 import { Input } from "../../../components/ui/input";
 import { MarkdownEditor } from "../../../components/ui/markdown-editor";
+import { AuthorGuide } from "../../policy/AuthorGuide";
 import { countCodePoints, MAX_SUMMARY_LENGTH, type ProjectForm } from "../projectMetadata";
 import { EDITOR_CARD_CLASS, EDITOR_INPUT_CLASS, EditorSectionHeader } from "./EditorWorkspaceChrome";
 import { ClassificationGuideDetails, IncludedTypesField, PrimaryClassificationField } from "./ProjectClassification";
@@ -71,6 +72,13 @@ export function ProjectProfileTab({
             : "作品的门面信息：标题、分类、介绍、标签与社区讨论帖（通常建项目时填一次，日常发新版通常无需改动）。"
         }
       />
+
+      <details className="rounded-lg border border-accent/30 bg-accent/5 px-3.5 py-2.5">
+        <summary className="cursor-pointer text-sm font-medium text-accent-strong">作者投稿指南与实用小贴士</summary>
+        <div className="mt-3">
+          <AuthorGuide />
+        </div>
+      </details>
 
       <section className={EDITOR_CARD_CLASS}>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">

@@ -185,16 +185,6 @@ export function WorkshopMigrationGuideDialogContent({
                 用原 Discord 账号登录（投稿需已加入<strong>鸽子窝</strong>
                 ）。在「我的项目」切到「全部」并清空搜索核对作品，勿新建同名项目；工作稿与公开页无误即可，无需重投。
               </p>
-              <p>
-                <strong>自动发布与人工审核：</strong>
-                旧版全部人工审核；新版提交后通过自动检查即直接发布，仅命中拦截项时转人工（审核结果可在「我的项目」随时查看）。
-              </p>
-              <p>
-                <strong>状态与锁定边界：</strong>
-                <strong>草稿</strong>（从未公开）、<strong>仅自己可见</strong>（已公开但手动隐藏）、
-                <strong>归档</strong>（不再维护并退出发现流）。注意：把已发布作品设为<strong>「仅自己可见」</strong>
-                同样会锁定编辑与新版本提交（不只是「归档」）。
-              </p>
             </div>
           </details>
 
@@ -217,43 +207,9 @@ export function WorkshopMigrationGuideDialogContent({
             </div>
           </details>
 
-          <details className={FAQ_ITEM_CLASS} open>
-            <summary className={FAQ_SUMMARY_CLASS}>3. 「开局设定」与适配卡版本标注</summary>
-            <div className={FAQ_ANSWER_CLASS}>
-              <p>
-                已支持上传独立开局设定包，但 <strong>v4.3 本体无法读取</strong>（客户端会拦截提示需
-                v4.4+）。含开局设定或依赖 v4.4 特性的作品，请把<strong>「适配卡版本」</strong>标为 <code>v4.4+</code>。
-              </p>
-            </div>
-          </details>
-
-          <details className={FAQ_ITEM_CLASS}>
-            <summary className={FAQ_SUMMARY_CLASS}>4. 变量声明、Token 估算、依赖与封面</summary>
-            <div className={FAQ_ANSWER_CLASS}>
-              <p>
-                <strong>不用为变量声明或 Token 估算单独重投。</strong>下次更新时，在「编辑项目 → 进阶声明」核对即可。
-              </p>
-              <p>
-                <strong>变量影响与宽范围确认：</strong>普通变量读写（含 <code>命运点数</code>、<code>事件.信号</code>
-                、自定义事件命名空间与常规对话/全局变量）由系统自动识别并直接放行，无需手动填表。仅涉及主角共享容器、复合状态块、批量动态路径或单个角色完整对象时，在「进阶声明」确认即可自动过审（清空主角核心容器须逐项单独确认，并在详情页标注「清空容器」）；直接覆写全部游戏状态、6
-                个核心顶层对象域或 <code>主角.*</code> 会固定转人工审核。
-              </p>
-              <p>
-                如需针对动态变量名补充说明或更具体路径，可在「手动补充变量声明」中增补（支持整段单级通配符{" "}
-                <code>*</code>，如 <code>关系列表.*.好感度</code>
-                ）；无法确定变量名的动态写入仅作提示，不会阻断自动发布。
-              </p>
-              <p>
-                <strong>Token 占用标注（选填）：</strong>旧作品可能没有估算。系统只估算世界书静态文本，不执行
-                EJS。「常态」计入默认开启的条目（含条件触发），「最高」计入全部条目（含停用）。动态输出较多时，可按条目填写典型场景的实测值或范围。
-              </p>
-              <p>
-                <strong>依赖与封面：</strong>按需补齐前置依赖、冲突项与建议搭配；封面以 16:9 为基准（PC
-                卡片、列表、详情与发现页完整展示，中间 4:3
-                区域用于移动端卡片与发现页），可在新建页或编辑页拖动调整焦点与缩放。发现文件缺失请保留原文件联系维护者，勿删项目。
-              </p>
-            </div>
-          </details>
+          <div className={GUIDE_CALLOUT_CLASS}>
+            旧作无需为了变量声明或 Token 估算专门重投，下次更新时核对即可。若迁入文件缺失，请保留原文件并联系维护者，不要删除项目。常规投稿说明已收录在「帮助 → 作者指南」，也可在作品资料中查看。
+          </div>
         </div>
       )}
 
@@ -266,7 +222,7 @@ export function WorkshopMigrationGuideDialogContent({
             onOpenFaq();
           }}
         >
-          查看常规使用帮助与 FAQ
+          查看常规使用帮助、作者指南与 FAQ
         </button>
         <Button type="button" size="sm" variant="ghost" onClick={onClose}>
           关闭

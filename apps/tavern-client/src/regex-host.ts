@@ -1,8 +1,8 @@
 import { cloneValue, hasOwn } from "@workshop/domain";
-import { CharacterWriteConflict } from "./character-target.js";
+import { CharacterWriteConflict, RegexWriteCancelled } from "./character-target.js";
 import { coerceSubstituteRegex, projectRegex } from "./host-projection.js";
-import { stable } from "./install-model.js";
-import { type RegexPersistence, rawRule, runNativeRules } from "./regex-persistence.js";
+import { type ScopedRegexOptions, stable } from "./install-model.js";
+import { type RegexPersistence, rawRule, runNativeRules, runScopedRules } from "./regex-persistence.js";
 
 type Row = Record<string, unknown>;
 type RegexContext = {
@@ -210,6 +210,30 @@ export function characterRegexHost(
         checkFallback(context);
         protectRetainedOptions(context, before, after);
       }
+    },
+    async preflightScopedRegex(before: Row[], after: Row[], options?: ScopedRegexOptions) {
+      const ctx = io?.context();
+      if (
+        !io ||
+        !ctx?.writeExtensionFieldBulk ||
+        !ctx.getRequestHeaders ||
+        (stable(before) === stable(after) && !options?.enabledIds?.length && !options?.substituteIds?.length)
+      )
+        return null;
+      return runScopedRules(io, ctx, before, after, undefined, undefined, options);
+    },
+    async applyScopedRegex(
+      before: Row[],
+      after: Row[],
+      reviewed: string,
+      checkContext?: () => void,
+      options?: ScopedRegexOptions,
+    ) {
+      const ctx = io?.context();
+      if (!io || !ctx?.writeExtensionFieldBulk || !ctx.getRequestHeaders)
+        throw new RegexWriteCancelled("角色正则保存方式已变化，请重新预览。");
+      await runScopedRules(io, ctx, before, after, reviewed, checkContext, options);
+      return true;
     },
     updateRegex: (updater: (rows: Row[]) => Row[]) => {
       const context = io?.context();

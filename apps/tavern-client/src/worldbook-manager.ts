@@ -28,6 +28,7 @@ import {
 } from "@workshop/domain";
 import { parseDocument } from "yaml";
 import {
+  findNativeEntry,
   isInternalWorkshopSystemRegex,
   isInternalWorkshopSystemRow,
   isProtectedWorkshopRow,
@@ -40,10 +41,14 @@ import {
   writeRegexRowEnabled,
 } from "./host-entry-primitives.js";
 import { selectedCharacter } from "./install-discovery.js";
+import type { ScopedRegexOptions } from "./install-model.js";
 import { type InstallHost, type Row, regexIdentity, stable } from "./install-model.js";
 import { ruleIdentity } from "./regex-identity.js";
+import { commitRegexToggles } from "./regex-manager-write.js";
 import { entryIdentity } from "./workshop-yaml.js";
-import { requireVerifiedWorldbook } from "./worldbook-host.js";
+import type { NativeBook } from "./worldbook-append.js";
+import { requireVerifiedWorldbook, type ScopedBookToggle } from "./worldbook-host.js";
+import { planNativeToggles } from "./worldbook-toggle.js";
 
 const MAX_REPLACE_PREVIEW_LENGTH = 160;
 
@@ -77,9 +82,18 @@ export interface WorldbookManagerHost {
   getWorldbook(name: string): Promise<Row[]>;
   updateWorldbookWith(name: string, updater: (rows: Row[]) => Row[]): Promise<unknown>;
   verifyWorldbookSave(name: string): Promise<boolean>;
+  toggleScopedBook?: ScopedBookToggle;
   isCharacterTavernRegexesEnabled(): boolean | null;
   getTavernRegexes(options: { type: "character" | "global"; enable_state: "all" }): Row[];
   preflightRegex(before: Row[], after: Row[]): Promise<void>;
+  preflightScopedRegex?(before: Row[], after: Row[], options?: ScopedRegexOptions): Promise<string | null>;
+  applyScopedRegex?(
+    before: Row[],
+    after: Row[],
+    reviewed: string,
+    checkContext?: () => void,
+    options?: ScopedRegexOptions,
+  ): Promise<boolean>;
   updateRegex(updater: (rows: Row[]) => Row[]): Promise<unknown>;
   regexRewriteWarning(character: string | null, rows: readonly Row[]): string | null;
   withInstallLock<T>(operation: () => Promise<T>): Promise<T>;
@@ -345,23 +359,6 @@ function parseWorldbookToggleChanges(rawChanges: unknown): WorldbookToggleChange
   return Array.from(byKey.values());
 }
 
-type NativeEntryLookup =
-  { status: "found"; entry: Record<string, unknown> } | { status: "missing" } | { status: "ambiguous" };
-
-function findNativeEntry(entries: Record<string, unknown>, uid: number): NativeEntryLookup {
-  const matches: Record<string, unknown>[] = [];
-  for (const [key, item] of Object.entries(entries)) {
-    if (!isRecord(item)) continue;
-    const entryUid = item.uid === undefined ? parseExactUid(key) : parseExactUid(item.uid);
-    if (entryUid === uid) {
-      matches.push(item);
-    }
-  }
-  if (matches.length === 0) return { status: "missing" };
-  if (matches.length > 1) return { status: "ambiguous" };
-  return { status: "found", entry: matches[0]! };
-}
-
 // Conflict fingerprints use TavernHelper rows. Patch the matching native rows only:
 // round-tripping the entire book through TavernHelper would reset unrelated extension fields.
 export async function disableNativeBookEntries(
@@ -399,55 +396,9 @@ async function toggleBookNative(
   if (!isRecord(rawData) || !isRecord(rawData.entries)) {
     throw new Error(`无法读取世界书「${bookName}」的原生数据`);
   }
-  const nextData = cloneValue(rawData);
-  const entries = nextData.entries as Record<string, unknown>;
-  const updated: WorldbookToggleUpdatedItem[] = [];
-  const skipped: WorldbookToggleSkippedItem[] = [];
-  let mutated = false;
-
-  for (let i = 0; i < changes.length; i += 1) {
-    const change = changes[i]!;
-    const lookup = findNativeEntry(entries, change.uid);
-    if (lookup.status === "missing") {
-      skipped.push({ bookName, uid: change.uid, expectedName: change.expectedName, reason: "条目不存在" });
-      continue;
-    }
-    if (lookup.status === "ambiguous") {
-      skipped.push({
-        bookName,
-        uid: change.uid,
-        expectedName: change.expectedName,
-        reason: "存在重复 UID，无法安全切换",
-      });
-      continue;
-    }
-    const entry = lookup.entry;
-    const actualName = readWorldbookRowName(entry);
-    if (actualName !== change.expectedName) {
-      skipped.push({
-        bookName,
-        uid: change.uid,
-        expectedName: change.expectedName,
-        reason: `条目名称已变化（当前为「${actualName}」）`,
-      });
-      continue;
-    }
-    if (isInternalWorkshopSystemRow(entry as Row)) {
-      skipped.push({
-        bookName,
-        uid: change.uid,
-        expectedName: change.expectedName,
-        reason: "工坊内部系统条目不允许切换",
-      });
-      continue;
-    }
-    const targetDisable = !change.enabled;
-    if (Boolean(entry.disable) !== targetDisable) {
-      entry.disable = targetDisable;
-      mutated = true;
-    }
-    updated.push({ bookName, uid: change.uid, name: actualName, enabled: change.enabled });
-  }
+  // The planner's single-snapshot mode preserves old raw-entry parsing and
+  // leaves the independent whole-book durability proof to this fallback.
+  const { target, updated, skipped, needsSave } = planNativeToggles(bookName, changes, rawData as NativeBook);
 
   if (updated.length) {
     await requireVerifiedWorldbook(bookName, verifySave);
@@ -455,11 +406,11 @@ async function toggleBookNative(
       throw new Error("世界书内容已变化，请刷新列表后重新核对。");
     }
   }
-  if (mutated) {
-    await context.saveWorldInfo!(bookName, nextData, true);
+  if (needsSave) {
+    await context.saveWorldInfo!(bookName, target, true);
     await requireVerifiedWorldbook(bookName, verifySave);
   }
-  return { updated, skipped, saved: mutated };
+  return { updated, skipped, saved: needsSave };
 }
 
 function applyFallbackBookRows(
@@ -747,7 +698,7 @@ export function createWorldbookManager(host: WorldbookManagerHost) {
       throw new Error(`世界书「${bookName}」中未找到条目（UID ${uid}）`);
     },
 
-    async toggleWorldbooks(rawChanges: unknown): Promise<WorldbookToggleResult> {
+    async toggleWorldbooks(rawChanges: unknown, checkOperation?: () => void): Promise<WorldbookToggleResult> {
       const changes = parseWorldbookToggleChanges(rawChanges);
       if (changes.length === 0) {
         return { updated: [], skipped: [], failures: [], booksSaved: [] };
@@ -772,9 +723,12 @@ export function createWorldbookManager(host: WorldbookManagerHost) {
             const context = host.getContext();
             const hasNative =
               typeof context?.loadWorldInfo === "function" && typeof context?.saveWorldInfo === "function";
-            const outcome = hasNative
-              ? await toggleBookNative(bookName, bookChanges, context!, host.verifyWorldbookSave)
-              : await toggleBookFallback(bookName, bookChanges, host);
+            checkOperation?.();
+            const outcome =
+              (await host.toggleScopedBook?.(bookName, bookChanges, checkOperation)) ??
+              (hasNative
+                ? await toggleBookNative(bookName, bookChanges, context!, host.verifyWorldbookSave)
+                : await toggleBookFallback(bookName, bookChanges, host));
             updated.push(...outcome.updated);
             skipped.push(...outcome.skipped);
             if (outcome.saved) booksSaved.push(bookName);
@@ -894,18 +848,25 @@ export function createWorldbookManager(host: WorldbookManagerHost) {
           updated.push({ id: change.id, scriptName: actualName, enabled: change.enabled });
         }
 
-        if (mutated) {
-          assertCharacterMatch();
-          await host.preflightRegex(before, after);
-          assertCharacterMatch();
-          const expectedBefore = stable(before);
-          await host.updateRegex((current) => {
-            assertCharacterMatch();
-            if (stable(current) !== expectedBefore) {
-              throw new Error("当前角色卡的正则已变化，请重新检查");
-            }
-            return cloneValue(after);
-          });
+        if (
+          updated.length &&
+          !(await commitRegexToggles(
+            host,
+            before,
+            after,
+            assertCharacterMatch,
+            updated.map((row) => row.id),
+            mutated,
+          ))
+        ) {
+          skipped.push(
+            ...updated.map(({ id, scriptName }) => ({
+              id,
+              expectedName: scriptName,
+              reason: "当前显示已符合要求，但酒馆未提供落盘核实能力",
+            })),
+          );
+          updated.length = 0;
         }
 
         return { character: expectedCharacter, updated, skipped, failures: [] };
@@ -976,8 +937,16 @@ export function createTavernWorldbookManager(
   getContext: WorldbookManagerHost["getContext"],
   installationHost: Pick<
     InstallHost,
-    "updateBook" | "verifyBookSave" | "preflightRegex" | "updateRegex" | "regexRewriteWarning" | "withInstallLock"
+    | "updateBook"
+    | "verifyBookSave"
+    | "preflightRegex"
+    | "preflightScopedRegex"
+    | "applyScopedRegex"
+    | "updateRegex"
+    | "regexRewriteWarning"
+    | "withInstallLock"
   >,
+  toggleScopedBook?: ScopedBookToggle,
 ) {
   return createWorldbookManager({
     getContext,
@@ -988,9 +957,12 @@ export function createTavernWorldbookManager(
     getWorldbook: (name) => getWorldbook(name),
     updateWorldbookWith: installationHost.updateBook,
     verifyWorldbookSave: (name) => installationHost.verifyBookSave!(name),
+    toggleScopedBook,
     isCharacterTavernRegexesEnabled: resolveCharacterRegexEnabled,
     getTavernRegexes: (options) => getTavernRegexes(options),
     preflightRegex: installationHost.preflightRegex!,
+    preflightScopedRegex: installationHost.preflightScopedRegex,
+    applyScopedRegex: installationHost.applyScopedRegex,
     updateRegex: installationHost.updateRegex,
     regexRewriteWarning: (character, rows) => installationHost.regexRewriteWarning?.(character, rows) ?? null,
     withInstallLock: installationHost.withInstallLock!,
@@ -1008,6 +980,7 @@ export function dispatchWorldbookManagerAction(
     changes?: unknown;
     expectedCharacter?: unknown;
   },
+  checkOperation?: () => void,
 ): (() => unknown) | null {
   switch (type) {
     case "cw:wb-snapshot":
@@ -1015,7 +988,7 @@ export function dispatchWorldbookManagerAction(
     case "cw:wb-read-entry":
       return () => manager.readEntry(String(data.bookName ?? ""), typeof data.uid === "number" ? data.uid : Number.NaN);
     case "cw:wb-toggle":
-      return () => manager.toggleWorldbooks(data.changes);
+      return () => manager.toggleWorldbooks(data.changes, checkOperation);
     case "cw:regex-snapshot":
       return () => manager.snapshotRegexes();
     case "cw:regex-toggle":

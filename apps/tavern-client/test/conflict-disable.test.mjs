@@ -1492,3 +1492,200 @@ test("isIndex and isProtectedWorkshopRow recognize registry entries with empty n
   assert.equal(isIndex(registryRow), true);
   assert.equal(isProtectedWorkshopRow(registryRow), true);
 });
+
+const {
+  executePostInstallConflictDisables,
+  scopedWorldbookWrites,
+  buildRowFingerprints,
+  conflictWorldbookTargetKey,
+  projectWorldbook,
+} = await loadClient(
+  "conflict-disable-exec",
+  "conflict-disable",
+  "worldbook-host",
+  "host-entry-primitives",
+  "host-projection",
+);
+
+function nativeConflictFixture({
+  confirm = true,
+  editCurrent,
+  editSaved,
+  previewOnly = false,
+  staleHelper = false,
+} = {}) {
+  const location = "主世界书";
+  const original = {
+    uid: 1,
+    comment: "选中的原卡条目",
+    content: "原卡",
+    disable: false,
+    useProbability: false,
+    probability: 37,
+    plugin_field: { untouched: true },
+  };
+  const other = { uid: 2, comment: "无关条目", content: "已保存", disable: false, plugin_field: [1, 2] };
+  // TavernHelper presents the disabled probability switch as 100 percent.
+  const helperRow = (row) =>
+    projectWorldbook({ ...row, probability: row.useProbability === false ? 100 : row.probability });
+  const reviewed = {
+    entryKind: "worldbook",
+    location,
+    uid: 1,
+    entryName: original.comment,
+    ...buildRowFingerprints(helperRow(original)),
+  };
+  let current = { book_data: { keep: true }, entries: { 1: clone(original), 2: clone(other) } };
+  let saved = clone(current);
+  editCurrent?.(current);
+  editSaved?.(saved);
+  const prompts = [],
+    writes = [],
+    reads = [];
+  const adapter = scopedWorldbookWrites({
+    context: () => ({
+      loadWorldInfo: async () => {
+        reads.push("current");
+        return current;
+      },
+      saveWorldInfo: async (_name, next) => {
+        writes.push(clone(next));
+        current = clone(next);
+        saved = clone(next);
+      },
+      getRequestHeaders: () => ({}),
+      reloadWorldInfoEditor: () => {},
+    }),
+    request: async () => {
+      reads.push("saved");
+      return Response.json(saved);
+    },
+    confirm: async (_name, changes) => {
+      prompts.push(changes);
+      return confirm;
+    },
+  });
+  const state = {
+    character: "主角.png",
+    plan: [
+      {
+        ruleIndex: 0,
+        label: original.comment,
+        mode: "conflict",
+        status: previewOnly ? "already_disabled" : "will_disable",
+        entryKind: "worldbook",
+        matches: [{ entryKind: "worldbook", location, uid: 1, entryName: original.comment }],
+      },
+    ],
+    allowedTargets: new Map(previewOnly ? [] : [[conflictWorldbookTargetKey(location, 1), reviewed]]),
+    protectedRegexIds: new Set(),
+  };
+  const host = {
+    character: () => state.character,
+    book: async () =>
+      Object.values(current.entries).map((row) =>
+        helperRow(staleHelper && row.uid === 1 ? { ...row, content: original.content } : row),
+      ),
+    ...adapter,
+    verifyBookSave: () => assert.fail("scoped conflict disable must not preflight all rows"),
+    updateBook: () => assert.fail("do not fall back after scoped operation"),
+  };
+  return {
+    complete: () =>
+      executePostInstallConflictDisables(host, state, {
+        disableConflictTargets: previewOnly ? [] : [{ entryKind: "worldbook", location, uid: 1, ruleIndex: 0 }],
+      }),
+    prompts,
+    writes,
+    reads,
+    current: () => current,
+    saved: () => saved,
+  };
+}
+
+test("optional selected conflict disable reviews actual unrelated drafts and writes only the selected native bit", async () => {
+  const editCurrent = (book) => {
+    book.entries[2].content = "当前草稿";
+  };
+  const accepted = nativeConflictFixture({ editCurrent });
+  const savedBefore = clone(accepted.saved());
+  const complete = await accepted.complete();
+  assert.equal(complete.report[0].status, "disabled");
+  assert.deepEqual(complete.modifiedBooks, ["主世界书"]);
+  assert.equal(accepted.writes.length, 1);
+  assert.deepEqual(accepted.saved(), {
+    ...savedBefore,
+    entries: { ...savedBefore.entries, 1: { ...savedBefore.entries[1], disable: true } },
+  });
+  assert.deepEqual(
+    accepted.prompts[0].map(({ current, saved, result }) => ({ current, saved, result })),
+    [{ current: "当前草稿", saved: "已保存", result: "已保存" }],
+  );
+  const refused = nativeConflictFixture({ editCurrent, confirm: false });
+  const before = clone(refused.current());
+  const canceled = await refused.complete();
+  assert.equal(canceled.report[0].status, "not_disabled");
+  assert.equal(refused.writes.length, 0);
+  assert.deepEqual(refused.current(), before);
+});
+
+test("selected original conflict must preserve reviewed material; changed targets are skipped and never overwritten", async () => {
+  for (const edits of [
+    {
+      staleHelper: true,
+      editCurrent: (book) => {
+        book.entries[1].content = "实际原生正文已改变";
+      },
+      editSaved: (book) => {
+        book.entries[1].content = "实际原生正文已改变";
+      },
+    },
+    {
+      editCurrent: (book) => {
+        book.entries[1].content = "玩家已编辑";
+      },
+    },
+    {
+      editSaved: (book) => {
+        book.entries[3] = clone(book.entries[1]);
+      },
+    },
+  ]) {
+    const fixture = nativeConflictFixture(edits);
+    const result = await fixture.complete();
+    assert.equal(result.report[0].status, "not_disabled");
+    assert.equal(fixture.writes.length, 0);
+  }
+});
+
+test("unrelated native plugin field differences do not make the selected conflict unrecognizable", async () => {
+  const fixture = nativeConflictFixture({
+    editSaved: (book) => {
+      book.entries[1].plugin_field = { untouched: false };
+    },
+  });
+  assert.equal((await fixture.complete()).report[0].status, "disabled");
+  assert.equal(fixture.saved().entries[1].disable, true);
+  assert.deepEqual(fixture.saved().entries[1].plugin_field, { untouched: false });
+  assert.equal(fixture.prompts.length, 1); // User decides whether to use the saved field.
+});
+
+test("selected already-disabled requires durable bit evidence; unselected preview observation does not read or write host", async () => {
+  const close = (book) => {
+    book.entries[1].disable = true;
+  };
+  const liveOnly = nativeConflictFixture({ editCurrent: close });
+  assert.equal((await liveOnly.complete()).report[0].status, "disabled");
+  assert.equal(liveOnly.saved().entries[1].disable, true);
+  assert.equal(liveOnly.writes.length, 1);
+  const both = nativeConflictFixture({ editCurrent: close, editSaved: close });
+  assert.equal((await both.complete()).report[0].status, "already_disabled");
+  assert.equal(both.writes.length, 0);
+  assert.ok(both.reads.includes("saved"));
+  const info = nativeConflictFixture({ previewOnly: true });
+  const result = await info.complete();
+  assert.equal(result.report[0].status, "already_disabled");
+  assert.match(result.report[0].reason, /预览时显示/);
+  assert.equal(info.reads.length, 0);
+  assert.equal(info.writes.length, 0);
+});

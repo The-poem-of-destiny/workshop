@@ -134,7 +134,16 @@ test("uninstalling legacy character regex cleans its project from the disabled m
   assert.ok(instA && instB);
 
   // Uninstall proj-a: proj-b remains in the manifest entry.
+  const stale = await manager.preview({ action: "uninstall", instanceId: instA.instanceId });
+  const sharedManifest = books.get("主世界书")[1];
+  const contents = JSON.parse(sharedManifest.content.slice(MANIFEST.length));
+  contents.projects[0].entries[0].entryKey = "changed-while-reviewing";
+  sharedManifest.content = MANIFEST + JSON.stringify(contents);
+  await assert.rejects(manager.confirm(stale.previewId), /重新预览/);
+  assert.ok(regex.some((rule) => rule.id === "r-a"));
   const previewA = await manager.preview({ action: "uninstall", instanceId: instA.instanceId });
+  contents.projects[1].installedVersion = "2.1.0"; // Other project, same legacy registry row.
+  sharedManifest.content = MANIFEST + JSON.stringify(contents);
   await manager.confirm(previewA.previewId);
 
   assert.deepEqual(
@@ -146,6 +155,7 @@ test("uninstalling legacy character regex cleans its project from the disabled m
   assert.deepEqual(rowsAfterA[0], unrelatedEntry);
   assert.deepEqual(rowsAfterA[2], otherCharManifest);
   const updatedManifest = JSON.parse(rowsAfterA[1].content.slice(MANIFEST.length));
+  assert.equal(updatedManifest.projects[0].installedVersion, "2.1.0");
   assert.deepEqual(
     updatedManifest.projects.map((p) => p.projectId),
     ["proj-b"],

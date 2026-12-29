@@ -5,11 +5,12 @@ import type {
   InstallScan,
   InstallWriteOutcome,
 } from "@workshop/contracts/install";
-import { isRegExp } from "@workshop/domain";
-import { CharacterWriteConflict } from "./character-target.js";
+import { hasOwn, isRegExp } from "@workshop/domain";
+import { PACK_SLOTS } from "@workshop/domain/start-pack";
+import { CharacterWriteConflict, RegexWriteCancelled } from "./character-target.js";
 import { executePostInstallConflictDisables } from "./conflict-disable-exec.js";
 import { projectRegex, projectWorldbook } from "./host-projection.js";
-import { capture, discover } from "./install-discovery.js";
+import { discover } from "./install-discovery.js";
 import type { DiscoverOptions } from "./install-discovery-helpers.js";
 import {
   createAggregateError,
@@ -38,11 +39,15 @@ import {
 } from "./install-model.js";
 import { hasLegacyRegexManifestCleanup, plannedBookRows, touchedBookNames } from "./install-preview.js";
 import { InstallStorageError } from "./install-storage-error.js";
-import { writeExternalPackSlot } from "./pack-host.js";
+import { OpeningWriteCancelled } from "./opening-host.js";
+import { inspectExternalPackContainer, writeExternalPackSlot } from "./pack-host.js";
+import { cleanLegacyRegexManifestRows } from "./project-ownership.js";
 import { mergeRules, ruleIdentity, verifyRuleScope } from "./regex-identity.js";
+import { scopedRegexInputs } from "./regex-native-rows.js";
 import { pruneRemovedCrossProjectIndices, resolveDuplicateOverwriteCleanup } from "./unmanaged-duplicate.js";
 import { writeEntry } from "./workshop-yaml.js";
 import { worldbookFilenameError } from "./worldbook-filename.js";
+import { HostAppendCancelled } from "./worldbook-host.js";
 
 interface RecordChange {
   id: string;
@@ -509,45 +514,237 @@ function desiredStartPackContainer(plan: Plan, current: unknown) {
 function changesOpening(plan: Plan, fresh?: Snapshot) {
   if (plan.keepStart || plan.intent.action === "migrate") return false;
   if (fresh && (plan.start || plan.old?.start)) {
-    const desired = desiredStartPackContainer(plan, fresh.packs?.start ?? null);
-    return stable(fresh.packs?.start ?? null) !== stable(desired);
+    const live = inspectExternalPackContainer("start", fresh.packs?.start);
+    if (!live.ok) throw new Error(live.reason);
+    const key = PACK_SLOTS.start.idPrefix + (plan.intent.project?.id ?? plan.old!.instance.projectId);
+    return plan.start === null ? hasOwn(live.external, key) : stable(live.external[key]) !== stable(plan.start);
   }
   return stable(plan.old?.start ?? null) !== stable(plan.start);
 }
 
+function proposedBookRows(
+  plan: Plan,
+  fresh: Snapshot,
+  name: string,
+  cleanup: CleanupTargets,
+  owners: ReadonlySet<string>,
+) {
+  return pruneRemovedCrossProjectIndices(
+    plannedBookRows(
+      fresh,
+      plan.old,
+      plan.intent,
+      plan.result.target.worldbook,
+      plan.book,
+      name,
+      fresh.books.get(name) ?? [],
+      cleanup,
+    ),
+    name === plan.result.target.worldbook,
+    owners,
+  );
+}
+
+async function verifyBookPreflight(host: InstallHost, name: string, plan: Plan, unchanged: boolean, before: Row[]) {
+  if (unchanged && host.verifyBookProjectSave) {
+    const projectId = plan.intent.project?.id ?? plan.old!.instance.projectId;
+    if ((await host.verifyBookProjectSave(name, projectId, before)) === false)
+      throw new Error("无法核实该作品的世界书保存内容，请重新扫描。");
+  } else {
+    await host.verifyBookSave?.(name);
+  }
+}
+
 // Finish all available read-only checks before creating a book or persisting
 // any intent. The host callbacks still need their own last-moment checks.
-async function preflightChanges(host: InstallHost, plan: Plan, fresh: Snapshot, effectiveCleanup: CleanupTargets) {
+async function preflightChanges(
+  host: InstallHost,
+  plan: Plan,
+  fresh: Snapshot,
+  effectiveCleanup: CleanupTargets,
+  owners: ReadonlySet<string>,
+) {
   const { intent, old, result, book, regex } = plan;
+  let reviewedOpening: string | undefined;
   if (changesOpening(plan, fresh)) {
     requireOpeningWriter(host);
     const desired = desiredStartPackContainer(plan, fresh.packs?.start ?? null);
-    await host.preflightStart?.(fresh.packs?.start, desired);
-  } else if (plan.start && intent.action !== "migrate") {
-    await host.preflightStart?.(fresh.packs?.start, fresh.packs?.start);
+    reviewedOpening = (await host.preflightStart?.(fresh.packs?.start, desired)) || undefined;
+  } else if ((plan.start || old?.start) && intent.action !== "migrate") {
+    if (host.verifyStoredOpening)
+      await host.verifyStoredOpening(intent.project?.id ?? old!.instance.projectId, fresh.packs?.start);
+    else await host.preflightStart?.(fresh.packs?.start, fresh.packs?.start);
   }
   const moving = await verifyBookMove(host, plan, fresh);
   const touched = touchedBookNames(fresh, old, result.target.worldbook, book, effectiveCleanup);
+  const scopedReviews = new Map<string, string>();
   for (const name of touched) {
     if (name === moving?.source || name === moving?.target || !fresh.books.has(name)) continue;
-    await host.verifyBookSave?.(name);
+    const before = fresh.books.get(name)!;
+    const after = proposedBookRows(plan, fresh, name, effectiveCleanup, owners);
+    const unchanged = unchangedBookUpdate(plan, name, effectiveCleanup, owners) || stable(before) === stable(after);
+    // Keep proving actual unchanged installation contents for repeat receipts.
+    // A touched name with no selected entries or mutation needs no file-level check.
+    if (
+      unchanged &&
+      !(old?.instance.location.worldbook === name && old.book.length) &&
+      !(result.target.worldbook === name && book.length) &&
+      !effectiveCleanup.bookRowsByBook.get(name)?.length
+    )
+      continue;
+    if (
+      !unchanged &&
+      !moving &&
+      touched.length === 1 &&
+      (result.target.worldbook === name || old?.instance.location.worldbook === name) &&
+      ["install", "update", "uninstall"].includes(intent.action) &&
+      host.preflightScopedBook &&
+      host.applyScopedBook
+    ) {
+      const token = await host.preflightScopedBook(name, before, after);
+      if (token !== null) {
+        scopedReviews.set(name, token);
+        continue;
+      }
+    }
+    await verifyBookPreflight(host, name, plan, unchanged, before);
   }
+  let scopedRegexReview: (ReturnType<typeof scopedRegexInputs> & { token: string }) | null = null;
   if (!plan.keepRegex && intent.action !== "migrate" && (effectiveCleanup.regexRows.length || regex.length)) {
     const desired = mergeRules(fresh.regex, effectiveCleanup.regexRows, regex);
-    await host.preflightRegex?.(fresh.regex, desired);
+    if (host.preflightScopedRegex && host.applyScopedRegex) {
+      const scope = scopedRegexInputs(fresh, desired, regex);
+      const token = await host.preflightScopedRegex(scope.before, scope.after, scope.options);
+      if (token !== null) scopedRegexReview = copy({ ...scope, token });
+    }
+    if (scopedRegexReview === null) await host.preflightRegex?.(fresh.regex, desired);
   }
-  return { touched, moving };
+  return { touched, moving, scopedReviews, reviewedOpening, scopedRegexReview };
 }
 
-async function confirmSnapshot(host: InstallHost, plan: Plan, effectiveCleanup: CleanupTargets) {
+// A normal update intentionally preserves the player's enabled bit for a reused
+// rule. A change to that bit alone is not a changed replacement intent.
+function retainedEnableIds(plan: Plan) {
+  const ids = new Set<string>();
+  if (plan.intent.action !== "update" || plan.keepRegex) return ids;
+  for (const row of plan.old?.regex ?? []) {
+    if (!row.id) continue;
+    const prior = plan.old!.regex.filter((r) => r.id === row.id);
+    const next = plan.regex.filter((r) => r.id === row.id);
+    if (prior.length === 1 && next.length === 1 && prior[0]!.enabled === next[0]!.enabled) ids.add(row.id);
+  }
+  return ids;
+}
+
+function withoutRetainedEnable(rows: Row[], ids: ReadonlySet<string>) {
+  return rows.map((row) => {
+    if (!row.id || !ids.has(row.id)) return row;
+    const { enabled: _enabled, ...rest } = row;
+    return rest;
+  });
+}
+
+// Recompute the operation under the mutation lock, checking the reviewed
+// content, selected location and ownership rather than unrelated host state.
+function reviewedOperation(plan: Plan, cleanup: CleanupTargets, retainedEnable = new Set<string>()) {
+  const { old, result, snapshot, intent } = plan;
+  const projectId = intent.project?.id ?? old!.instance.projectId;
+  const affectedRecords = new Set([result.instanceId, ...cleanup.recordIds]);
+  const records = Object.entries(snapshot.records)
+    .filter(([id]) => affectedRecords.has(id))
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([id, record]) => [id, recordSignature(record)]);
+  const usesStart = !plan.keepStart && intent.action !== "migrate" && Boolean(plan.start || old?.start);
+  const container = usesStart ? inspectExternalPackContainer("start", snapshot.packs?.start) : undefined;
+  if (container && !container.ok) throw new Error(container.reason);
+  // Comparison evidence is the selected current/desired/baseline rows, not a
+  // re-parsed presentation string. Only the explicitly retained enable bit
+  // can change without altering the reviewed replacement.
+  const baseline = old?.comparison?.baseline;
+  const reviewedBaseline = baseline && { ...baseline, regex: withoutRetainedEnable(baseline.regex, retainedEnable) };
+  const touched = touchedBookNames(snapshot, old, result.target.worldbook, plan.book, cleanup).sort();
+  // Authorize the actual legacy claims being removed, never a rendered diff,
+  // its translated title, or other projects that share the registry entry.
+  const legacyClaims: unknown[] = [];
+  if (cleanup.manifestProjectId) {
+    for (const name of touched)
+      cleanLegacyRegexManifestRows(snapshot.books.get(name) ?? [], snapshot.character, old, cleanup, (uid, claim) =>
+        legacyClaims.push([name, uid, claim]),
+      );
+  }
+  // getTavernRegexes does not carry the native macro setting in the review rows.
+  const macroEvidence = [...new Set([...cleanup.regexRows, ...plan.regex].flatMap((row) => (row.id ? [row.id] : [])))]
+    .filter(
+      (id) =>
+        !retainedEnable.has(id) ||
+        plan.regex.some(
+          (row) =>
+            row.id === id && (typeof row.substitute_regex === "number" || typeof row.substituteRegex === "number"),
+        ),
+    )
+    .map((id) => [id, snapshot.regexSubstitutions?.[id]]);
+  return stable({
+    character: snapshot.character,
+    target: result.target,
+    instanceId: result.instanceId,
+    standaloneId: plan.standaloneId,
+    bindingCharacter: result.bindingCharacter,
+    old: old && [
+      old.instance.instanceId,
+      old.instance.location,
+      old.instance.version,
+      old.book,
+      plan.keepRegex || intent.action === "migrate" ? null : withoutRetainedEnable(old.regex, retainedEnable),
+      plan.keepStart || intent.action === "migrate" ? null : old.start,
+    ],
+    keep: [plan.keepRegex, plan.keepStart],
+    book: plan.book.map(({ uid: _uid, ...row }) => row),
+    regex: withoutRetainedEnable(plan.regex, retainedEnable),
+    regexRuleKeys: plan.regexRuleKeys,
+    start: plan.start,
+    currentSlot: container?.external[PACK_SLOTS.start.idPrefix + projectId],
+    touched,
+    cleanup: [
+      [...cleanup.bookRowsByBook].sort(([a], [b]) => a.localeCompare(b)),
+      withoutRetainedEnable(cleanup.regexRows, retainedEnable),
+      cleanup.regexRows.length ? cleanup.manifestProjectId : null,
+    ],
+    records,
+    legacyClaims,
+    macroEvidence,
+    reviewedBaseline,
+    duplicateCollisions: result.duplicateCollisions,
+  });
+}
+
+async function reconfirmPlan(
+  host: InstallHost,
+  reviewed: Plan,
+  refresh: () => Promise<Plan>,
+  options?: InstallConfirmOptions,
+) {
+  const cleanupFor = (plan: Plan) =>
+    resolveDuplicateOverwriteCleanup(plan, options, (reason) => new InstallWriteError("content_not_written", reason));
   try {
-    const fresh = await capture(host, plan.scopeWorldbooks);
-    if (plan.intent.action !== "migrate") verifyRuleScope(host, effectiveCleanup.regexRows, plan.regex, fresh);
-    const signature = (s: Snapshot) => stable({ ...s, globalRegexIds: undefined, books: [...s.books] });
-    if (signature(fresh) !== signature(plan.snapshot)) throw new Error("预览后内容或角色状态已改变，请重新查看 diff");
-    return fresh;
+    if (host.character() !== reviewed.snapshot.character) throw new Error("当前角色卡已切换，请重新预览");
+    const fresh = await refresh();
+    const previous = cleanupFor(reviewed);
+    if (reviewed.intent.action !== "migrate")
+      verifyRuleScope(host, previous.effectiveCleanup.regexRows, reviewed.regex, fresh.snapshot);
+    const cleanup = cleanupFor(fresh);
+    const retained =
+      host.preflightScopedRegex && host.applyScopedRegex ? retainedEnableIds(reviewed) : new Set<string>();
+    if (
+      reviewedOperation(reviewed, previous.effectiveCleanup, retained) !==
+      reviewedOperation(fresh, cleanup.effectiveCleanup, retained)
+    ) {
+      throw new Error("本次要改动的内容或归属已变化，请重新预览，核对具体条目后决定是否继续");
+    }
+    // Optional conflict closures have their own fingerprints and original
+    // selection. Never replace a player's selected target with a newly found one.
+    return { plan: { ...fresh, conflictPlanState: reviewed.conflictPlanState }, ...cleanup };
   } catch (error) {
-    throw new InstallWriteError("content_not_written", error);
+    throw error instanceof InstallWriteError ? error : new InstallWriteError("content_not_written", error);
   }
 }
 
@@ -555,12 +752,20 @@ const POST_WRITE_SCAN_SLICE_MS = 50;
 
 export async function applyPlan(
   host: InstallHost,
-  plan: Plan,
+  reviewed: Plan,
+  refresh: () => Promise<Plan>,
   checkCancelled: () => void,
   scan: (worldbooks: string[], discoverOptions?: DiscoverOptions) => Promise<InstallScan>,
   comparisons: Map<string, SessionComparison>,
   confirmOptions?: InstallConfirmOptions,
 ): Promise<InstallCompletion> {
+  const { plan, effectiveCleanup, optedInRowCount, optedInWorldbookOwners } = await reconfirmPlan(
+    host,
+    reviewed,
+    refresh,
+    confirmOptions,
+  );
+  const fresh = plan.snapshot;
   const finishWithConflicts = async (baseScan: InstallScan, scopeForRescan: string[]): Promise<InstallCompletion> => {
     const { report, modifiedBooks, modifiedRegex } = await executePostInstallConflictDisables(
       host,
@@ -584,13 +789,7 @@ export async function applyPlan(
       ...(report ? { conflictReport: report } : {}),
     };
   };
-  const { effectiveCleanup, optedInRowCount, optedInWorldbookOwners } = resolveDuplicateOverwriteCleanup(
-    plan,
-    confirmOptions,
-    (message) => new InstallWriteError("content_not_written", message),
-  );
-  const fresh = await confirmSnapshot(host, plan, effectiveCleanup);
-  const { old, intent, result, book, regex } = plan;
+  const { old, intent, result, regex } = plan;
   const target = result.target.worldbook;
 
   const checkContext = (reject?: (message: string) => never) => {
@@ -599,6 +798,10 @@ export async function applyPlan(
       if (reject) reject(message);
       throw new Error(message);
     }
+  };
+  const checkOperation = () => {
+    checkContext();
+    checkCancelled();
   };
   let writeOutcome: InstallWriteOutcome = "partial_write";
   let recordBeforeCompletion: RecordSet | undefined;
@@ -623,28 +826,74 @@ export async function applyPlan(
     try {
       await write();
     } catch (error) {
-      if (!replacementProposed && comparisonRejection && error === comparisonRejection) hostMayHaveWritten = before;
+      if (
+        error instanceof OpeningWriteCancelled ||
+        (!replacementProposed && comparisonRejection && error === comparisonRejection)
+      )
+        hostMayHaveWritten = before;
       throw error;
     }
   };
   let completedScan: InstallScan;
   let completedScope: string[];
   try {
-    checkContext();
-    checkCancelled();
+    checkOperation();
     // An unchanged cache is not proof of a prior successful disk write.
-    const { moving, touched } = await preflightChanges(host, plan, fresh, effectiveCleanup);
-    checkContext();
-    checkCancelled();
+    const { moving, touched, scopedReviews, reviewedOpening, scopedRegexReview } = await preflightChanges(
+      host,
+      plan,
+      fresh,
+      effectiveCleanup,
+      optedInWorldbookOwners,
+    );
+    checkOperation();
+    // Both native writers return a checked receipt. A false result or an
+    // explicit pre-write cancellation never authorizes a second writer.
+    const writeScoped = async (
+      run: () => Promise<boolean>,
+      unavailable: Error,
+      unwritten: new (...args: never[]) => Error,
+    ) => {
+      const previous = hostMayHaveWritten;
+      hostMayHaveWritten = true;
+      try {
+        if (!(await run())) throw unavailable;
+        return true;
+      } catch (error) {
+        if (error === unavailable || error instanceof unwritten) hostMayHaveWritten = previous;
+        throw error;
+      }
+    };
+    const applyReviewedRegex = async () => {
+      if (!scopedRegexReview) return false;
+      const { before, after, token, options } = scopedRegexReview;
+      const apply = host.applyScopedRegex;
+      if (!apply) throw new Error("角色正则保存方式已变化，请重新预览");
+      return writeScoped(
+        () =>
+          apply(
+            before,
+            after,
+            token,
+            () => {
+              checkOperation();
+              verifyRuleScope(host, effectiveCleanup.regexRows, regex);
+            },
+            options,
+          ),
+        new RegexWriteCancelled("未能核实本次角色正则写入，请重新预览"),
+        RegexWriteCancelled,
+      );
+    };
     if (alreadyApplied(plan, fresh, optedInRowCount)) {
+      await applyReviewedRegex();
       const finalScan = await scan(plan.scopeWorldbooks, { sliceBudgetMs: POST_WRITE_SCAN_SLICE_MS });
       verifyCompletion(plan, finalScan);
       completedScan = finalScan;
       completedScope = plan.scopeWorldbooks;
     } else {
       if (!plan.standaloneId) recordBeforeCompletion = await persistPending(host, plan, fresh);
-      checkContext();
-      checkCancelled();
+      checkOperation();
       if (target && !fresh.names.includes(target)) {
         if (host.names().includes(target)) throw new Error("新建世界书名称已存在，请重新预览");
         await writeHost(async () => {
@@ -656,25 +905,32 @@ export async function applyPlan(
       // TH performs GET -> updater -> unconditional replace; external edits after the
       // updater and before persistence cannot be prevented by this API. Re-read detects
       // divergent saved results but cannot recover an already overwritten external edit.
+      const applyReviewedAppend = async (name: string, before: Row[], desired: Row[]) => {
+        const reviewed = scopedReviews.get(name);
+        if (reviewed === undefined) return false;
+        const append = host.applyScopedBook;
+        if (!append) throw new Error("世界书操作方式已变化，请重新预览");
+        return writeScoped(
+          () => append(name, before, desired, reviewed, checkOperation),
+          new Error("世界书操作方式已变化，请重新预览"),
+          HostAppendCancelled,
+        );
+      };
       const applyBooks = async () => {
         let savedDestination: string | undefined;
         for (const name of touched) {
           if (name === moving?.source) {
             await recheckMove(host, moving, savedDestination);
           }
-          checkContext();
-          checkCancelled();
+          checkOperation();
           const before = fresh.books.get(name) ?? [];
-          const desired = pruneRemovedCrossProjectIndices(
-            plannedBookRows(fresh, old, intent, target, book, name, before, effectiveCleanup),
-            name === target,
-            optedInWorldbookOwners,
-          );
+          const desired = proposedBookRows(plan, fresh, name, effectiveCleanup, optedInWorldbookOwners);
           if (
             unchangedBookUpdate(plan, name, effectiveCleanup, optedInWorldbookOwners) ||
             stable(before) === stable(desired)
           )
             continue;
+          if (await applyReviewedAppend(name, before, desired)) continue;
           let lostReceipt = false;
           try {
             await writeHost(() =>
@@ -703,6 +959,7 @@ export async function applyPlan(
         if (plan.keepRegex || !(effectiveCleanup.regexRows.length || regex.length)) return;
         checkContext();
         const desiredRegex = mergeRules(fresh.regex, effectiveCleanup.regexRows, regex);
+        if (await applyReviewedRegex()) return;
         if (stable(desiredRegex) === stable(fresh.regex)) return;
         await writeHost(() =>
           host.updateRegex((rows) => {
@@ -736,14 +993,33 @@ export async function applyPlan(
         let desiredAfter: unknown;
         checkContext();
         await writeHost(() =>
-          updatePack.call(host, "start", (current) => {
-            checkContext(rejectComparison);
-            if (stable(current ?? null) !== stable(expectedBefore)) rejectComparison("角色开局设定已改变，请重新预览");
-            desiredAfter = desiredStartPackContainer(plan, current);
-            return propose(desiredAfter);
-          }),
+          updatePack.call(
+            host,
+            "start",
+            (current) => {
+              checkContext(rejectComparison);
+              const key = PACK_SLOTS.start.idPrefix + (intent.project?.id ?? old!.instance.projectId);
+              const reviewed = inspectExternalPackContainer("start", expectedBefore);
+              const live = inspectExternalPackContainer("start", current);
+              if (!reviewed.ok || !live.ok || stable(reviewed.external[key]) !== stable(live.external[key]))
+                rejectComparison("所选开局设定已改变，请重新预览");
+              desiredAfter = desiredStartPackContainer(plan, current);
+              return propose(desiredAfter);
+            },
+            {
+              reviewed: reviewedOpening,
+              checkOperation,
+            },
+          ),
         );
-        if (stable(packs.call(host).start ?? null) !== stable(desiredAfter))
+        const resultContainer = inspectExternalPackContainer("start", packs.call(host).start);
+        const expectedContainer = inspectExternalPackContainer("start", desiredAfter);
+        const key = PACK_SLOTS.start.idPrefix + (intent.project?.id ?? old!.instance.projectId);
+        if (
+          !resultContainer.ok ||
+          !expectedContainer.ok ||
+          stable(resultContainer.external[key]) !== stable(expectedContainer.external[key])
+        )
           throw new Error("状态未知：角色开局设定写入后重读不一致，请重新扫描");
       }
       if (host.character() !== fresh.character) throw new Error("角色已改变，请重新扫描");

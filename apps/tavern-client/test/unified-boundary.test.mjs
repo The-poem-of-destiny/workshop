@@ -3,8 +3,8 @@ import test from "node:test";
 import { worldbook as persistBook, regex as persistRegex, rawRegex } from "./host-fixture.mjs";
 import { loadClient } from "./load-client.mjs";
 
-const { createInstallManager } = await loadClient("install");
-const { characterRegexHost } = await loadClient("regex-host");
+// Bundle the real host adapter and install manager together, like the production client.
+const { createInstallManager, characterRegexHost } = await loadClient("install", "regex-host");
 
 const clone = (value) => structuredClone(value);
 
@@ -15,11 +15,13 @@ function makeHarness(options = {}) {
     books: { A: [], B: [] },
     regex: [],
     rawRegex: null,
+    savedRegex: null,
+    regexWrites: 0,
+    reviews: [],
     globalRegexIds: [],
     packs: { start: { user: { custom: true }, external: {} } },
     records: {},
     bindings: { primary: "A", additional: [] },
-    editorField: null,
   };
   const nextUuid = () => {
     const n = (++seq).toString(16).padStart(12, "0");
@@ -42,6 +44,8 @@ function makeHarness(options = {}) {
             getRequestHeaders: () => ({ "X-CSRF-Token": "test" }),
             async writeExtensionFieldBulk(_avatars, _field, rows) {
               state.rawRegex = clone(rows);
+              if (state.savedRegex !== null) state.savedRegex = clone(rows);
+              state.regexWrites++;
               state.regex = rows.map((r) =>
                 persistRegex({
                   id: r.id,
@@ -63,16 +67,20 @@ function makeHarness(options = {}) {
                   max_depth: r.maxDepth ?? null,
                 }),
               );
+              await state.afterNativeWrite?.();
               return { updated: [state.character], failed: [], skipped: [] };
             },
           };
         },
-        request: async () =>
+        request: async (_url, init) =>
           Response.json({
-            avatar: state.character,
-            data: { extensions: { regex_scripts: state.rawRegex ?? state.regex.map(rawRegex) } },
+            avatar: JSON.parse(init.body).avatar_url,
+            data: { extensions: { regex_scripts: state.savedRegex ?? state.rawRegex ?? state.regex.map(rawRegex) } },
           }),
-        editor: () => state.editorField,
+        confirm: async (_subject, diffs) => {
+          state.reviews.push(clone(diffs));
+          return state.approveReview ?? true;
+        },
       }
     : undefined;
 
@@ -99,6 +107,15 @@ function makeHarness(options = {}) {
     book: async (name) => clone(state.books[name] ?? []),
     verifyBookSave: async () => true,
     ...regexAdapter,
+    ...(nativeIo
+      ? {
+          preflightScopedRegex: async (...args) => {
+            const review = await regexAdapter.preflightScopedRegex(...args);
+            await state.afterPreflight?.(review);
+            return review;
+          },
+        }
+      : {}),
     packs: () => clone(state.packs),
     updateBook: async (name, updater) => {
       state.books[name] = updater(clone(state.books[name] ?? [])).map(persistBook);
@@ -677,4 +694,235 @@ test("start installs repair corrupt slots, preserve nonstandard keys and reject 
     }),
     /开局设定存储区异常/,
   );
+});
+
+test("installation uses verified scoped receipt: latest unrelated enabled and native options survive but new rule body reaches disk", async () => {
+  for (const phase of ["after-preview", "after-preflight"]) {
+    const { state, manager } = makeHarness({ nativeRegex: true });
+    const project = { id: "scope-regex", version: "1", title: "范围测试", regexKeys: ["a".repeat(32)] };
+    const files = (replaceString) => ({
+      regex: JSON.stringify([{ id: "r", scriptName: "规则", findRegex: "x", replaceString }]),
+    });
+    const intent = { action: "install", project, files: files("old"), regexKeys: ["a".repeat(32)] };
+    const installed = await manager.preview(intent);
+    await manager.confirm(installed.previewId);
+    const owned = state.rawRegex[0].id;
+    const external = persistRegex({
+      id: "external",
+      script_name: "本地条目",
+      enabled: true,
+      find_regex: "z",
+      replace_string: "keep",
+    });
+    state.regex.unshift(external);
+    state.rawRegex.unshift({ ...rawRegex(external), custom: { plugin: true }, substituteRegex: 2 });
+    state.savedRegex = clone(state.rawRegex);
+    const update = await manager.preview({
+      action: "update",
+      instanceId: installed.instanceId,
+      project: { ...project, version: "2" },
+      files: files("new"),
+    });
+    const edit = () => {
+      const row = state.rawRegex.find((r) => r.id === owned);
+      row.disabled = true;
+      row.external = { unknown: true };
+      state.regex.find((r) => r.id === owned).enabled = false;
+      const newcomer = persistRegex({
+        id: "new-local",
+        script_name: "刚新增",
+        enabled: true,
+        find_regex: "l",
+        replace_string: "saved",
+      });
+      state.rawRegex.push(rawRegex(newcomer));
+      state.regex.push(newcomer);
+      state.savedRegex = clone(state.rawRegex);
+    };
+    if (phase === "after-preview") edit();
+    else state.afterPreflight = edit;
+    await manager.confirm(update.previewId);
+    assert.equal(state.regexWrites, 2);
+    assert.deepEqual(
+      state.savedRegex.map((r) => r.id),
+      ["external", owned, "new-local"],
+    );
+    const result = state.savedRegex.find((r) => r.id === owned);
+    assert.equal(result.replaceString, "new");
+    assert.equal(result.disabled, true);
+    assert.deepEqual(result.external, { unknown: true });
+    assert.deepEqual(state.savedRegex[0].custom, { plugin: true });
+    assert.equal(state.savedRegex[0].substituteRegex, 2);
+    assert.equal(state.reviews.length, 0);
+  }
+});
+
+test("installation offers actual live/saved/raw result values; declining current field differences writes zero, approval saves chosen values", async () => {
+  for (const approve of [false, true]) {
+    const { state, manager } = makeHarness({ nativeRegex: true });
+    const project = { id: "dirty-regex", version: "1", title: "差异测试", regexKeys: ["a".repeat(32)] };
+    const files = (value) => ({
+      regex: JSON.stringify([{ id: "r", scriptName: "规则", findRegex: "x", replaceString: value }]),
+    });
+    const initial = await manager.preview({ action: "install", project, files: files("old") });
+    await manager.confirm(initial.previewId);
+    const local = persistRegex({
+      id: "player",
+      script_name: "玩家额外规则",
+      enabled: true,
+      find_regex: "x",
+      replace_string: "saved text",
+    });
+    state.regex.push(local);
+    state.rawRegex.push(rawRegex(local));
+    state.savedRegex = clone(state.rawRegex);
+    state.rawRegex[1].replaceString = "live edit";
+    state.regex[1].replace_string = "live edit";
+    state.approveReview = approve;
+    const next = await manager.preview({
+      action: "update",
+      instanceId: initial.instanceId,
+      project: { ...project, version: "2" },
+      files: files("new"),
+    });
+    if (approve) await manager.confirm(next.previewId);
+    else await assert.rejects(manager.confirm(next.previewId), /取消正则/);
+    assert.ok(state.reviews.length >= 1);
+    assert.ok(
+      state.reviews[0].some(
+        (d) =>
+          d.item.includes("玩家额外规则") &&
+          d.field === "替换文本" &&
+          d.current === "live edit" &&
+          d.saved === "saved text" &&
+          d.result === "saved text",
+      ),
+    );
+    assert.equal(state.regexWrites, approve ? 2 : 1);
+    assert.equal(state.savedRegex[0].replaceString, approve ? "new" : "old");
+    assert.equal(state.rawRegex[1].replaceString, approve ? "saved text" : "live edit");
+  }
+});
+
+test("scope-aware confirmation still refuses a changed selected rule body after review", async () => {
+  const { state, manager } = makeHarness({ nativeRegex: true });
+  const project = { id: "scope-body", title: "规则正文", version: "1", regexKeys: ["d".repeat(32)] };
+  const files = (v) => ({ regex: JSON.stringify([{ id: "r", scriptName: "规则", findRegex: "x", replaceString: v }]) });
+  const initial = await manager.preview({ action: "install", project, files: files("old") });
+  await manager.confirm(initial.previewId);
+  const next = await manager.preview({
+    action: "update",
+    instanceId: initial.instanceId,
+    project: { ...project, version: "2" },
+    files: files("new"),
+  });
+  state.rawRegex[0].replaceString = "玩家新正文";
+  state.regex[0].replace_string = "玩家新正文";
+  await assert.rejects(manager.confirm(next.previewId), /重新预览/);
+  assert.equal(state.regexWrites, 1);
+  assert.equal(state.rawRegex[0].replaceString, "玩家新正文");
+});
+
+test("installation preserves author's explicit macro intent even when preview macro matches and changes before write; omitted mode retains latest", async () => {
+  for (const explicit of [true, false]) {
+    const { state, manager } = makeHarness({ nativeRegex: true });
+    const project = { id: "scope-macro", title: "宏参数", version: "1", regexKeys: ["b".repeat(32)] };
+    const files = (v, mode) => ({
+      regex: JSON.stringify([
+        {
+          id: "r",
+          scriptName: "规则",
+          findRegex: "x",
+          replaceString: v,
+          ...(mode === undefined ? {} : { substituteRegex: mode }),
+        },
+      ]),
+    });
+    const initial = await manager.preview({ action: "install", project, files: files("old", 1) });
+    await manager.confirm(initial.previewId);
+    const next = await manager.preview({
+      action: "update",
+      instanceId: initial.instanceId,
+      project: { ...project, version: "2" },
+      files: files("new", explicit ? 1 : undefined),
+    });
+    state.savedRegex = clone(state.rawRegex);
+    state.afterPreflight = () => {
+      state.rawRegex[0].substituteRegex = 2;
+      state.savedRegex[0].substituteRegex = 2;
+    };
+    await manager.confirm(next.previewId);
+    assert.equal(state.savedRegex[0].replaceString, "new");
+    assert.equal(state.savedRegex[0].substituteRegex, explicit ? 1 : 2);
+    assert.equal(state.reviews.length, explicit ? 1 : 0);
+    if (explicit)
+      assert.ok(
+        state.reviews[0].some((d) => d.field === "宏替换" && d.current === 2 && d.saved === 2 && d.result === 1),
+      );
+  }
+});
+
+test("installed journaled regex update keeps pending receipt and reports uncertain write after switching to an invalid card name", async () => {
+  const { state, manager } = makeHarness({ nativeRegex: true });
+  const project = { id: "regex-after-post", title: "旧安装记账", version: "1", regexKeys: ["e".repeat(32)] };
+  const files = (value) => ({
+    regex: JSON.stringify([{ id: "r", scriptName: "规则", findRegex: "x", replaceString: value }]),
+  });
+  const first = await manager.preview({ action: "install", project, files: files("old") });
+  await manager.confirm(first.previewId);
+  const instance = (await manager.scan()).instances[0];
+  // Installed releases from before journal-free regexes kept a durable record.
+  state.records[instance.instanceId] = {
+    instance: clone(instance),
+    baseline: { book: [], regex: clone(state.regex), start: null },
+  };
+  const next = await manager.preview({
+    action: "update",
+    instanceId: instance.instanceId,
+    project: { ...project, version: "2" },
+    files: files("new"),
+  });
+  state.savedRegex = clone(state.rawRegex);
+  state.afterNativeWrite = () => {
+    state.character = "invalid.jpg";
+  };
+  await assert.rejects(manager.confirm(next.previewId), (error) => {
+    assert.equal(error.writeOutcome, "partial_write");
+    return true;
+  });
+  assert.equal(state.regexWrites, 2);
+  assert.equal(state.savedRegex[0].replaceString, "new");
+  assert.ok(
+    Object.values(state.records).some((r) => r.pending),
+    "journaled in-flight record must survive an unverified post-write receipt",
+  );
+});
+
+test("journaled regex update cancelled during final local field review restores pending record only before any write", async () => {
+  const { state, manager } = makeHarness({ nativeRegex: true });
+  const project = { id: "regex-before-post", title: "旧记录", version: "1", regexKeys: ["e".repeat(32)] };
+  const files = (v) => ({ regex: JSON.stringify([{ id: "r", scriptName: "规则", findRegex: "x", replaceString: v }]) });
+  const first = await manager.preview({ action: "install", project, files: files("old") });
+  await manager.confirm(first.previewId);
+  const instance = (await manager.scan()).instances[0];
+  const original = { instance: clone(instance), baseline: { book: [], regex: clone(state.regex), start: null } };
+  state.records[instance.instanceId] = clone(original);
+  const next = await manager.preview({
+    action: "update",
+    instanceId: instance.instanceId,
+    project: { ...project, version: "2" },
+    files: files("new"),
+  });
+  state.savedRegex = clone(state.rawRegex);
+  state.afterPreflight = () => {
+    state.rawRegex[0].external = { myUnsaved: true };
+    state.approveReview = false;
+  };
+  await assert.rejects(manager.confirm(next.previewId), (error) => {
+    assert.equal(error.writeOutcome, "content_not_written");
+    return true;
+  });
+  assert.equal(state.regexWrites, 1);
+  assert.deepEqual(state.records[instance.instanceId], original);
+  assert.equal(state.savedRegex[0].replaceString, "old");
 });

@@ -5,6 +5,11 @@ import type {
   InstallPreview,
   InstallScan,
 } from "@workshop/contracts/install";
+import type {
+  WorldbookToggleChange,
+  WorldbookToggleSkippedItem,
+  WorldbookToggleUpdatedItem,
+} from "@workshop/contracts/worldbook-manager";
 import { cloneValue, isRegExp } from "@workshop/domain";
 import { extractStartPackEntries, type PackKind, type StartContentPack } from "@workshop/domain/start-pack";
 import type { ConflictPlanState } from "./conflict-disable.js";
@@ -207,6 +212,22 @@ export function isRow(value: unknown): value is Row {
   }
   return true;
 }
+// A manager toggle and an author-specified macro mode are explicit requirements,
+// including when the reviewed visible value already looks correct.
+export type ScopedRegexOptions = { enabledIds?: readonly string[]; substituteIds?: readonly string[] };
+
+export type ScopedConflictDisable = (
+  name: string,
+  readRows: () => Promise<Row[]>,
+  select: (rows: Row[]) => WorldbookToggleChange[],
+  checkOperation?: () => void,
+) => Promise<{
+  updated: WorldbookToggleUpdatedItem[];
+  skipped: WorldbookToggleSkippedItem[];
+  saved: boolean;
+  changedUids: ReadonlySet<number>;
+} | null>;
+
 export interface InstallHost {
   character(): string | null;
   names(): string[];
@@ -214,20 +235,39 @@ export interface InstallHost {
   book(name: string): Promise<Row[]>;
   // True only when the raw cache agrees with a fresh server read. Unsupported hosts return false.
   verifyBookSave?(name: string): Promise<boolean>;
+  verifyBookProjectSave?(name: string, projectId: string, expected: Row[]): Promise<boolean | undefined>;
   regex(): Row[];
   regexSubstitutions?(character: string): Record<string, number> | undefined;
   preflightRegex?(before: Row[], after: Row[]): Promise<void>;
+  preflightScopedRegex?(before: Row[], after: Row[], options?: ScopedRegexOptions): Promise<string | null>;
+  applyScopedRegex?(
+    before: Row[],
+    after: Row[],
+    reviewed: string,
+    checkContext?: () => void,
+    options?: ScopedRegexOptions,
+  ): Promise<boolean>;
   globalRegexIds?(): string[];
   regexRewriteWarning?(character: string | null, rows: readonly Row[]): string | null;
   packs?(): Partial<Record<PackKind, unknown>>;
+  preflightScopedBook?(name: string, before: Row[], after: Row[]): Promise<string | null>;
+  applyScopedBook?(
+    name: string,
+    before: Row[],
+    after: Row[],
+    reviewed: string,
+    checkContextAndCancelled?: () => void,
+  ): Promise<boolean>;
   updateBook(name: string, update: (rows: Row[]) => Row[]): Promise<unknown>;
   disableBookEntries?(name: string, select: (rows: Row[]) => ReadonlySet<number>): Promise<void>;
+  disableScopedBookConflicts?: ScopedConflictDisable;
   updateRegex(update: (rows: Row[]) => Row[]): Promise<unknown>;
-  preflightStart?(before: unknown, after: unknown, options?: { allowReset?: boolean }): Promise<void>;
+  preflightStart?(before: unknown, after: unknown, options?: { allowReset?: boolean }): Promise<string | undefined>;
+  verifyStoredOpening?(projectId: string, expected: unknown): Promise<void>;
   updatePack?(
     kind: PackKind,
     update: (current: unknown) => unknown,
-    options?: { allowReset?: boolean },
+    options?: { allowReset?: boolean; reviewed?: string; checkOperation?: () => void },
   ): Promise<unknown>;
   createBook(name: string): Promise<unknown>;
   records(): Record<string, RecordSet>;

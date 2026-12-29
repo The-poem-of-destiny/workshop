@@ -3,8 +3,15 @@ import test from "node:test";
 import { rawRegex, regex, worldbook } from "./host-fixture.mjs";
 import { loadClient } from "./load-client.mjs";
 
-const { createWorldbookManager, disableNativeBookEntries, characterRegexHost, entryIdentity, MANIFEST, REGEX_RECORD } =
-  await loadClient("worldbook-manager", "regex-host", "workshop-yaml", "install-model");
+const {
+  createWorldbookManager,
+  disableNativeBookEntries,
+  characterRegexHost,
+  entryIdentity,
+  MANIFEST,
+  REGEX_RECORD,
+  scopedWorldbookWrites,
+} = await loadClient("worldbook-manager", "regex-host", "workshop-yaml", "install-model", "worldbook-host");
 
 function makeBaseHost(overrides = {}) {
   const lockCalls = [];
@@ -466,6 +473,8 @@ test("toggleCharacterRegexes preserves native raw fields, skips name mismatches,
       "other.png": { extensions: { regex_scripts: [] } },
     },
     writes: [],
+    reviews: [],
+    approve: true,
   };
 
   const getContext = () => ({
@@ -482,6 +491,7 @@ test("toggleCharacterRegexes preserves native raw fields, skips name mismatches,
         const updated = rows.find((r) => r.id === item.id);
         return updated ? { ...item, enabled: !updated.disabled } : item;
       });
+      await state.afterNativeWrite?.();
       return { updated: avatars, failed: [], skipped: [] };
     },
   });
@@ -493,6 +503,10 @@ test("toggleCharacterRegexes preserves native raw fields, skips name mismatches,
     },
     {
       context: getContext,
+      confirm: async (_subject, diffs) => {
+        state.reviews.push(structuredClone(diffs));
+        return state.approve;
+      },
       request: async (_url, init) => {
         const { avatar_url } = JSON.parse(String(init.body));
         return Response.json({ avatar: avatar_url, data: state.disk[avatar_url] });
@@ -505,6 +519,19 @@ test("toggleCharacterRegexes preserves native raw fields, skips name mismatches,
       getContext,
       getTavernRegexes: (options) => structuredClone(options.type === "character" ? state.visible : state.global),
       preflightRegex: regexHost.preflightRegex,
+      preflightScopedRegex: async (before, after, options) => {
+        const token = await regexHost.preflightScopedRegex(before, after, options);
+        // A current, saved edit to the same selected rule's body must not
+        // overwrite it when the player is only requesting a toggle.
+        for (const row of [
+          state.cards[0].data.extensions.regex_scripts[0],
+          state.disk["hero.png"].extensions.regex_scripts[0],
+        ])
+          row.replaceString = "玩家刚保存的新正文";
+        state.visible[0].replace_string = "玩家刚保存的新正文";
+        return token;
+      },
+      applyScopedRegex: regexHost.applyScopedRegex,
       updateRegex: regexHost.updateRegex,
     },
   });
@@ -523,9 +550,61 @@ test("toggleCharacterRegexes preserves native raw fields, skips name mismatches,
   assert.equal(state.writes.length, 1);
   assert.deepEqual(state.writes[0].avatars, ["hero.png"]);
   assert.equal(state.disk["hero.png"].extensions.regex_scripts[0].disabled, true);
+  assert.equal(state.disk["hero.png"].extensions.regex_scripts[0].replaceString, "玩家刚保存的新正文");
   assert.equal(state.disk["hero.png"].extensions.regex_scripts[0].substituteRegex, 2);
   assert.deepEqual(state.disk["hero.png"].extensions.regex_scripts[0].customExtra, { keep: 1 });
   assert.equal(state.global[0].enabled, true);
+
+  // Cache already shows the requested OFF state, but disk still has ON.
+  // The actual discrepancy is reviewed; a no-op UI request cannot claim a save.
+  state.disk["hero.png"].extensions.regex_scripts[0].disabled = false;
+  state.approve = false;
+  await assert.rejects(
+    manager.toggleCharacterRegexes("hero.png", [{ id: "r1", expectedName: "规则一", enabled: false }]),
+    /取消正则/,
+  );
+  assert.equal(state.writes.length, 1);
+  assert.equal(state.disk["hero.png"].extensions.regex_scripts[0].disabled, false);
+  assert.ok(
+    state.reviews
+      .at(-1)
+      .some(
+        (d) =>
+          d.current === true &&
+          d.saved === false &&
+          d.result === true &&
+          d.field === "规则状态" &&
+          d.display?.current === "已停用" &&
+          d.display?.saved === "已启用" &&
+          d.display?.result === "已停用",
+      ),
+  );
+  state.approve = true;
+  await manager.toggleCharacterRegexes("hero.png", [{ id: "r1", expectedName: "规则一", enabled: false }]);
+  assert.equal(state.writes.length, 2);
+  assert.equal(state.disk["hero.png"].extensions.regex_scripts[0].disabled, true);
+  // The selected value is now proven on both sides. An unrelated unsaved edit
+  // must not prompt or force writing the entire list for a repeat request.
+  state.cards[0].data.extensions.regex_scripts[1].replaceString = "未保存的其他正文";
+  state.visible[1].replace_string = "未保存的其他正文";
+  const reviews = state.reviews.length;
+  await manager.toggleCharacterRegexes("hero.png", [{ id: "r1", expectedName: "规则一", enabled: false }]);
+  assert.equal(state.reviews.length, reviews);
+  assert.equal(state.writes.length, 2);
+  assert.equal(state.cards[0].data.extensions.regex_scripts[1].replaceString, "未保存的其他正文");
+
+  // The real save can have happened even if the user switches to an unsafe
+  // filename while the native response is in flight. Do not report an updated item.
+  state.afterNativeWrite = () => {
+    state.characterId = 1;
+    state.cards[1].avatar = "invalid.jpg";
+  };
+  await assert.rejects(
+    manager.toggleCharacterRegexes("hero.png", [{ id: "r1", expectedName: "规则一", enabled: true }]),
+    /原文件名/,
+  );
+  assert.equal(state.writes.length, 3);
+  assert.equal(state.disk["hero.png"].extensions.regex_scripts[0].disabled, false);
 
   // 2. Character switch protection: reject immediately when current card != expectedCharacter.
   state.characterId = 1;
@@ -533,7 +612,7 @@ test("toggleCharacterRegexes preserves native raw fields, skips name mismatches,
     () => manager.toggleCharacterRegexes("hero.png", [{ id: "r1", expectedName: "规则一", enabled: true }]),
     /角色卡已切换/,
   );
-  assert.equal(state.writes.length, 1);
+  assert.equal(state.writes.length, 3);
 });
 
 test("parseExactUid prevents empty/whitespace uid from matching uid 0 across native toggle, fallback toggle, and readEntry", async () => {
@@ -1061,4 +1140,274 @@ test("worldbook-manager blocks toggling internal Workshop system rows/regexes wh
   assert.match(rxRes.skipped[0].reason, /内部系统正则不允许切换/);
   assert.equal(charRegexes[0].enabled, false);
   assert.equal(charRegexes[1].enabled, false);
+});
+
+function scopedToggleFixture(current, saved, confirm = async () => true, persists = true, onRead = () => {}) {
+  let cache = structuredClone(current),
+    disk = structuredClone(saved);
+  let writes = 0,
+    reloads = 0;
+  const prompts = [];
+  const context = {
+    loadWorldInfo: async () => cache,
+    saveWorldInfo: async (_name, next) => {
+      writes++;
+      cache = structuredClone(next);
+      if (persists) disk = structuredClone(next);
+    },
+    getRequestHeaders: () => ({}),
+    reloadWorldInfoEditor: () => {
+      reloads++;
+    },
+  };
+  const adapter = scopedWorldbookWrites({
+    context: () => context,
+    request: async () => {
+      onRead(cache, writes, disk);
+      return Response.json(disk);
+    },
+    confirm: async (_name, changes, operation) => {
+      prompts.push({ changes, operation });
+      return confirm();
+    },
+  });
+  const { host } = makeBaseHost({
+    context,
+    hostOverrides: {
+      toggleScopedBook: adapter.toggleScopedBook,
+      verifyWorldbookSave: async () => assert.fail("Do not use whole-book verification on a scoped toggle"),
+    },
+  });
+  return {
+    manager: createWorldbookManager(host),
+    prompts,
+    current: () => cache,
+    saved: () => disk,
+    writes: () => writes,
+    reloads: () => reloads,
+  };
+}
+
+test("legacy native toggle keeps historical disable coercion and raw book shape; scoped proof still rejects ambiguous types", async () => {
+  const original = {
+    metadata: { native: true },
+    entries: {
+      1: { uid: 1, comment: "Selected", disable: 1, extra: { opaque: { value: 7 } } },
+      2: { uid: 2, comment: "Other", disable: 0 },
+      oldHostPlaceholder: null,
+    },
+  };
+  let cache = structuredClone(original),
+    disk = structuredClone(original),
+    writes = 0,
+    verified = 0;
+  const { host } = makeBaseHost({
+    context: {
+      loadWorldInfo: async () => cache,
+      saveWorldInfo: async (_name, value, immediately) => {
+        assert.equal(immediately, true);
+        writes++;
+        cache = structuredClone(value);
+        disk = structuredClone(value);
+      },
+    },
+    hostOverrides: {
+      verifyWorldbookSave: async () => {
+        verified++;
+        return JSON.stringify(cache) === JSON.stringify(disk);
+      },
+    },
+  });
+  const manager = createWorldbookManager(host);
+  const change = (enabled) => [{ bookName: "PrimaryBook", uid: 1, expectedName: "Selected", enabled }];
+  const already = await manager.toggleWorldbooks(change(false));
+  assert.equal(already.updated.length, 1);
+  assert.equal(writes, 0);
+  assert.equal(verified, 1);
+  assert.deepEqual(cache, original);
+  const flipped = await manager.toggleWorldbooks(change(true));
+  assert.equal(flipped.updated.length, 1);
+  assert.equal(writes, 1);
+  assert.equal(verified, 3);
+  assert.deepEqual(cache, {
+    ...original,
+    entries: { ...original.entries, 1: { ...original.entries[1], disable: false } },
+  });
+  const validNative = { entries: { 1: original.entries[1], 2: original.entries[2] } };
+  const scoped = scopedToggleFixture(validNative, validNative);
+  const strict = await scoped.manager.toggleWorldbooks(change(true));
+  assert.equal(strict.updated.length, 0);
+  assert.match(strict.skipped[0].reason, /启用状态无法核实/);
+  assert.equal(scoped.writes(), 0);
+  assert.deepEqual(scoped.saved(), validNative);
+});
+
+test("a selected toggle reviews unrelated unsaved differences, verifies the persisted bit, and never rebuilds native data", async () => {
+  const selected = { uid: 1, comment: "Selected", disable: false, custom: { kept: 1 } };
+  const draft = { uid: 2, comment: "Other", content: "current draft" };
+  const durable = { ...draft, content: "saved" };
+  const current = { metadata: "keep", entries: { 1: { ...selected, disable: true }, 2: draft } };
+  const saved = { metadata: "keep", entries: { 1: selected, 2: durable } };
+  const change = [{ bookName: "PrimaryBook", uid: 1, expectedName: "Selected", enabled: false }];
+
+  const refused = scopedToggleFixture(current, saved, async () => false);
+  const canceled = await refused.manager.toggleWorldbooks(change);
+  assert.equal(canceled.updated.length, 0);
+  assert.equal(canceled.failures.length, 1);
+  assert.equal(refused.writes(), 0);
+  assert.deepEqual(refused.current(), current);
+  assert.deepEqual(refused.saved(), saved);
+  assert.deepEqual(refused.prompts[0], {
+    operation: "toggle",
+    changes: [
+      {
+        item: "世界书「PrimaryBook」 / Other",
+        field: "正文",
+        current: "current draft",
+        saved: "saved",
+        result: "saved",
+      },
+    ],
+  });
+
+  const accepted = scopedToggleFixture(current, saved);
+  const result = await accepted.manager.toggleWorldbooks(change);
+  assert.deepEqual(
+    result.updated.map((row) => row.enabled),
+    [false],
+  );
+  assert.equal(result.failures.length, 0);
+  assert.equal(accepted.writes(), 1);
+  assert.equal(accepted.reloads(), 1);
+  assert.deepEqual(accepted.saved(), { ...saved, entries: { 1: { ...selected, disable: true }, 2: durable } });
+
+  let reads = 0;
+  const simultaneous = scopedToggleFixture(
+    saved,
+    saved,
+    async () => true,
+    true,
+    (cache, _writes, disk) => {
+      if (++reads === 2) {
+        cache.entries[2].content = "new saved edit";
+        disk.entries[2].content = "new saved edit";
+      }
+    },
+  );
+  assert.equal((await simultaneous.manager.toggleWorldbooks(change)).updated.length, 1);
+  assert.equal(simultaneous.saved().entries[2].content, "new saved edit");
+  assert.equal(simultaneous.saved().entries[1].disable, true);
+  assert.equal(simultaneous.prompts.length, 0);
+
+  const failed = scopedToggleFixture(current, saved, async () => true, false);
+  const uncertain = await failed.manager.toggleWorldbooks(change);
+  assert.equal(uncertain.updated.length, 0);
+  assert.equal(uncertain.failures.length, 1);
+  assert.deepEqual(failed.saved(), saved);
+});
+
+test("durably satisfied toggle is a no-op even with unrelated draft content, but saved-only desired state synchronizes only after review", async () => {
+  const target = { uid: 1, comment: "Selected", disable: true };
+  const current = { entries: { 1: target, 2: { uid: 2, comment: "Other", content: "draft" } } };
+  const saved = { entries: { 1: target, 2: { uid: 2, comment: "Other", content: "saved" } } };
+  const change = [{ bookName: "PrimaryBook", uid: 1, expectedName: "Selected", enabled: false }];
+  const already = scopedToggleFixture(current, saved);
+  const result = await already.manager.toggleWorldbooks(change);
+  assert.deepEqual(
+    result.updated.map((row) => row.enabled),
+    [false],
+  );
+  assert.equal(already.writes(), 0);
+  assert.equal(already.prompts.length, 0);
+  assert.deepEqual(already.current(), current);
+
+  const stale = scopedToggleFixture(
+    { ...current, entries: { ...current.entries, 1: { ...target, disable: false } } },
+    saved,
+    async () => false,
+  );
+  const canceled = await stale.manager.toggleWorldbooks(change);
+  assert.equal(canceled.updated.length, 0);
+  assert.equal(stale.writes(), 0);
+  assert.equal(stale.current().entries[1].disable, false);
+  assert.equal(stale.saved().entries[1].disable, true);
+  const synchronized = scopedToggleFixture(stale.current(), saved);
+  const applied = await synchronized.manager.toggleWorldbooks(change);
+  assert.deepEqual(
+    applied.updated.map((row) => row.enabled),
+    [false],
+  );
+  assert.equal(synchronized.current().entries[1].disable, true);
+  assert.deepEqual(synchronized.saved(), saved);
+});
+
+test("ambiguous saved target, changed name, or closed operation cannot authorize a native toggle", async () => {
+  const selected = { uid: 1, comment: "Selected", disable: false };
+  const current = { entries: { 1: selected } };
+  const change = [{ bookName: "PrimaryBook", uid: 1, expectedName: "Selected", enabled: false }];
+  for (const saved of [
+    { entries: { 1: selected, 9: { ...selected } } },
+    { entries: { 1: { ...selected, comment: "Other identity" } } },
+    {
+      entries: {
+        1: {
+          ...selected,
+          content:
+            "<%#\nworkshop_entry:\n  version: 1\n  project_id: other-project\n  entry_key: entry-1\n  version_id: ver-1\n%>",
+        },
+      },
+    },
+  ]) {
+    const rejected = scopedToggleFixture(current, saved);
+    const result = await rejected.manager.toggleWorldbooks(change);
+    assert.equal(result.updated.length, 0);
+    assert.equal(result.skipped.length, 1);
+    assert.equal(rejected.writes(), 0);
+  }
+  let active = true;
+  const saved = { entries: { 1: { ...selected, content: "durable different" } } };
+  const canceled = scopedToggleFixture(current, saved, async () => {
+    active = false;
+    return true;
+  });
+  const result = await canceled.manager.toggleWorldbooks(change, () => {
+    if (!active) throw new Error("closed");
+  });
+  assert.equal(result.updated.length, 0);
+  assert.equal(result.failures.length, 1);
+  assert.equal(canceled.writes(), 0);
+});
+
+test("a live selected-entry change during the durable read cannot produce a stale no-op or write receipt", async () => {
+  const target = { uid: 1, comment: "Selected", disable: true };
+  const book = { entries: { 1: target } };
+  const change = [{ bookName: "PrimaryBook", uid: 1, expectedName: "Selected", enabled: false }];
+  const stale = scopedToggleFixture(
+    book,
+    book,
+    async () => true,
+    true,
+    (cache) => {
+      cache.entries[1].disable = false;
+    },
+  );
+  const noOpResult = await stale.manager.toggleWorldbooks(change);
+  assert.equal(noOpResult.updated.length, 0);
+  assert.equal(noOpResult.failures.length, 1);
+  assert.equal(stale.writes(), 0);
+  const active = { entries: { 1: { ...target, disable: false } } };
+  const changedAfterSave = scopedToggleFixture(
+    active,
+    active,
+    async () => true,
+    true,
+    (cache, writes) => {
+      if (writes) cache.entries[1].disable = false;
+    },
+  );
+  const writeResult = await changedAfterSave.manager.toggleWorldbooks(change);
+  assert.equal(writeResult.updated.length, 0);
+  assert.equal(writeResult.failures.length, 1);
+  assert.equal(changedAfterSave.writes(), 1);
+  assert.equal(changedAfterSave.saved().entries[1].disable, true);
 });
