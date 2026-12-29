@@ -34,7 +34,7 @@ import {
   DialogTitle,
 } from "../../components/ui/dialog";
 import { LoadErrorPanel } from "../../components/ui/error-state";
-import { ENABLE_LONGCAT_SCROLLBAR, LongcatElementScrollbar } from "../../components/ui/longcat-scrollbar";
+import { LongcatScrollbar } from "../../components/ui/longcat-scrollbar";
 import { Markdown } from "../../lib/markdown";
 import { prefetchTurnstileToken } from "../../lib/turnstile";
 import { ManualContentProjectEntry } from "../installed/ManualContent";
@@ -694,11 +694,7 @@ export function ProjectDetail({
               </div>
             </div>
           </DialogBody>
-          <LongcatElementScrollbar
-            targetRef={scrollBodyRef}
-            contentRef={scrollContentRef}
-            disabled={!ENABLE_LONGCAT_SCROLLBAR}
-          />
+          <LongcatScrollbar targetRef={scrollBodyRef} contentRef={scrollContentRef} />
         </div>
       ) : (
         <DialogBody className="flex flex-col gap-3.5 px-6 pb-7 pt-5 max-[900px]:p-3">

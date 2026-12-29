@@ -17,7 +17,7 @@ import { TurnstileDialog } from "./components/TurnstileDialog";
 import { ConfirmProvider } from "./components/ui/confirm-dialog";
 import { DiagnosticDetails } from "./components/ui/diagnostic-details";
 import { RequestIdBadge } from "./components/ui/error-state";
-import { ENABLE_LONGCAT_SCROLLBAR, LongcatViewportScrollbar } from "./components/ui/longcat-scrollbar";
+import { LongcatScrollbar } from "./components/ui/longcat-scrollbar";
 import { ToastViewport, useToastQueue } from "./components/ui/toast";
 import { useCatalogue } from "./features/catalogue/useCatalogue";
 import { WorkshopCatalogue } from "./features/catalogue/WorkshopCatalogue";
@@ -1005,7 +1005,7 @@ function WorkshopApp() {
         installedItems={installedItems}
       />
 
-      <LongcatViewportScrollbar disabled={!ENABLE_LONGCAT_SCROLLBAR} />
+      <LongcatScrollbar />
       <ToastViewport toasts={toasts} onDismiss={dismissToast} />
       <IntroSplash blocked={policyDialogOpen} />
       <TurnstileDialog />

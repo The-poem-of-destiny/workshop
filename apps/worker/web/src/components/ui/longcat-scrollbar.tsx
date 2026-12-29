@@ -22,7 +22,7 @@ import {
 import { createLongcatRenderer, type LongcatRenderer } from "./longcatScrollbarRenderer";
 
 /** Single toggle to enable or disable the desktop longcat scrollbar site-wide. */
-export const ENABLE_LONGCAT_SCROLLBAR = true;
+const ENABLE_LONGCAT_SCROLLBAR = true;
 
 const DESKTOP_FINE_POINTER_QUERY = "(hover: hover) and (pointer: fine) and (min-width: 769px)";
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
@@ -214,9 +214,21 @@ function isViewportScrollLocked(): boolean {
   return document.body?.hasAttribute("data-scroll-locked") ?? false;
 }
 
-interface LongcatScrollbarCoreProps {
+/** The rail is a sibling of the scrolling element, so native wheel targeting misses the element. */
+function forwardElementWheel(event: WheelEvent, target: HTMLElement): void {
+  if (event.ctrlKey || event.shiftKey || !event.deltaY) return;
+  const unit =
+    event.deltaMode === WheelEvent.DOM_DELTA_LINE
+      ? Number.parseFloat(getComputedStyle(target).lineHeight) || 16
+      : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
+        ? target.clientHeight
+        : 1;
+  event.preventDefault();
+  target.scrollTop += event.deltaY * unit;
+}
+
+interface LongcatScrollbarProps {
   className?: string;
-  disabled?: boolean;
   targetRef?: RefObject<HTMLElement | null>;
   contentRef?: RefObject<HTMLElement | null>;
 }
@@ -225,10 +237,10 @@ interface LongcatScrollbarCoreProps {
  * Shared seamless sit <-> noodle WebGL2 longcat scrollbar engine supporting either
  * the main viewport (`!targetRef`) or an overflow-y scroll container (`targetRef`).
  */
-function LongcatScrollbarCore({ className, disabled = false, targetRef, contentRef }: LongcatScrollbarCoreProps) {
+export function LongcatScrollbar({ className, targetRef, contentRef }: LongcatScrollbarProps) {
   const isElementMode = targetRef !== undefined;
   const geometry = isElementMode ? ELEMENT_GEOMETRY : VIEWPORT_GEOMETRY;
-  const desktopEnabled = useMediaQuery(DESKTOP_FINE_POINTER_QUERY, !disabled);
+  const desktopEnabled = useMediaQuery(DESKTOP_FINE_POINTER_QUERY, ENABLE_LONGCAT_SCROLLBAR);
   const reducedMotion = useMediaQuery(REDUCED_MOTION_QUERY, desktopEnabled);
   const [canFit, setCanFit] = useState<boolean>(true);
   const [renderReady, setRenderReady] = useState<boolean>(false);
@@ -538,6 +550,12 @@ function LongcatScrollbarCore({ className, disabled = false, targetRef, contentR
       scheduleFrame();
     };
     const onLayoutChange = () => scheduleFrame();
+    const trackEl = trackRef.current;
+    const targetEl = targetRef?.current;
+    const onWheel = (event: WheelEvent) => {
+      if (targetEl) forwardElementWheel(event, targetEl);
+    };
+    if (targetEl) trackEl?.addEventListener("wheel", onWheel, { passive: false });
     scrollTarget?.addEventListener("scroll", onScroll, { passive: true });
     window.addEventListener("resize", onLayoutChange, { passive: true });
 
@@ -567,6 +585,7 @@ function LongcatScrollbarCore({ className, disabled = false, targetRef, contentR
     scheduleFrame();
 
     return () => {
+      trackEl?.removeEventListener("wheel", onWheel);
       scrollTarget?.removeEventListener("scroll", onScroll);
       window.removeEventListener("resize", onLayoutChange);
       resizeObserver?.disconnect();
@@ -741,31 +760,5 @@ function LongcatScrollbarCore({ className, disabled = false, targetRef, contentR
         />
       </div>
     </div>
-  );
-}
-
-/**
- * Full-viewport longcat scrollbar mounted once in the application shell.
- */
-export function LongcatViewportScrollbar({ className, disabled }: { className?: string; disabled?: boolean }) {
-  return <LongcatScrollbarCore className={className} disabled={disabled} />;
-}
-
-/**
- * Container-scoped longcat scrollbar mounted beside an overflow-y scroll element inside a `relative` wrapper.
- */
-export function LongcatElementScrollbar({
-  targetRef,
-  contentRef,
-  className,
-  disabled,
-}: {
-  targetRef: RefObject<HTMLElement | null>;
-  contentRef?: RefObject<HTMLElement | null>;
-  className?: string;
-  disabled?: boolean;
-}) {
-  return (
-    <LongcatScrollbarCore targetRef={targetRef} contentRef={contentRef} className={className} disabled={disabled} />
   );
 }
