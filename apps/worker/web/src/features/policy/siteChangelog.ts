@@ -46,6 +46,11 @@ export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
         title: "修复部分酒馆内登录误报过期",
         detail: "电脑或手机的时间不准确时，不再因此误判登录已过期。如果登录确实过期，可直接重新发起登录。",
       },
+      {
+        kind: "feature",
+        title: "新增完整作者指南",
+        detail: "可从帮助与作品资料查阅投稿、文件准备、条目命名、依赖与冲突、Token 估算及发布维护等实用说明。",
+      },
     ],
   },
   {
