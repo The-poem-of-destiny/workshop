@@ -208,7 +208,9 @@ export function WorkshopMigrationGuideDialogContent({
           </details>
 
           <div className={GUIDE_CALLOUT_CLASS}>
-            旧作无需为了变量声明或 Token 估算专门重投，下次更新时核对即可。若迁入文件缺失，请保留原文件并联系维护者，不要删除项目。常规投稿说明已收录在「帮助 → 作者指南」，也可在作品资料中查看。
+            旧作无需为了变量声明或 Token
+            估算专门重投，下次更新时核对即可。若迁入文件缺失，请保留原文件并联系维护者，不要删除项目。常规投稿说明已收录在「帮助
+            → 作者指南」，也可在作品资料中查看。
           </div>
         </div>
       )}

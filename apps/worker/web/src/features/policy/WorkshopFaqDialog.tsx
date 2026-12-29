@@ -164,7 +164,6 @@ export function WorkshopFaqDialogContent({
               </p>
             </div>
           </details>
-
         </div>
 
         {activeTab === "author" ? (
