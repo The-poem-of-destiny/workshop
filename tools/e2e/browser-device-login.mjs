@@ -159,13 +159,23 @@ export async function runDeviceLoginCheck({ browser, base, observePage, check, s
             await screenshot(page, "device-login-server-expired-mobile");
             await expired.getByRole("button", { name: "关闭提示" }).click();
             await expired.waitFor({ state: "detached" });
-            await page.locator("iframe").evaluate((el) => el.replaceWith(el.cloneNode()));
-            await login.waitFor();
+            await Promise.all([
+              page.waitForEvent("framedetached"),
+              page.waitForResponse((response) => new URL(response.url()).pathname === "/api/v1/home" && response.ok()),
+              page.locator("iframe").evaluate((el) => el.replaceWith(el.cloneNode())),
+            ]);
             await catalogueReady.waitFor({ state: "attached" });
             assert.equal(await frame.getByRole("alert").filter({ hasText: "已过期" }).count(), 0);
             assert.equal(creates, 1);
             assert.equal(redeems, 0);
-            await login.click();
+            // The player has returned to the Tavern, rather than leaving Discord in the foreground.
+            await page.bringToFront();
+            await Promise.all([
+              page.waitForResponse(
+                (response) => new URL(response.url()).pathname === "/api/v1/auth/flows" && response.status() === 201,
+              ),
+              login.click(),
+            ]);
             await frame.getByRole("link", { name: "打开 Discord 登录页" }).waitFor();
             assert.equal(creates, 2);
             status = "authorized";
