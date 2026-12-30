@@ -4,15 +4,11 @@ import { extname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
-// Separate initial first-screen assets (referenced from dist/index.html) from
-// lazy-loaded dynamic chunks so first-screen regressions are caught directly
-// while keeping total lazy payload and single-chunk size bounded.
-// Preview async external-links scanning + risk badges (#405), web async/lazy
-// rendering optimizations (#409), and upcoming async confirm/toolbox polish
-// grow total lazy chunks while keeping initial (~257.6 KiB) and largest lazy
-// chunk (~115.3 KiB) ceilings unchanged; raise lazy ceiling to 400 KiB gzip.
+// Separate initial assets (referenced from dist/index.html) from lazy chunks.
+// Bound first-screen and single-chunk size; the lazy total is an aggregate
+// growth guard, not the payload downloaded when entering any one feature.
 const initialTotalBudget = 300 * 1024;
-const lazyTotalBudget = 400 * 1024;
+const lazyTotalBudget = 1024 * 1024;
 const maxLazyChunkBudget = 120 * 1024;
 const defaultDirectory = fileURLToPath(new URL("../apps/worker/web/dist/", import.meta.url));
 

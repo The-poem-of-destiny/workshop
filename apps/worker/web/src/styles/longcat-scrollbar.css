@@ -1,4 +1,4 @@
-/* Standalone desktop viewport longcat scrollbar styling (components/ui/longcat-scrollbar.tsx). */
+/* Standalone desktop longcat scrollbar styling (components/ui/longcat-scrollbar.tsx). */
 
 :root {
   --longcat-viewport-gutter: 0px;
@@ -12,10 +12,17 @@
     scrollbar-gutter: auto;
     scrollbar-width: none;
   }
-  html[data-longcat-viewport="enabled"]::-webkit-scrollbar {
+  html[data-longcat-viewport="enabled"]::-webkit-scrollbar,
+  [data-longcat-scroll-host="pending"]::-webkit-scrollbar,
+  [data-longcat-scroll-host="enabled"]::-webkit-scrollbar {
     display: none;
     width: 0;
     height: 0;
+  }
+  [data-longcat-scroll-host="pending"],
+  [data-longcat-scroll-host="enabled"] {
+    scrollbar-gutter: auto;
+    scrollbar-width: none;
   }
 }
 
@@ -24,24 +31,31 @@ html[data-longcat-dragging="true"] {
   cursor: grabbing;
 }
 
-[data-longcat-track] .longcat-stage {
-  transition: filter 160ms ease;
+/* Compositor-only soft purple halo behind the cat; avoids per-frame CSS filter: drop-shadow canvas readback. */
+[data-longcat-track] .longcat-glow {
+  background: radial-gradient(
+    ellipse 55% 48% at 50% 50%,
+    rgba(185, 151, 247, 0.24) 0%,
+    rgba(185, 151, 247, 0.1) 55%,
+    transparent 100%
+  );
+  transition: opacity 160ms ease;
 }
 
-[data-longcat-track]:hover .longcat-stage {
-  filter: drop-shadow(0 0 6px rgba(185, 151, 247, 0.35));
+[data-longcat-track]:hover .longcat-glow {
+  opacity: 0.78;
 }
 
-[data-longcat-track][data-scrolling="true"] .longcat-stage {
-  filter: drop-shadow(0 0 6px rgba(185, 151, 247, 0.42));
+[data-longcat-track][data-scrolling="true"] .longcat-glow {
+  opacity: 0.88;
 }
 
-[data-longcat-track][data-dragging="true"] .longcat-stage {
-  filter: drop-shadow(0 0 8px rgba(185, 151, 247, 0.44));
+[data-longcat-track][data-dragging="true"] .longcat-glow {
+  opacity: 1;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  [data-longcat-track] .longcat-stage {
+  [data-longcat-track] .longcat-glow {
     transition: none;
   }
 }

@@ -7,10 +7,13 @@ import {
   type ElementRef,
   forwardRef,
   type HTMLAttributes,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
+  useRef,
 } from "react";
+import { LONGCAT_INITIAL_HOST_STATE, LongcatScrollbar } from "./longcat-scrollbar";
 import { useMediaQuery, useSheetPullDismiss } from "./use-sheet-pull-dismiss";
 
 const Dialog = DialogPrimitive.Root;
@@ -263,17 +266,44 @@ function DialogHeader({
 }
 
 /** The single reachable reading area in a stacked dialog; header/footer stay outside it. */
-function DialogBody({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
+function DialogBody({
+  className,
+  longcatScrollbar = false,
+  children,
+  ...props
+}: HTMLAttributes<HTMLDivElement> & { longcatScrollbar?: boolean }) {
   const registerScrollBody = useSheetScrollBodyRef();
+  const bodyRef = useRef<HTMLDivElement | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const setBodyNode = useCallback(
+    (node: HTMLDivElement | null) => {
+      bodyRef.current = node;
+      registerScrollBody?.(node);
+    },
+    [registerScrollBody],
+  );
+  const bodyClassName = clsx(
+    "min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent",
+    className,
+    longcatScrollbar &&
+      "[@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:data-[longcat-scroll-host=pending]:pr-15 [@media(hover:hover)_and_(pointer:fine)_and_(min-width:769px)]:data-[longcat-scroll-host=enabled]:pr-15",
+  );
+  if (!longcatScrollbar) {
+    return (
+      <div ref={setBodyNode} className={bodyClassName} {...props}>
+        {children}
+      </div>
+    );
+  }
   return (
-    <div
-      ref={registerScrollBody}
-      className={clsx(
-        "min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent",
-        className,
-      )}
-      {...props}
-    />
+    <div className="relative flex min-h-0 flex-1 overflow-hidden">
+      <div ref={setBodyNode} data-longcat-scroll-host={LONGCAT_INITIAL_HOST_STATE} className={bodyClassName} {...props}>
+        <div ref={contentRef} className="flex min-w-0 flex-col gap-[inherit]">
+          {children}
+        </div>
+      </div>
+      <LongcatScrollbar targetRef={bodyRef} contentRef={contentRef} />
+    </div>
   );
 }
 

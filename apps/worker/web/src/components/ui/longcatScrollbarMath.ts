@@ -1,6 +1,5 @@
 /**
- * Longcat viewport scrollbar geometry, continuous three-section noodle mesh & sit mesh builders,
- * and damped spring animation helpers.
+ * Longcat scrollbar geometry, strip deformation rules, and damped spring animation helpers.
  */
 
 export type LongcatPose = "sit" | "noodle";
@@ -73,7 +72,7 @@ interface LongcatLayoutInput {
 export interface LongcatLayout {
   /** Whether the track is tall enough to fit the cat with usable travel. */
   canFit: boolean;
-  /** Whether the viewport actually overflows vertically (scrollHeight > clientHeight + 1). */
+  /** Whether the host actually overflows vertically (scrollHeight > clientHeight + 1). */
   isScrollable: boolean;
   /** Whether the cat scrollbar should be rendered and interactive. */
   visible: boolean;
@@ -108,15 +107,6 @@ export interface LongcatLayout {
   headHitHeight: number;
 }
 
-export type MeshVertex = readonly [x: number, y: number, u: number, v: number];
-export type MeshGrid = MeshVertex[][];
-
-export interface LongcatMesh {
-  upper: MeshGrid;
-  mid: MeshGrid | null;
-  lower: MeshGrid | null;
-}
-
 export interface LongcatAnimState {
   /** Horizontal jelly oscillation amplitude in CSS pixels. */
   jelly: number;
@@ -140,11 +130,10 @@ export interface LongcatAnimInput {
 }
 
 const SCROLLABLE_EPSILON_PX = 1;
-const MID_VISIBLE_EPSILON_PX = 0.05;
 const POSE_EPSILON_PX = 0.05;
 const SIT_TO_NOODLE_SCALE = 2 / LONGCAT_SIT_METRICS.headRatio;
 
-function clampNumber(value: number, min: number, max: number): number {
+export function clampNumber(value: number, min: number, max: number): number {
   if (!Number.isFinite(value)) return min;
   if (value <= min) return min;
   if (value >= max) return max;
@@ -166,7 +155,7 @@ function floorToDevicePixel(value: number, dpr: number): number {
   return Math.floor(value * dpr) / dpr;
 }
 
-function smoothstep(edge0: number, edge1: number, x: number): number {
+export function smoothstep(edge0: number, edge1: number, x: number): number {
   const t = clampNumber((x - edge0) / (edge1 - edge0), 0, 1);
   return t * t * (3 - 2 * t);
 }
@@ -326,124 +315,88 @@ export function computeLongcatLayout(input: LongcatLayoutInput): LongcatLayout {
   };
 }
 
-function buildSitMesh(layout: LongcatLayout, centerX: number, anim: LongcatAnimInput): LongcatMesh {
-  const { width, height, cx, foot } = LONGCAT_SIT_METRICS;
-  const rows = 18;
-  const cols = 8;
-  const sy = clampNumber(layout.sitStretch * anim.sitBounceQ * anim.headSquash, 0.55, 1.55);
-  const sx = 1 / Math.sqrt(Math.max(0.45, sy));
-  const footScaled = foot * layout.sitScale;
-
-  const upper: MeshGrid = [];
-  for (let i = 0; i <= rows; i++) {
-    const v = i / rows;
-    const up = (foot - v * height) * layout.sitScale;
-    const t = footScaled > 0 ? Math.max(0, up / footScaled) : 0;
-    // Lower body bulges wider on squash while head stays natural.
-    const wide = sx + (1 - sx) * (t * 0.45);
-    const sway = anim.jelly * 0.35 * t * t * Math.sin(anim.jellyPhase * 20);
-    const y = layout.feetBottom - up * sy;
-
-    const row: MeshVertex[] = [];
-    for (let j = 0; j <= cols; j++) {
-      const u = j / cols;
-      const x = centerX + (u * width - cx) * layout.sitScale * wide + sway;
-      row.push([x, y, u, v]);
-    }
-    upper.push(row);
-  }
-
-  return { upper, mid: null, lower: null };
+/**
+ * Logarithmic waist taper amplitude (0..0.11) for the stretched noodle torso.
+ */
+export function computeNoodleWaistThin(midHeight: number, midNatural: number): number {
+  const stretchRatio = Math.max(0, midHeight) / Math.max(1, midNatural);
+  return Math.min(0.11, Math.max(0, Math.log1p(stretchRatio) * 0.028));
 }
 
 /**
- * Build either the sitting mochi mesh (`pose === "sit"`)
- * or the continuous three-section noodle mesh (`pose === "noodle"`).
+ * Volume-preserving vertical & horizontal scale for an upper-section strip at normalized depth `t` in [0, 1].
+ * Smoothly returns to (1, 1) at `t = 1` (`cut1`) so the torso seam stays exact.
  */
-export function buildLongcatMesh(layout: LongcatLayout, centerX: number, anim: LongcatAnimInput): LongcatMesh {
-  if (layout.pose === "sit") {
-    return buildSitMesh(layout, centerX, anim);
+export function computeUpperSliceScale(headSquash: number, t: number): { scaleY: number; scaleX: number } {
+  const clamped = clampNumber(headSquash, 0.72, 1.12);
+  const weight = 1 - smoothstep(0.42, 1, t);
+  const scaleY = 1 + (clamped - 1) * weight;
+  const scaleX = 1 / Math.sqrt(Math.max(0.65, scaleY));
+  return { scaleY, scaleX };
+}
+
+/**
+ * Bottom-anchored vertical stretch and base-bulge width scales for the sitting pose.
+ */
+export function computeSitDeform(
+  sitStretch: number,
+  sitBounceQ: number,
+  headSquash: number,
+): { sy: number; sx: number } {
+  const sy = clampNumber(sitStretch * sitBounceQ * headSquash, 0.55, 1.55);
+  const sx = 1 / Math.sqrt(Math.max(0.45, sy));
+  return { sy, sx };
+}
+
+export interface LongcatFrameBudget {
+  lastSampleTime: number | null;
+  slowFrames: number;
+  fastFrames: number;
+  lowPower: boolean;
+}
+
+const SLOW_FRAME_THRESHOLD_MS = 80;
+const SLOW_FRAME_MAX_GAP_MS = 500;
+const FAST_FRAME_RECOVERY_MS = 40;
+
+/**
+ * Detect sustained software-GPU / frame-starved rendering from consecutive active rAF gaps,
+ * reset counters across idle gaps, and automatically recover full effects once frames speed up.
+ */
+export function updateLongcatFrameBudget(budget: LongcatFrameBudget, nowMs: number): boolean {
+  const prev = budget.lastSampleTime;
+  budget.lastSampleTime = nowMs;
+  if (prev === null) return false;
+
+  const gap = nowMs - prev;
+  if (gap <= 0 || gap >= SLOW_FRAME_MAX_GAP_MS) {
+    budget.slowFrames = 0;
+    budget.fastFrames = 0;
+    return false;
   }
 
-  const { width, height, cx, cut1, cut2, bodyW } = LONGCAT_SPRITE_METRICS;
-  const { scale, headTop, upperHeight, midHeight, lowerHeight, midNatural, feetBottom } = layout;
-
-  const vCut1 = cut1 / height;
-  const vCut2 = cut2 / height;
-  const headSquash = clampNumber(anim.headSquash, 0.72, 1.12);
-  const bodyCenterU = cx / width;
-  const midHalfU = (bodyW * 0.56) / width;
-  const midU0 = bodyCenterU - midHalfU;
-  const midU1 = bodyCenterU + midHalfU;
-
-  const upperBottomY = headTop + upperHeight;
-  const upperRows = 10;
-  const wideCols = 12;
-  const upper: MeshGrid = [];
-
-  for (let i = 0; i <= upperRows; i++) {
-    const t = i / upperRows;
-    const v = t * vCut1;
-    // Fade squash & volume-preserving bulge smoothly to 0 before cut1 so the seam stays exact.
-    const squashWeight = 1 - smoothstep(0.42, 1, t);
-    const localScaleY = 1 + (headSquash - 1) * squashWeight;
-    const volumeScaleX = 1 / Math.sqrt(Math.max(0.65, localScaleY));
-    const y = upperBottomY - (1 - t) * upperHeight * localScaleY;
-
-    const row: MeshVertex[] = [];
-    for (let j = 0; j <= wideCols; j++) {
-      const u = j / wideCols;
-      const x = centerX + (u * width - cx) * scale * volumeScaleX;
-      row.push([x, y, u, v]);
+  if (gap > SLOW_FRAME_THRESHOLD_MS) {
+    budget.slowFrames += 1;
+    budget.fastFrames = 0;
+    if (budget.slowFrames >= 3 && !budget.lowPower) {
+      budget.lowPower = true;
+      return true;
     }
-    upper.push(row);
+    return false;
   }
 
-  let mid: MeshGrid | null = null;
-  if (midHeight > MID_VISIBLE_EPSILON_PX) {
-    const midRows = Math.max(16, Math.ceil(midHeight / 14));
-    const midCols = 6;
-    const stretchRatio = midHeight / Math.max(1, midNatural);
-    const thin = Math.min(0.11, Math.max(0, Math.log1p(stretchRatio) * 0.028));
-    mid = [];
-
-    for (let i = 0; i <= midRows; i++) {
-      const t = i / midRows;
-      const env = Math.sin(Math.PI * t);
-      const y = upperBottomY + t * midHeight;
-      const v = vCut1 + t * (vCut2 - vCut1);
-      const widthFactor = 1 - thin * env;
-      const wobbleX = anim.jelly * env * Math.sin(anim.jellyPhase * 22 - t * 4.5);
-
-      const row: MeshVertex[] = [];
-      for (let j = 0; j <= midCols; j++) {
-        const u = midU0 + (midU1 - midU0) * (j / midCols);
-        const x = centerX + wobbleX + (u * width - cx) * scale * widthFactor;
-        row.push([x, y, u, v]);
-      }
-      mid.push(row);
+  budget.slowFrames = 0;
+  if (budget.lowPower && gap < FAST_FRAME_RECOVERY_MS) {
+    budget.fastFrames += 1;
+    if (budget.fastFrames >= 4) {
+      budget.lowPower = false;
+      budget.fastFrames = 0;
+      return true;
     }
+  } else {
+    budget.fastFrames = 0;
   }
-
-  const lowerTopY = upperBottomY + midHeight;
-  const lowerRows = 8;
-  const lower: MeshGrid = [];
-
-  for (let i = 0; i <= lowerRows; i++) {
-    const t = i / lowerRows;
-    const v = vCut2 + t * (1 - vCut2);
-    const y = i === lowerRows ? feetBottom : lowerTopY + t * lowerHeight;
-
-    const row: MeshVertex[] = [];
-    for (let j = 0; j <= wideCols; j++) {
-      const u = j / wideCols;
-      const x = centerX + (u * width - cx) * scale;
-      row.push([x, y, u, v]);
-    }
-    lower.push(row);
-  }
-
-  return { upper, mid, lower };
+  return false;
 }
 
 /**

@@ -1,16 +1,19 @@
 import { describe, expect, it } from "vitest";
 import {
-  buildLongcatMesh,
   computeDragScrollTop,
   computeLongcatLayout,
+  computeNoodleWaistThin,
+  computeSitDeform,
   computeTrackJump,
+  computeUpperSliceScale,
   LONGCAT_SIT_METRICS,
   LONGCAT_SPRITE_METRICS,
   LONGCAT_VIEWPORT_SIZING,
   stepLongcatAnim,
+  updateLongcatFrameBudget,
 } from "../web/src/components/ui/longcatScrollbarMath";
 
-describe("longcat viewport scrollbar geometry and sit <-> noodle mesh", () => {
+describe("longcat scrollbar geometry and sit <-> noodle transitions", () => {
   it("stretches at top, compresses smoothly before popping, stretches softly as sit near bottom, and rests seated at bottom", () => {
     const base = {
       trackHeight: 900,
@@ -76,83 +79,32 @@ describe("longcat viewport scrollbar geometry and sit <-> noodle mesh", () => {
     expect(Math.abs(atBottom.feetBottom - atBottom.headTop - atBottom.sitHeight)).toBeLessThanOrEqual(0.5);
   });
 
-  it("keeps noodle mesh boundaries seamless with tapered waist, and builds bottom-anchored mochi sit mesh", () => {
-    const noodleLayout = computeLongcatLayout({
-      trackHeight: 900,
-      scrollHeight: 3600,
-      clientHeight: 900,
-      scrollTop: 0,
-      sizing: LONGCAT_VIEWPORT_SIZING,
-    });
+  it("preserves cut1 seam continuity, tapers stretched waist logarithmically, and applies volume-preserving sit squash/stretch", () => {
+    // Upper head squash tapers smoothly to exact (1, 1) at cut1 (t = 1) so the torso seam stays locked.
+    const pressedTop = computeUpperSliceScale(0.85, 0);
+    const pressedSeam = computeUpperSliceScale(0.85, 1);
+    expect(pressedTop.scaleY).toBeCloseTo(0.85, 5);
+    expect(pressedTop.scaleX).toBeGreaterThan(1);
+    expect(pressedSeam.scaleY).toBe(1);
+    expect(pressedSeam.scaleX).toBe(1);
 
-    const noodleMesh = buildLongcatMesh(noodleLayout, 49, {
-      jelly: 2.0,
-      jellyPhase: 0.35,
-      headSquash: 0.85,
-      sitBounceQ: 1,
-    });
+    // Waist taper increases with stretch and caps at 0.11.
+    const shortThin = computeNoodleWaistThin(20, 15);
+    const longThin = computeNoodleWaistThin(600, 15);
+    expect(shortThin).toBeGreaterThan(0);
+    expect(longThin).toBeGreaterThan(shortThin);
+    expect(longThin).toBeLessThanOrEqual(0.11);
 
-    expect(noodleMesh.mid).not.toBeNull();
-    expect(noodleMesh.lower).not.toBeNull();
-    const mid = noodleMesh.mid!;
-    const lower = noodleMesh.lower!;
-
-    const upperLast = noodleMesh.upper[noodleMesh.upper.length - 1]!;
-    const midFirst = mid[0]!;
-    const midLast = mid[mid.length - 1]!;
-    const lowerFirst = lower[0]!;
-    const lowerLast = lower[lower.length - 1]!;
-
-    expect(Math.abs(upperLast[0]![1] - midFirst[0]![1])).toBeLessThan(1e-6);
-    expect(Math.abs(upperLast[0]![3] - midFirst[0]![3])).toBeLessThan(1e-6);
-    expect(Math.abs(midLast[0]![1] - lowerFirst[0]![1])).toBeLessThan(1e-6);
-    expect(Math.abs(midLast[0]![3] - lowerFirst[0]![3])).toBeLessThan(1e-6);
-    expect(Math.abs(lowerLast[0]![1] - noodleLayout.feetBottom)).toBeLessThan(1e-6);
-
-    const rowWidth = (row: typeof midFirst) => row[row.length - 1]![0] - row[0]![0];
-    const midCenterRow = mid[Math.floor(mid.length / 2)]!;
-    expect(rowWidth(midCenterRow)).toBeLessThan(rowWidth(midFirst));
-    expect(rowWidth(midCenterRow)).toBeLessThan(rowWidth(midLast));
-
-    // Sit mesh: single grid anchored to feetBottom, widens at base when squashed, narrows and lifts when stretched.
-    const bottomLayout = computeLongcatLayout({
-      trackHeight: 900,
-      scrollHeight: 3600,
-      clientHeight: 900,
-      scrollTop: 2700,
-      sizing: LONGCAT_VIEWPORT_SIZING,
-    });
-    const neutralSit = buildLongcatMesh(bottomLayout, 49, {
-      jelly: 0,
-      jellyPhase: 0,
-      headSquash: 1,
-      sitBounceQ: 1,
-    });
-    const squashedSit = buildLongcatMesh(bottomLayout, 49, {
-      jelly: 0,
-      jellyPhase: 0,
-      headSquash: 1,
-      sitBounceQ: 0.72,
-    });
-    const stretchedSit = buildLongcatMesh({ ...bottomLayout, sitStretch: 1.25 }, 49, {
-      jelly: 0,
-      jellyPhase: 0,
-      headSquash: 1,
-      sitBounceQ: 1,
-    });
-
-    expect(neutralSit.mid).toBeNull();
-    expect(neutralSit.lower).toBeNull();
-    for (const grid of [neutralSit.upper, squashedSit.upper, stretchedSit.upper]) {
-      expect(Math.abs(grid[grid.length - 1]![0]![1] - bottomLayout.feetBottom)).toBeLessThan(1);
-    }
-    expect(rowWidth(squashedSit.upper[squashedSit.upper.length - 1]!)).toBeGreaterThan(
-      rowWidth(neutralSit.upper[neutralSit.upper.length - 1]!),
-    );
-    expect(rowWidth(stretchedSit.upper[stretchedSit.upper.length - 1]!)).toBeLessThan(
-      rowWidth(neutralSit.upper[neutralSit.upper.length - 1]!),
-    );
-    expect(stretchedSit.upper[0]![0]![1]).toBeLessThan(neutralSit.upper[0]![0]![1]);
+    // Sit pose widens when landing-squashed and narrows when stretched upward.
+    const neutral = computeSitDeform(1, 1, 1);
+    const squashed = computeSitDeform(1, 0.72, 1);
+    const stretched = computeSitDeform(1.25, 1, 1);
+    expect(neutral.sy).toBe(1);
+    expect(neutral.sx).toBe(1);
+    expect(squashed.sy).toBeLessThan(1);
+    expect(squashed.sx).toBeGreaterThan(1);
+    expect(stretched.sy).toBeGreaterThan(1);
+    expect(stretched.sx).toBeLessThan(1);
   });
 
   it("adapts cat length on resize, scales down within maxStaticShare in short windows, and hides when unscrollable or too short", () => {
@@ -160,15 +112,15 @@ describe("longcat viewport scrollbar geometry and sit <-> noodle mesh", () => {
       trackHeight: 900,
       scrollHeight: 2400,
       clientHeight: 900,
-      scrollTop: 0,
       sizing: LONGCAT_VIEWPORT_SIZING,
+      scrollTop: 0,
     });
     const resized = computeLongcatLayout({
       trackHeight: 600,
       scrollHeight: 2400,
       clientHeight: 600,
-      scrollTop: 0,
       sizing: LONGCAT_VIEWPORT_SIZING,
+      scrollTop: 0,
     });
     expect(resized.visible).toBe(true);
     expect(resized.maxHeadTop).toBeLessThan(tall.maxHeadTop);
@@ -226,7 +178,7 @@ describe("longcat viewport scrollbar geometry and sit <-> noodle mesh", () => {
   });
 });
 
-describe("longcat viewport scrollbar interactions and spring settling", () => {
+describe("longcat scrollbar interactions and spring settling", () => {
   it("maps 1:1 head drag deltas and clamps overshoots to [0, maxScroll]", () => {
     const layout = computeLongcatLayout({
       trackHeight: 800,
@@ -326,5 +278,31 @@ describe("longcat viewport scrollbar interactions and spring settling", () => {
     expect(state.headSquashVel).toBe(0);
     expect(state.sitBounceQ).toBe(1);
     expect(state.sitBounceVel).toBe(0);
+  });
+
+  it("enters low-power mode only on consecutive slow active frames, ignores idle pauses, and self-recovers on fast frames", () => {
+    const budget = { lastSampleTime: null, slowFrames: 0, fastFrames: 0, lowPower: false };
+
+    // Isolated slow frames separated by idle pauses (>= 500ms) never latch low-power mode.
+    expect(updateLongcatFrameBudget(budget, 100)).toBe(false);
+    expect(updateLongcatFrameBudget(budget, 220)).toBe(false);
+    expect(updateLongcatFrameBudget(budget, 340)).toBe(false);
+    expect(budget.slowFrames).toBe(2);
+    expect(updateLongcatFrameBudget(budget, 1200)).toBe(false);
+    expect(budget.slowFrames).toBe(0);
+    expect(budget.lowPower).toBe(false);
+
+    // Three consecutive slow active frames (>80ms) activate low-power mode.
+    expect(updateLongcatFrameBudget(budget, 1320)).toBe(false);
+    expect(updateLongcatFrameBudget(budget, 1440)).toBe(false);
+    expect(updateLongcatFrameBudget(budget, 1560)).toBe(true);
+    expect(budget.lowPower).toBe(true);
+
+    // Four consecutive fast frames (<40ms) self-recover full effects.
+    expect(updateLongcatFrameBudget(budget, 1576)).toBe(false);
+    expect(updateLongcatFrameBudget(budget, 1592)).toBe(false);
+    expect(updateLongcatFrameBudget(budget, 1608)).toBe(false);
+    expect(updateLongcatFrameBudget(budget, 1624)).toBe(true);
+    expect(budget.lowPower).toBe(false);
   });
 });

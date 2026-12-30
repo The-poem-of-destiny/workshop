@@ -459,7 +459,10 @@ export function ProjectDetail({
         <DialogDescription className="sr-only">项目详情</DialogDescription>
       </DialogHeader>
       {detail && project ? (
-        <DialogBody className="flex flex-col gap-3.5 px-6 pb-7 pt-5 max-[900px]:p-3 max-sm:overflow-x-hidden max-sm:px-3.5 max-sm:pb-6 max-sm:pt-3">
+        <DialogBody
+          longcatScrollbar
+          className="flex flex-col gap-3.5 px-6 pb-7 pt-5 max-[900px]:p-3 max-sm:overflow-x-hidden max-sm:px-3.5 max-sm:pb-6 max-sm:pt-3"
+        >
           <div className="m-0 flex flex-col gap-1.5">
             <ArchivedProjectBanner archivedAt={project.archivedAt} />
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
