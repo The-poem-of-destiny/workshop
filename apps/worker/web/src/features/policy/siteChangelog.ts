@@ -25,15 +25,29 @@ export const SITE_CHANGELOG_KIND_LABELS: Record<SiteChangelogItemKind, string> =
  */
 export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
   {
+    id: "v1.0.0-rc.33",
+    version: "v1.0.0-rc.33",
+    date: "2026-12-30",
+    items: [
+      {
+        kind: "improve",
+        title: "电脑端主页面和作品详情都有猫猫滚动条",
+        detail:
+          "拖动猫头、点击轨道或用鼠标滚轮都能上下滚动。猫猫会跟着页面伸缩，到了底部就坐下休息。手机上或猫猫无法显示时，仍用浏览器自带的滚动条。",
+      },
+      {
+        kind: "improve",
+        title: "作品合集和提交记录可以分别滚动查看",
+        detail:
+          "在项目管理页，合集或记录较多时，列表不再一直往下延伸，方便找到下方的项目设置。「提交与审核记录」旁还会显示记录总数。",
+      },
+    ],
+  },
+  {
     id: "v1.0.0-rc.32",
     version: "v1.0.0-rc.32",
     date: "2026-12-30",
     items: [
-      {
-        kind: "fix",
-        title: "缓解电脑端作品详情卡顿",
-        detail: "作品详情恢复原生滚动条，减轻滚动和打开大图时的卡顿。主页面的猫猫滚动条仍保留。",
-      },
       {
         kind: "improve",
         title: "优化发现页作品介绍与推荐语排版",
@@ -54,12 +68,6 @@ export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
           "安装、更新、卸载作品或调整开关时，减少因无关改动而中断的情况，保留其他条目和设置。需要确认时，会列出具体差异供核对。",
       },
       {
-        kind: "improve",
-        title: "电脑端作品详情也有猫猫滚动条",
-        detail:
-          "作品详情弹窗现在使用与主页面一致的猫猫滚动条，支持拖动、点击轨道及鼠标滚轮。手机端仍使用原有滚动方式。",
-      },
-      {
         kind: "fix",
         title: "修复部分酒馆内登录误报过期",
         detail: "电脑或手机的时间不准确时，不再因此误判登录已过期。如果登录确实过期，可直接重新发起登录。",
@@ -68,19 +76,6 @@ export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
         kind: "feature",
         title: "新增完整作者指南",
         detail: "可从帮助与作品资料查阅投稿、文件准备、条目命名、依赖与冲突、Token 估算及发布维护等实用说明。",
-      },
-    ],
-  },
-  {
-    id: "v1.0.0-rc.30",
-    version: "v1.0.0-rc.30",
-    date: "2026-12-28",
-    items: [
-      {
-        kind: "feature",
-        title: "桌面端主页面上线长条猫猫滚动条",
-        detail:
-          "在电脑浏览器浏览工坊主页面时，右侧滚动条换成了会随页面上下伸缩、滚到底部坐下休息的猫猫；拖动猫猫头部或点击右侧轨道可以快速滚动页面，手机端与弹窗内仍保持原样。",
       },
     ],
   },
