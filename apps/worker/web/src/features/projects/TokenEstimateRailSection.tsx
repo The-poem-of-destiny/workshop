@@ -13,11 +13,11 @@ export function TokenEstimateRailSection({
   authorTokenEstimate?: AuthorTokenEstimateContract | null;
 }) {
   const ranges = resolveProjectTokenRanges(tokenEstimate, authorTokenEstimate);
-  if (!ranges.constant && !ranges.peak) return null;
+  const annotations = Object.values(authorTokenEstimate?.entries ?? {});
+  if (!ranges.constant && !ranges.peak && !annotations.length) return null;
 
   const hasAuthor = Boolean(authorTokenEstimate?.constant || authorTokenEstimate?.peak);
   const enabled = tokenEstimate ? tokenEstimate.constantCount + tokenEstimate.conditionalCount : 0;
-  const annotated = Object.keys(authorTokenEstimate?.entries ?? {}).length;
   const reference = resolveProjectTokenRanges(tokenEstimate);
   const dynamic = tokenEstimate?.hasEjs && !reference.constant?.max;
 
@@ -28,8 +28,8 @@ export function TokenEstimateRailSection({
           <Gauge className="size-3.5 text-accent" aria-hidden="true" />
           <span>Token 估算</span>
         </h3>
-        <Badge tone={hasAuthor ? "accent" : "neutral"} size="xs">
-          {hasAuthor ? "作者标注" : "系统估算"}
+        <Badge tone={hasAuthor || annotations.length ? "accent" : "neutral"} size="xs">
+          {hasAuthor ? "作者标注" : annotations.length ? "仅条目标注" : "系统估算"}
         </Badge>
       </div>
       <dl className="m-0 flex flex-col gap-1.5">
@@ -37,14 +37,19 @@ export function TokenEstimateRailSection({
           const range = ranges[key];
           if (!range) return null;
           const fallback = !authorTokenEstimate?.[key];
+          const missingDynamic =
+            dynamic &&
+            annotations.length > 0 &&
+            !range.max &&
+            annotations.filter((entry) => entry[key] ?? entry.constant).length < enabled;
           return (
             <div key={key} className="flex items-center justify-between gap-2">
               <dt className="text-compact text-muted">
                 {key === "constant" ? "常态占用" : "最高占用"}
-                {hasAuthor && fallback ? "（系统）" : ""}
+                {(hasAuthor || annotations.length > 0) && fallback ? "（系统）" : ""}
               </dt>
               <dd className="m-0 text-compact font-semibold tabular-nums text-ink">
-                {formatTokenRange(range, fallback && dynamic)}
+                {formatTokenRange(range, (fallback && dynamic) || missingDynamic)}
               </dd>
             </div>
           );
@@ -56,7 +61,11 @@ export function TokenEstimateRailSection({
             ? `系统参考 · 常态${formatTokenRange(reference.constant, dynamic)} · 最高${formatTokenRange(reference.peak, dynamic)}。`
             : ""}
           默认开启 {enabled} 条，关闭 {tokenEstimate.disabledCount} 条。
-          {annotated > 0 ? `其中 ${annotated} 条有作者标注。` : ""}
+        </p>
+      ) : null}
+      {annotations.length > 0 ? (
+        <p className="m-0 text-xs text-muted">
+          {annotations.length} 条有作者标注。{!hasAuthor ? "缺少可靠合计，请在预览中查看逐条标注。" : ""}
         </p>
       ) : null}
       <p className="m-0 text-xs leading-snug text-muted">

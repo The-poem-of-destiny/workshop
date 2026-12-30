@@ -1,6 +1,6 @@
 import { env, SELF } from "cloudflare:test";
 import { authorTokenEstimateSchema } from "@workshop/contracts";
-import { CURRENT_POLICY_VERSION, estimateWorldbookTokens, TOKEN_PEAK_BOUND_ERROR } from "@workshop/domain";
+import { CURRENT_POLICY_VERSION, summarizeWorldbookTokens, TOKEN_PEAK_BOUND_ERROR } from "@workshop/domain";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { DataEnv } from "../src/data/storage-guard";
 import { reviewAdminSubmission } from "../src/storage/admin";
@@ -199,7 +199,7 @@ describe("project token estimates", () => {
     expect(summary?.authorTokenEstimate).toEqual({ schemaVersion: 1, constant, peak });
   });
 
-  it("persists system tokenEstimate on submission and authorTokenEstimate on create/patch/detail", async () => {
+  it("publishes system totals and fills missing author totals from submitted entries", async () => {
     const created = await createProject(bindings.DB, authorSession, {
       title: "Token 测试项目",
       summary: null,
@@ -215,11 +215,14 @@ describe("project token estimates", () => {
       },
     });
 
+    const annotations = {
+      "object:0": { constant: { min: 800, max: 1200 } },
+      "object:1": { peak: { min: 1700, max: 1700 } },
+    };
     const patched = await patchProject(bindings.DB, authorSession, created.project.id, created.rowVersion, {
       authorTokenEstimate: {
         schemaVersion: 1,
-        constant: { min: 800, max: 1200 },
-        peak: { min: 2500, max: 2500 },
+        entries: annotations,
       },
     });
     expect(patched).not.toBeNull();
@@ -254,7 +257,7 @@ describe("project token estimates", () => {
       )
       .run();
 
-    const computedEstimate = estimateWorldbookTokens(rawWorldbook);
+    const { estimate: computedEstimate, entries: tokenEntries } = summarizeWorldbookTokens(rawWorldbook);
     const submitted = await submitVersion(
       bindings.DB,
       authorSession,
@@ -273,6 +276,7 @@ describe("project token estimates", () => {
           { kind: "worldbook", entryKey: "object:1", name: "绿灯动态", contentLength: 23 },
         ],
         tokenEstimate: computedEstimate,
+        tokenEntries,
       },
       bindings.R2,
     );
@@ -284,8 +288,9 @@ describe("project token estimates", () => {
     expect(myEntry?.tokenEstimate).toEqual(computedEstimate);
     expect(myEntry?.authorTokenEstimate).toEqual({
       schemaVersion: 1,
-      constant: { min: 800, max: 1200 },
-      peak: { min: 2500, max: 2500 },
+      entries: annotations,
+      constant: { min: 800 + computedEstimate.conditionalTokens, max: 1200 + computedEstimate.conditionalTokens },
+      peak: { min: 2500, max: 2900 },
     });
 
     const reviewed = await reviewAdminSubmission(bindings.DB, submitted.submissionId, reviewerSession.userId, {
@@ -298,10 +303,6 @@ describe("project token estimates", () => {
 
     const detail = await getPublishedProject(bindings.DB, created.project.id);
     expect(detail?.tokenEstimate).toEqual(computedEstimate);
-    expect(detail?.authorTokenEstimate).toEqual({
-      schemaVersion: 1,
-      constant: { min: 800, max: 1200 },
-      peak: { min: 2500, max: 2500 },
-    });
+    expect(detail?.authorTokenEstimate).toEqual(myEntry?.authorTokenEstimate);
   });
 });

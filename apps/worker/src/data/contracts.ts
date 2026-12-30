@@ -1,5 +1,5 @@
 import type { ProjectEntryIndex, ProjectPreviewKind, WorldbookTokenEstimateContract } from "@workshop/contracts";
-import type { ProjectEntryKind } from "@workshop/domain";
+import type { ProjectEntryKind, WorldbookEntryTokenSummary } from "@workshop/domain";
 
 export interface ProjectPreviewTarget {
   projectId: string;
@@ -19,6 +19,7 @@ export interface PrevalidatedContent {
   regexBehaviorHashes?: string[];
   regexScriptNames?: string[];
   tokenEstimate?: WorldbookTokenEstimateContract | null;
+  tokenEntries?: Pick<WorldbookEntryTokenSummary, "entryKey" | "enabled" | "staticTokens" | "isPureDynamic">[];
 }
 
 export interface RunTarget {

@@ -125,15 +125,16 @@ export function resolveInstanceAuthorTokenEstimate(
         ? (storageOrCache[cacheKey(instance.projectId, instance.version)] ?? null)
         : null
       : readCachedAuthorTokenEstimate(instance.projectId, instance.version, storageOrCache);
+  const local = cached ?? parseAuthorTokenEstimate(instance.authorTokenEstimate);
   if (
     project?.id === instance.projectId &&
     project.authorTokenEstimate !== undefined &&
     isInstalledVersionCurrent(instance, project)
   ) {
     const online = parseAuthorTokenEstimate(project.authorTokenEstimate);
-    if (project.publishedVersionId !== instance.version) return projectAuthorTokenEstimateSummary(online);
+    if (project.publishedVersionId !== instance.version) return local ?? projectAuthorTokenEstimateSummary(online);
     if (project.tokenEntriesOmitted && cached?.entries) return { schemaVersion: 1, ...online, entries: cached.entries };
     return online;
   }
-  return cached ?? parseAuthorTokenEstimate(instance.authorTokenEstimate);
+  return local;
 }

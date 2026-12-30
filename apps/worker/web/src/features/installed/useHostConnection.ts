@@ -108,6 +108,12 @@ function mergeHostContext(previous: HostContext | null, next: HostContext): Host
   return next;
 }
 
+function applyScan(context: HostContext | null, scan: InstallScan | null, previous?: InstallScan): HostContext | null {
+  if (!context || (previous && context.installationScan !== previous)) return context;
+  const sameCharacter = !previous || previous.scope.character === scan?.scope.character;
+  return { ...context, installationScan: sameCharacter ? scan : null };
+}
+
 function useHostBridges(hostOrigin: string | null, getInstallBlock: () => string | null) {
   const [bridge, setBridge] = useState<InstallBridge | null>(null);
   const [worldbookBridge, setWorldbookBridge] = useState<WorldbookBridge | null>(null);
@@ -222,7 +228,7 @@ export function useHostConnection({
     invalidateCompatibility,
     onCompleted: updateInstallationScan,
   });
-  async function rescanInstalls(worldbooks?: string[]): Promise<void> {
+  async function rescanInstalls(worldbooks?: string[], previousScan?: InstallScan): Promise<void> {
     if (!bridge || scanning) return;
     setScanning(true);
     setConversionReceipt(null);
@@ -230,8 +236,9 @@ export function useHostConnection({
     setError(null);
     try {
       const scan = await bridge.scan(worldbooks);
-      setContext((previous) => (previous ? { ...previous, installationScan: scan } : previous));
+      setContext((previous) => applyScan(previous, scan, previousScan));
     } catch (reason) {
+      if (previousScan) setContext((previous) => applyScan(previous, null, previousScan));
       const formatted = formatUserErrorDetail(reason);
       setError(`扫描失败：${formatted.message}`, formatted.detail);
     } finally {
@@ -411,6 +418,11 @@ export function useHostConnection({
     worldbookBridge,
     worldbookManagerSupported,
     markHostMutated,
+    refreshManagedInstalls() {
+      markHostMutated();
+      if (scan && latestHostContext.current?.installationScan === scan)
+        void rescanInstalls(scan.scope.worldbooks, scan);
+    },
     scanning,
     converting,
     conversionReceipt,

@@ -10,17 +10,16 @@ import {
 import {
   type BaselineExemptionResult,
   type ContentFileSnapshot,
-  estimateWorldbookTokens,
   evaluateBaselineBlockingExemption,
   extractProjectEntries,
   inspectProjectMetadata,
   type ProjectEntryKind,
   type ProjectType,
   serializeRegexBehavior,
+  summarizeWorldbookTokens,
   syncExtractedVariableUsage,
   validateProjectContentPresence,
   validateProjectContentText,
-  type WorldbookTokenEstimate,
 } from "@workshop/domain";
 import type { z } from "zod";
 import { analyzeFiles, REVIEW_CHECKER_VERSION, routeGate } from "./content-checker";
@@ -628,7 +627,7 @@ export class ContentService implements DurableObject {
     const presence: Record<ProjectEntryKind, boolean> = { worldbook: false, regex: false, start: false };
     const counts: Record<ProjectEntryKind, number> = { worldbook: 0, regex: 0, start: 0 };
     const hashes: Partial<Record<ProjectEntryKind, string>> = {};
-    let tokenEstimate: WorldbookTokenEstimate | null = null;
+    let worldbook: ReturnType<typeof summarizeWorldbookTokens> | undefined;
     let error: string | null = null;
     for (const file of files) {
       const kind = file.kind;
@@ -646,7 +645,7 @@ export class ContentService implements DurableObject {
       counts[kind] = result.entryCount;
       hashes[kind] = await sha256(text);
       if (kind === "worldbook") {
-        tokenEstimate = estimateWorldbookTokens(JSON.parse(text));
+        worldbook = summarizeWorldbookTokens(JSON.parse(text));
       }
     }
     if (!error) {
@@ -654,6 +653,21 @@ export class ContentService implements DurableObject {
       if (!validation.valid) error = validation.error;
     }
     const index = error ? { entries: [] } : await buildEntryIndex(files);
-    return Response.json({ presence, counts, hashes, error, ...index, tokenEstimate: error ? null : tokenEstimate });
+    return Response.json({
+      presence,
+      counts,
+      hashes,
+      error,
+      ...index,
+      tokenEstimate: error ? null : (worldbook?.estimate ?? null),
+      tokenEntries: error
+        ? undefined
+        : worldbook?.entries.map(({ entryKey, enabled, staticTokens, isPureDynamic }) => ({
+            entryKey,
+            enabled,
+            staticTokens,
+            isPureDynamic,
+          })),
+    });
   }
 }

@@ -8,7 +8,7 @@ import {
 } from "./authorTokenEstimateCache";
 import type { InstalledItem } from "./Installed";
 import type { HostContext } from "./useHostConnection";
-import { hasPublishedUpdate, isInstalledVersionCurrent } from "./version-match";
+import { hasPublishedUpdate } from "./version-match";
 
 const EMPTY_INSTANCES: InstalledItem["instance"][] = [];
 
@@ -91,7 +91,7 @@ export function useInstalledProjects(context: InstalledProjectsOptions, enabled:
   }, [instances, installedProjects, installedFailed]);
   useEffect(() => {
     const updates = installedItems.flatMap(({ instance, project, authorTokenEstimate }) =>
-      project && isInstalledVersionCurrent(instance, project) && project.authorTokenEstimate !== undefined
+      project?.publishedVersionId === instance.version && project.authorTokenEstimate !== undefined
         ? [{ projectId: instance.projectId, version: instance.version, estimate: authorTokenEstimate }]
         : [],
     );

@@ -39,7 +39,9 @@ function InstalledTokenEstimateBlock({
         <div className="flex flex-wrap items-center gap-2">
           <TokenEstimateSourceBadge source={effective.source} label={effective.merged ? "条目合并" : undefined} />
           <span className="text-ink tabular-nums">
-            常态 <strong>{formatTokenRange(effective.normal, effective.normalDynamic)}</strong> · 最高{" "}
+            常态{effective.systemFallback === "normal" ? "（系统）" : " "}
+            <strong>{formatTokenRange(effective.normal, effective.normalDynamic)}</strong> · 最高
+            {effective.systemFallback === "peak" ? "（系统）" : " "}
             <strong>{formatTokenRange(effective.peak, effective.peakDynamic)}</strong> token
           </span>
         </div>
@@ -120,7 +122,7 @@ export function InstalledRow({
         : "本地记录版本";
   const effective = resolveEffectiveTokenEstimate(item);
   const allDisabled = isInstanceAllDisabled(instance);
-  const share = computeInstanceShare(item, overviewStats);
+  const share = computeInstanceShare(effective, overviewStats);
   const regexLabel =
     instance.regexCount > 0 && instance.enabledRegexCount !== undefined
       ? `${instance.enabledRegexCount}/${instance.regexCount} 条正则启用`

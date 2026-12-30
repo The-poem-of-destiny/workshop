@@ -6,7 +6,8 @@ export function formatTokenCount(tokens: number): string {
   return NUM_FMT.format(Math.max(0, Math.round(tokens)));
 }
 
-export function formatTokenRange(range: TokenRangeContract, dynamic = false): string {
+export function formatTokenRange(range: TokenRangeContract | undefined, dynamic = false): string {
+  if (!range) return "暂无估算";
   if (dynamic && range.max === 0) return "随运行变化";
   const value =
     range.min === range.max

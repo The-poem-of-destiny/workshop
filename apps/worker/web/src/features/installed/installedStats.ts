@@ -23,10 +23,11 @@ export type TokenEstimateSource = "author" | "system";
 
 export interface EffectiveInstanceTokenEstimate {
   source: TokenEstimateSource;
-  normal: TokenRangeContract;
-  peak: TokenRangeContract;
+  normal: TokenRangeContract | undefined;
+  peak: TokenRangeContract | undefined;
   reference?: AuthorTokenEstimateContract;
   merged: boolean;
+  systemFallback?: "normal" | "peak";
   normalDynamic: boolean;
   peakDynamic: boolean;
   systemEstimate?: WorldbookTokenEstimateContract;
@@ -39,19 +40,21 @@ export interface InstalledOverviewStats {
   normalDynamic: boolean;
   peakDynamic: boolean;
   systemCount: number;
-  installedNormal: TokenRangeContract;
-  installedPeak: TokenRangeContract;
+  installedNormal: TokenRangeContract | undefined;
+  installedPeak: TokenRangeContract | undefined;
   otherActive: number;
   otherTotal: number;
-  totalNormal: TokenRangeContract;
-  totalPeak: TokenRangeContract;
+  totalNormal: TokenRangeContract | undefined;
+  totalPeak: TokenRangeContract | undefined;
 }
 
-export function rangeMidpoint(range: TokenRangeContract): number {
+export function rangeMidpoint(range: TokenRangeContract | undefined): number {
+  if (!range) return 0;
   return (range.min + range.max) / 2;
 }
 
-function addTokenRanges(a: TokenRangeContract, b: TokenRangeContract): TokenRangeContract {
+function addTokenRanges(a: TokenRangeContract | undefined, b: TokenRangeContract | undefined) {
+  if (!a || !b) return undefined;
   return { min: a.min + b.min, max: a.max + b.max };
 }
 
@@ -128,7 +131,7 @@ export function resolveEffectiveTokenEstimate(item: InstalledItem): EffectiveIns
     (!tokenEntries || tokenEntries.every((row) => row.contentMatches));
   const defaults = unchanged ? author : null;
   const entries = tokenEntries?.length ? mergeWorldbookEntryTokenEstimates(tokenEntries, author?.entries) : null;
-  const merged = Boolean(entries?.annotatedCount && (!defaults?.constant || !defaults.peak));
+  const merged = Boolean(entries?.annotatedCount);
   const ranges = resolveProjectTokenRanges(system, defaults);
   if (!ranges.constant && !ranges.peak && !entries) return null;
   const disabled = system && system.disabledCount > 0 && estimateEnabledCount(system) === 0;
@@ -137,12 +140,16 @@ export function resolveEffectiveTokenEstimate(item: InstalledItem): EffectiveIns
   const peak = defaults?.peak ?? entries?.peak ?? ranges.peak;
   return {
     source: defaults?.constant || defaults?.peak || merged ? "author" : "system",
-    normal: normal ?? zero,
-    peak: peak ?? zero,
+    normal,
+    peak,
+    systemFallback:
+      merged || !system || !defaults ? undefined : !defaults.constant ? "normal" : !defaults.peak ? "peak" : undefined,
     merged,
     normalDynamic:
-      !disabled && !defaults?.constant && (entries?.constantDynamic ?? (system?.hasEjs && !normal?.max) ?? false),
-    peakDynamic: !defaults?.peak && (entries?.peakDynamic ?? (system?.hasEjs && !peak?.max) ?? false),
+      !disabled &&
+      (merged || !defaults?.constant) &&
+      (entries?.constantDynamic ?? (system?.hasEjs && !normal?.max) ?? false),
+    peakDynamic: (merged || !defaults?.peak) && (entries?.peakDynamic ?? (system?.hasEjs && !peak?.max) ?? false),
     reference: !unchanged && (author?.constant || author?.peak) ? author : undefined,
     systemEstimate: system,
   };
@@ -176,8 +183,8 @@ export function resolveInstalledOverviewStats(
   let normalDynamic = false;
   let peakDynamic = false;
   let systemCount = 0;
-  let installedNormal: TokenRangeContract = { min: 0, max: 0 };
-  let installedPeak: TokenRangeContract = { min: 0, max: 0 };
+  let installedNormal: TokenRangeContract | undefined = { min: 0, max: 0 };
+  let installedPeak: TokenRangeContract | undefined = { min: 0, max: 0 };
 
   for (const item of items) {
     const effective = resolveEffectiveTokenEstimate(item);
@@ -224,15 +231,15 @@ export type InstanceShareInfo = {
 };
 
 export function computeInstanceShare(
-  item: InstalledItem,
+  effective: EffectiveInstanceTokenEstimate | null,
   overview:
     | (Pick<InstalledOverviewStats, "installedNormal" | "installedPeak"> &
         Partial<Pick<InstalledOverviewStats, "normalDynamic" | "peakDynamic">>)
     | null
     | undefined,
 ): InstanceShareInfo | null {
-  const effective = resolveEffectiveTokenEstimate(item);
-  if (!effective || !overview || overview.normalDynamic || effective.normalDynamic) return null;
+  if (!effective?.normal || !overview?.installedNormal || overview.normalDynamic || effective.normalDynamic)
+    return null;
   const installedActive = rangeMidpoint(overview.installedNormal);
   if (installedActive > 0) {
     const itemActive = rangeMidpoint(effective.normal);
@@ -241,7 +248,7 @@ export function computeInstanceShare(
       basis: "active",
     };
   }
-  if (overview.peakDynamic || effective.peakDynamic) return null;
+  if (!effective.peak || !overview.installedPeak || overview.peakDynamic || effective.peakDynamic) return null;
   const installedAll = rangeMidpoint(overview.installedPeak);
   if (installedAll > 0) {
     return {
@@ -294,7 +301,7 @@ function defaultPriority(item: InstalledItem): number {
 export function sortInstalledItems(items: readonly InstalledItem[], sort: InstalledSortKey): InstalledItem[] {
   const indexed = items.map((item, index) => {
     const estimate = sort === "constant-desc" || sort === "total-desc" ? resolveEffectiveTokenEstimate(item) : null;
-    return { item, index, normal: estimate?.normal.max ?? -1, peak: estimate?.peak.max ?? -1 };
+    return { item, index, normal: estimate?.normal?.max ?? -1, peak: estimate?.peak?.max ?? -1 };
   });
   indexed.sort((left, right) => {
     if (sort === "default") {
