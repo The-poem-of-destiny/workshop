@@ -7,7 +7,6 @@ import {
   type ElementRef,
   forwardRef,
   type HTMLAttributes,
-  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -264,25 +263,11 @@ function DialogHeader({
 }
 
 /** The single reachable reading area in a stacked dialog; header/footer stay outside it. */
-const DialogBody = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement>>(function DialogBody(
-  { className, ...props },
-  forwardedRef,
-) {
+function DialogBody({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   const registerScrollBody = useSheetScrollBodyRef();
-  const mergedRef = useCallback(
-    (node: HTMLDivElement | null) => {
-      registerScrollBody?.(node);
-      if (typeof forwardedRef === "function") {
-        forwardedRef(node);
-      } else if (forwardedRef) {
-        forwardedRef.current = node;
-      }
-    },
-    [registerScrollBody, forwardedRef],
-  );
   return (
     <div
-      ref={mergedRef}
+      ref={registerScrollBody}
       className={clsx(
         "min-h-0 min-w-0 flex-1 overflow-y-auto overscroll-contain focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent",
         className,
@@ -290,8 +275,7 @@ const DialogBody = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement>>(fu
       {...props}
     />
   );
-});
-DialogBody.displayName = "DialogBody";
+}
 
 function DialogFooter({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
   return (

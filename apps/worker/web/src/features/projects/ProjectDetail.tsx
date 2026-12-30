@@ -34,7 +34,6 @@ import {
   DialogTitle,
 } from "../../components/ui/dialog";
 import { LoadErrorPanel } from "../../components/ui/error-state";
-import { LongcatScrollbar } from "../../components/ui/longcat-scrollbar";
 import { Markdown } from "../../lib/markdown";
 import { prefetchTurnstileToken } from "../../lib/turnstile";
 import { ManualContentProjectEntry } from "../installed/ManualContent";
@@ -421,8 +420,6 @@ export function ProjectDetail({
 }) {
   const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
   const [railCollapsed, setRailCollapsed] = useState(false);
-  const scrollBodyRef = useRef<HTMLDivElement | null>(null);
-  const scrollContentRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (loggedIn) {
@@ -462,240 +459,227 @@ export function ProjectDetail({
         <DialogDescription className="sr-only">项目详情</DialogDescription>
       </DialogHeader>
       {detail && project ? (
-        <div className="relative flex min-h-0 flex-1 overflow-hidden">
-          <DialogBody
-            ref={scrollBodyRef}
-            className="flex flex-col px-6 pb-7 pt-5 max-[900px]:p-3 max-sm:overflow-x-hidden max-sm:px-3.5 max-sm:pb-6 max-sm:pt-3 data-[longcat-scroll-host=enabled]:pr-15"
-          >
-            <div ref={scrollContentRef} className="flex min-w-0 flex-col gap-3.5">
-              <div className="m-0 flex flex-col gap-1.5">
-                <ArchivedProjectBanner archivedAt={project.archivedAt} />
-                <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
-                  <section className="m-0 inline-flex flex-wrap items-center gap-1.5" aria-label="项目分类">
-                    <button
-                      type="button"
-                      className={projectTypeBadgeClass(
-                        project.projectType,
-                        "rounded-full border border-border px-2.5 py-0.5 leading-relaxed hover:border-accent-border",
-                      )}
-                      data-type={project.projectType}
-                      title={`查看主要分类「${project.projectType}」的全部项目`}
-                      onClick={() => onProjectType(project.projectType)}
-                    >
-                      {project.projectType}
-                    </button>
-                  </section>
-                  {project.includedTypes.length > 0 ? (
-                    <section
-                      className="detail-included-types m-0 inline-flex flex-wrap items-center gap-1.5"
-                      aria-label="次要分类"
-                    >
-                      {project.includedTypes.map((type) => (
-                        <span
-                          key={type}
-                          className="inline-flex max-w-full items-center rounded-full border border-border bg-white/5 px-2.5 py-0.5 text-xs leading-relaxed text-[#c6c3bb] [overflow-wrap:anywhere]"
-                        >
-                          {type}
-                        </span>
-                      ))}
-                    </section>
-                  ) : null}
-                </div>
-                {project.tags.length ? (
-                  <fieldset className="detail-tags m-0 flex min-w-0 flex-wrap gap-1.5 border-0 p-0">
-                    <legend className="sr-only">项目标签</legend>
-                    {project.tags.map((tag) => (
-                      <button
-                        key={tag}
-                        type="button"
-                        className="detail-tag rounded-full border border-border bg-transparent px-2.5 py-0.5 text-xs leading-relaxed text-muted [overflow-wrap:anywhere] hover:border-accent-border hover:text-ink"
-                        onClick={() => onTag(tag)}
-                      >
-                        #{tag}
-                      </button>
-                    ))}
-                  </fieldset>
-                ) : null}
-              </div>
-              <div
-                className={clsx(
-                  "grid min-w-0 items-start gap-x-6 gap-y-5 max-[900px]:grid-cols-1 max-sm:gap-3",
-                  railCollapsed
-                    ? "grid-cols-1"
-                    : "grid-cols-[minmax(0,1.85fr)_minmax(300px,360px)] grid-rows-[auto_1fr]",
-                )}
-              >
-                <ProjectMedia key={project.id} project={project} gallery={detail.gallery} />
-                <aside
-                  id="detail-summary-rail"
-                  className={clsx(
-                    "sticky top-0 col-start-2 row-span-2 row-start-1 flex max-h-[calc(100dvh_-_140px)] min-w-0 flex-col gap-3 overflow-y-auto [scrollbar-width:thin] max-[900px]:static max-[900px]:col-start-1 max-[900px]:row-span-1 max-[900px]:row-start-2 max-[900px]:flex max-[900px]:max-h-none max-[900px]:overflow-y-visible",
-                    railCollapsed && "hidden",
+        <DialogBody className="flex flex-col gap-3.5 px-6 pb-7 pt-5 max-[900px]:p-3 max-sm:overflow-x-hidden max-sm:px-3.5 max-sm:pb-6 max-sm:pt-3">
+          <div className="m-0 flex flex-col gap-1.5">
+            <ArchivedProjectBanner archivedAt={project.archivedAt} />
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5">
+              <section className="m-0 inline-flex flex-wrap items-center gap-1.5" aria-label="项目分类">
+                <button
+                  type="button"
+                  className={projectTypeBadgeClass(
+                    project.projectType,
+                    "rounded-full border border-border px-2.5 py-0.5 leading-relaxed hover:border-accent-border",
                   )}
-                  aria-label="项目信息与操作"
+                  data-type={project.projectType}
+                  title={`查看主要分类「${project.projectType}」的全部项目`}
+                  onClick={() => onProjectType(project.projectType)}
                 >
-                  <DetailInstallCard {...installation} project={project} loggedIn={loggedIn} onLogin={onLogin} />
-
-                  <section className={RAIL_SECTION_CLASS} aria-label="作者与项目资料">
-                    <div className="m-0 flex flex-wrap items-center justify-between gap-2">
-                      <button
-                        className="author link m-0 inline-flex items-center gap-2 border-0 bg-transparent p-0 text-sm text-ink hover:text-accent"
-                        type="button"
-                        onClick={() => onAuthor(project.author)}
-                      >
-                        {project.author.avatarUrl && project.author.avatarUrl !== failedAvatarUrl ? (
-                          <img
-                            src={project.author.avatarUrl}
-                            alt=""
-                            className="size-7 rounded-full object-cover"
-                            onError={() => setFailedAvatarUrl(project.author.avatarUrl)}
-                          />
-                        ) : (
-                          <span className="grid size-7 place-items-center rounded-full bg-border text-compact text-ink">
-                            {project.author.name.slice(0, 1)}
-                          </span>
-                        )}
-                        <span>{project.author.name}</span>
-                      </button>
-                      <p className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1 text-compact text-muted empty:hidden [&_svg]:size-3.5 [&_svg]:flex-none">
-                        {versionLabel ? (
-                          <span className="inline-flex items-center gap-1.5">
-                            <GitBranch aria-hidden="true" />v{versionLabel.replace(/^v/i, "")}
-                          </span>
-                        ) : null}
-                        {project.schemaVersion ? <span>适配 {project.schemaVersion}</span> : null}
-                      </p>
-                    </div>
-                    <dl
-                      className="m-0 grid grid-cols-2 gap-x-3.5 gap-y-1.5 [&_svg]:size-3.5 [&_svg]:flex-none"
-                      aria-label="项目数据"
+                  {project.projectType}
+                </button>
+              </section>
+              {project.includedTypes.length > 0 ? (
+                <section
+                  className="detail-included-types m-0 inline-flex flex-wrap items-center gap-1.5"
+                  aria-label="次要分类"
+                >
+                  {project.includedTypes.map((type) => (
+                    <span
+                      key={type}
+                      className="inline-flex max-w-full items-center rounded-full border border-border bg-white/5 px-2.5 py-0.5 text-xs leading-relaxed text-[#c6c3bb] [overflow-wrap:anywhere]"
                     >
-                      <div className="flex min-w-0 items-center justify-between gap-2">
-                        <dt className={contentKindBadgeClass("worldbook", "px-1.5 py-0.5")} data-kind="worldbook">
-                          <BookOpen aria-hidden="true" />
-                          世界书
-                        </dt>
-                        <dd className="m-0 text-compact text-ink">{project.entries.worldbook} 条</dd>
-                      </div>
-                      <div className="flex min-w-0 items-center justify-between gap-2">
-                        <dt className={contentKindBadgeClass("regex", "px-1.5 py-0.5")} data-kind="regex">
-                          <Code2 aria-hidden="true" />
-                          正则
-                        </dt>
-                        <dd className="m-0 text-compact text-ink">{project.entries.regex} 条</dd>
-                      </div>
-                      <div className="flex min-w-0 items-center justify-between gap-2">
-                        <dt className={contentKindBadgeClass("start", "px-1.5 py-0.5")} data-kind="start">
-                          <Compass aria-hidden="true" />
-                          开局设定
-                        </dt>
-                        <dd className="m-0 text-compact text-ink">{project.entries.start} 项</dd>
-                      </div>
-                      <div className="flex min-w-0 items-center justify-between gap-2">
-                        <dt className="inline-flex items-center gap-1.5 text-compact text-muted">
-                          <Download aria-hidden="true" />
-                          下载
-                        </dt>
-                        <dd className="m-0 text-compact text-ink">{project.counts.downloads}</dd>
-                      </div>
-                      <div className="flex min-w-0 items-center justify-between gap-2">
-                        <dt className="inline-flex items-center gap-1.5 text-compact text-muted">
-                          <Heart aria-hidden="true" />
-                          点赞
-                        </dt>
-                        <dd className="m-0 text-compact text-ink">{project.counts.likes}</dd>
-                      </div>
-                      <div className="flex min-w-0 items-center justify-between gap-2">
-                        <dt className="inline-flex items-center gap-1.5 text-compact text-muted">
-                          <Bookmark aria-hidden="true" />
-                          订阅
-                        </dt>
-                        <dd className="m-0 text-compact text-ink">{project.counts.subscriptions}</dd>
-                      </div>
-                      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
-                        <dt className="inline-flex items-center gap-1.5 whitespace-nowrap text-compact text-muted">
-                          <History aria-hidden="true" />
-                          更新
-                        </dt>
-                        <dd className="m-0 whitespace-nowrap text-compact text-ink">{updatedDate}</dd>
-                      </div>
-                      <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
-                        <dt className="inline-flex items-center gap-1.5 whitespace-nowrap text-compact text-muted">
-                          <UploadDateIcon />
-                          首发
-                        </dt>
-                        <dd className="m-0 whitespace-nowrap text-compact text-ink">{publishedDate}</dd>
-                      </div>
-                    </dl>
-                  </section>
+                      {type}
+                    </span>
+                  ))}
+                </section>
+              ) : null}
+            </div>
+            {project.tags.length ? (
+              <fieldset className="detail-tags m-0 flex min-w-0 flex-wrap gap-1.5 border-0 p-0">
+                <legend className="sr-only">项目标签</legend>
+                {project.tags.map((tag) => (
+                  <button
+                    key={tag}
+                    type="button"
+                    className="detail-tag rounded-full border border-border bg-transparent px-2.5 py-0.5 text-xs leading-relaxed text-muted [overflow-wrap:anywhere] hover:border-accent-border hover:text-ink"
+                    onClick={() => onTag(tag)}
+                  >
+                    #{tag}
+                  </button>
+                ))}
+              </fieldset>
+            ) : null}
+          </div>
+          <div
+            className={clsx(
+              "grid min-w-0 items-start gap-x-6 gap-y-5 max-[900px]:grid-cols-1 max-sm:gap-3",
+              railCollapsed ? "grid-cols-1" : "grid-cols-[minmax(0,1.85fr)_minmax(300px,360px)] grid-rows-[auto_1fr]",
+            )}
+          >
+            <ProjectMedia key={project.id} project={project} gallery={detail.gallery} />
+            <aside
+              id="detail-summary-rail"
+              className={clsx(
+                "sticky top-0 col-start-2 row-span-2 row-start-1 flex max-h-[calc(100dvh_-_140px)] min-w-0 flex-col gap-3 overflow-y-auto [scrollbar-width:thin] max-[900px]:static max-[900px]:col-start-1 max-[900px]:row-span-1 max-[900px]:row-start-2 max-[900px]:flex max-[900px]:max-h-none max-[900px]:overflow-y-visible",
+                railCollapsed && "hidden",
+              )}
+              aria-label="项目信息与操作"
+            >
+              <DetailInstallCard {...installation} project={project} loggedIn={loggedIn} onLogin={onLogin} />
 
-                  <TokenEstimateRailSection
-                    tokenEstimate={detail.tokenEstimate}
-                    authorTokenEstimate={detail.authorTokenEstimate}
-                  />
-
-                  {detail.collections ? (
-                    <DetailRailCollections collections={detail.collections} onCollection={onCollection} />
-                  ) : null}
-
-                  <ProjectCommunity
-                    project={project}
-                    discordThreadUrl={detail.discordThreadUrl}
-                    loggedIn={loggedIn}
-                    currentUser={currentUser}
-                    onLogin={onLogin}
-                    onError={onError}
-                    subscriptionMutations={subscriptionMutations}
-                    interactions={interactions}
-                    reportDetailExitState={reportDetailExitState}
-                    onDiscordPrompt={onDiscordPrompt}
-                  />
-                  <ProjectExperienceNotes
-                    key={`${detail.id}:${detail.publishedVersionId}:${loggedIn}`}
-                    projectId={detail.id}
-                    reportDetailExitState={reportDetailExitState}
-                    loggedIn={loggedIn}
-                    onLogin={onLogin}
-                  />
-                </aside>
-                <section className="col-start-1 row-start-2 flex min-w-0 flex-col gap-5 max-[900px]:row-start-3">
-                  <section className={DETAIL_SECTION_CLASS}>
-                    <div className={DETAIL_SECTION_HEAD_CLASS}>
-                      <h3>
-                        <FileText aria-hidden="true" />
-                        <span>作品介绍</span>
-                      </h3>
-                    </div>
-                    {description ? (
-                      <CollapsibleDescription
-                        key={`${detail.id}:${detail.publishedVersionId ?? ""}`}
-                        text={description}
+              <section className={RAIL_SECTION_CLASS} aria-label="作者与项目资料">
+                <div className="m-0 flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    className="author link m-0 inline-flex items-center gap-2 border-0 bg-transparent p-0 text-sm text-ink hover:text-accent"
+                    type="button"
+                    onClick={() => onAuthor(project.author)}
+                  >
+                    {project.author.avatarUrl && project.author.avatarUrl !== failedAvatarUrl ? (
+                      <img
+                        src={project.author.avatarUrl}
+                        alt=""
+                        className="size-7 rounded-full object-cover"
+                        onError={() => setFailedAvatarUrl(project.author.avatarUrl)}
                       />
                     ) : (
-                      <p className="m-0 text-sm leading-[1.75] text-muted">暂无作品介绍。</p>
+                      <span className="grid size-7 place-items-center rounded-full bg-border text-compact text-ink">
+                        {project.author.name.slice(0, 1)}
+                      </span>
                     )}
-                  </section>
-                  <DetailChangelogSection
-                    key={`${detail.id}:${detail.publishedVersionId ?? ""}`}
-                    changelog={changelog}
-                    versionLabel={versionLabel}
-                  />
-                  {detail.requirements ? <ProjectRequirements value={detail.requirements} /> : null}
-                  <ProjectSourcePreview
-                    key={`${detail.id}:${detail.publishedVersionId ?? ""}`}
-                    project={detail}
-                    projectType={project.projectType}
-                    projectTitle={detail.title}
-                    versionLabel={versionLabel}
-                    loggedIn={loggedIn}
-                    authorTokenEstimate={detail.authorTokenEstimate}
-                  />
-                </section>
-              </div>
-            </div>
-          </DialogBody>
-          <LongcatScrollbar targetRef={scrollBodyRef} contentRef={scrollContentRef} />
-        </div>
+                    <span>{project.author.name}</span>
+                  </button>
+                  <p className="m-0 flex flex-wrap items-center gap-x-3 gap-y-1 text-compact text-muted empty:hidden [&_svg]:size-3.5 [&_svg]:flex-none">
+                    {versionLabel ? (
+                      <span className="inline-flex items-center gap-1.5">
+                        <GitBranch aria-hidden="true" />v{versionLabel.replace(/^v/i, "")}
+                      </span>
+                    ) : null}
+                    {project.schemaVersion ? <span>适配 {project.schemaVersion}</span> : null}
+                  </p>
+                </div>
+                <dl
+                  className="m-0 grid grid-cols-2 gap-x-3.5 gap-y-1.5 [&_svg]:size-3.5 [&_svg]:flex-none"
+                  aria-label="项目数据"
+                >
+                  <div className="flex min-w-0 items-center justify-between gap-2">
+                    <dt className={contentKindBadgeClass("worldbook", "px-1.5 py-0.5")} data-kind="worldbook">
+                      <BookOpen aria-hidden="true" />
+                      世界书
+                    </dt>
+                    <dd className="m-0 text-compact text-ink">{project.entries.worldbook} 条</dd>
+                  </div>
+                  <div className="flex min-w-0 items-center justify-between gap-2">
+                    <dt className={contentKindBadgeClass("regex", "px-1.5 py-0.5")} data-kind="regex">
+                      <Code2 aria-hidden="true" />
+                      正则
+                    </dt>
+                    <dd className="m-0 text-compact text-ink">{project.entries.regex} 条</dd>
+                  </div>
+                  <div className="flex min-w-0 items-center justify-between gap-2">
+                    <dt className={contentKindBadgeClass("start", "px-1.5 py-0.5")} data-kind="start">
+                      <Compass aria-hidden="true" />
+                      开局设定
+                    </dt>
+                    <dd className="m-0 text-compact text-ink">{project.entries.start} 项</dd>
+                  </div>
+                  <div className="flex min-w-0 items-center justify-between gap-2">
+                    <dt className="inline-flex items-center gap-1.5 text-compact text-muted">
+                      <Download aria-hidden="true" />
+                      下载
+                    </dt>
+                    <dd className="m-0 text-compact text-ink">{project.counts.downloads}</dd>
+                  </div>
+                  <div className="flex min-w-0 items-center justify-between gap-2">
+                    <dt className="inline-flex items-center gap-1.5 text-compact text-muted">
+                      <Heart aria-hidden="true" />
+                      点赞
+                    </dt>
+                    <dd className="m-0 text-compact text-ink">{project.counts.likes}</dd>
+                  </div>
+                  <div className="flex min-w-0 items-center justify-between gap-2">
+                    <dt className="inline-flex items-center gap-1.5 text-compact text-muted">
+                      <Bookmark aria-hidden="true" />
+                      订阅
+                    </dt>
+                    <dd className="m-0 text-compact text-ink">{project.counts.subscriptions}</dd>
+                  </div>
+                  <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
+                    <dt className="inline-flex items-center gap-1.5 whitespace-nowrap text-compact text-muted">
+                      <History aria-hidden="true" />
+                      更新
+                    </dt>
+                    <dd className="m-0 whitespace-nowrap text-compact text-ink">{updatedDate}</dd>
+                  </div>
+                  <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-0.5">
+                    <dt className="inline-flex items-center gap-1.5 whitespace-nowrap text-compact text-muted">
+                      <UploadDateIcon />
+                      首发
+                    </dt>
+                    <dd className="m-0 whitespace-nowrap text-compact text-ink">{publishedDate}</dd>
+                  </div>
+                </dl>
+              </section>
+
+              <TokenEstimateRailSection
+                tokenEstimate={detail.tokenEstimate}
+                authorTokenEstimate={detail.authorTokenEstimate}
+              />
+
+              {detail.collections ? (
+                <DetailRailCollections collections={detail.collections} onCollection={onCollection} />
+              ) : null}
+
+              <ProjectCommunity
+                project={project}
+                discordThreadUrl={detail.discordThreadUrl}
+                loggedIn={loggedIn}
+                currentUser={currentUser}
+                onLogin={onLogin}
+                onError={onError}
+                subscriptionMutations={subscriptionMutations}
+                interactions={interactions}
+                reportDetailExitState={reportDetailExitState}
+                onDiscordPrompt={onDiscordPrompt}
+              />
+              <ProjectExperienceNotes
+                key={`${detail.id}:${detail.publishedVersionId}:${loggedIn}`}
+                projectId={detail.id}
+                reportDetailExitState={reportDetailExitState}
+                loggedIn={loggedIn}
+                onLogin={onLogin}
+              />
+            </aside>
+            <section className="col-start-1 row-start-2 flex min-w-0 flex-col gap-5 max-[900px]:row-start-3">
+              <section className={DETAIL_SECTION_CLASS}>
+                <div className={DETAIL_SECTION_HEAD_CLASS}>
+                  <h3>
+                    <FileText aria-hidden="true" />
+                    <span>作品介绍</span>
+                  </h3>
+                </div>
+                {description ? (
+                  <CollapsibleDescription key={`${detail.id}:${detail.publishedVersionId ?? ""}`} text={description} />
+                ) : (
+                  <p className="m-0 text-sm leading-[1.75] text-muted">暂无作品介绍。</p>
+                )}
+              </section>
+              <DetailChangelogSection
+                key={`${detail.id}:${detail.publishedVersionId ?? ""}`}
+                changelog={changelog}
+                versionLabel={versionLabel}
+              />
+              {detail.requirements ? <ProjectRequirements value={detail.requirements} /> : null}
+              <ProjectSourcePreview
+                key={`${detail.id}:${detail.publishedVersionId ?? ""}`}
+                project={detail}
+                projectType={project.projectType}
+                projectTitle={detail.title}
+                versionLabel={versionLabel}
+                loggedIn={loggedIn}
+                authorTokenEstimate={detail.authorTokenEstimate}
+              />
+            </section>
+          </div>
+        </DialogBody>
       ) : (
         <DialogBody className="flex flex-col gap-3.5 px-6 pb-7 pt-5 max-[900px]:p-3">
           {error ? (
