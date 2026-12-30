@@ -27,12 +27,19 @@ export function SubmissionHistory({
   onWithdraw: (submission: AuthorSubmission) => void;
 }) {
   return (
-    <section className="flex min-h-0 min-w-0 flex-1 flex-col gap-2.5">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2.5">
       <div className="flex shrink-0 items-baseline justify-between gap-2">
-        <h3 className="m-0 text-base font-semibold text-ink">提交与审核记录</h3>
+        <h3 id="submission-history-heading" className="m-0 text-base font-semibold text-ink">
+          提交与审核记录
+        </h3>
         {items.length > 0 ? <span className="text-xs text-muted">共 {items.length} 条</span> : null}
       </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto pr-1 pb-0.5">
+      <section
+        aria-labelledby="submission-history-heading"
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: scrollable region needs explicit focus for keyboard scrolling on Chromium <132 when all items are resolved
+        tabIndex={0}
+        className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto pr-1 pb-0.5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent"
+      >
         {error && items.length > 0 ? (
           <InlineErrorBanner title="无法刷新提交历史" error={error} onRetry={onRetry} retrying={loading} />
         ) : null}
@@ -107,7 +114,7 @@ export function SubmissionHistory({
             ))}
           </ol>
         ) : null}
-      </div>
-    </section>
+      </section>
+    </div>
   );
 }
