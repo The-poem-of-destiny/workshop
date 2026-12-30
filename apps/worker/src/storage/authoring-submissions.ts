@@ -10,6 +10,7 @@ import {
 } from "@workshop/contracts";
 import {
   extractProjectEntries,
+  invalidTokenPeakField,
   matchRegexKeys,
   mergeWorldbookEntryTokenEstimates,
   type ProjectEntryKind,
@@ -43,7 +44,7 @@ function completeAuthorEstimate(current: WorkingVersionRow, rows: PrevalidatedCo
     constant: author.constant ?? (merged.constantDynamic ? undefined : merged.constant),
     peak: author.peak ?? (merged.peakDynamic ? undefined : merged.peak),
   });
-  return completed.success ? JSON.stringify(completed.data) : stored;
+  return completed.success && !invalidTokenPeakField(completed.data, author) ? JSON.stringify(completed.data) : stored;
 }
 
 export type SubmitVersionResult =

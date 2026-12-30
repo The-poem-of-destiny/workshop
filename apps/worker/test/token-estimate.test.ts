@@ -199,7 +199,7 @@ describe("project token estimates", () => {
     expect(summary?.authorTokenEstimate).toEqual({ schemaVersion: 1, constant, peak });
   });
 
-  it("publishes system totals and fills missing author totals from submitted entries", async () => {
+  it.each([undefined, 850])("fills valid totals on submit with author peak %s", async (peak) => {
     const created = await createProject(bindings.DB, authorSession, {
       title: "Token 测试项目",
       summary: null,
@@ -222,6 +222,7 @@ describe("project token estimates", () => {
     const patched = await patchProject(bindings.DB, authorSession, created.project.id, created.rowVersion, {
       authorTokenEstimate: {
         schemaVersion: 1,
+        ...(peak && { peak: { min: peak, max: peak } }),
         entries: annotations,
       },
     });
@@ -289,8 +290,12 @@ describe("project token estimates", () => {
     expect(myEntry?.authorTokenEstimate).toEqual({
       schemaVersion: 1,
       entries: annotations,
-      constant: { min: 800 + computedEstimate.conditionalTokens, max: 1200 + computedEstimate.conditionalTokens },
-      peak: { min: 2500, max: 2900 },
+      ...(peak
+        ? { peak: { min: peak, max: peak } }
+        : {
+            constant: { min: 800 + computedEstimate.conditionalTokens, max: 1200 + computedEstimate.conditionalTokens },
+            peak: { min: 2500, max: 2900 },
+          }),
     });
 
     const reviewed = await reviewAdminSubmission(bindings.DB, submitted.submissionId, reviewerSession.userId, {
