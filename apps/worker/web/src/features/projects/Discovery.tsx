@@ -194,9 +194,9 @@ function DiscoveryIntroduction({ project, compact }: { project: DiscoveryProject
     <div className="mt-0.5 flex flex-none flex-col gap-2 py-1.5">
       <p
         className={clsx(
-          "m-0 overflow-hidden whitespace-pre-line border-l-2 border-accent/60 pl-3 [overflow-wrap:anywhere] [text-shadow:0_1px_7px_rgba(0,0,0,0.65)]",
+          "m-0 overflow-hidden whitespace-pre-line [overflow-wrap:anywhere] [text-shadow:0_1px_7px_rgba(0,0,0,0.65)]",
           summary
-            ? "line-clamp-4 text-[18px] font-medium leading-[1.5] text-accent-strong @max-[560px]/discovery:text-base"
+            ? "line-clamp-4 border-l-2 border-accent/60 pl-3 text-[18px] font-medium leading-[1.5] text-accent-strong @max-[560px]/discovery:text-base"
             : clsx(
                 "text-base leading-[1.7] text-[#dcd9d1] @max-[560px]/discovery:text-sm @max-[560px]/discovery:leading-[1.58]",
                 hasRecommendations
