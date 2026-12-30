@@ -25,6 +25,7 @@ export const homeAppBootstrapScript = String.raw`
     // Paint the shell immediately. Network/API work below is progressive and must not
     // turn one slow endpoint into a blank Workshop open.
     renderApp();
+    showWorkshopMigrationOnce();
 
     const timedTask = async (name, task) => {
       const taskStartedAt = performance.now();

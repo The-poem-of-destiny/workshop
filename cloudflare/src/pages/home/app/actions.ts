@@ -59,6 +59,7 @@ export const homeAppActionsScript = String.raw`
     const mobileDiscordCommunityBtn = document.getElementById('mobileDiscordCommunityBtn');
 
     if (loginBtn) loginBtn.onclick = openLoginPopup;
+    document.getElementById('workshopSwitchBtn').onclick = openWorkshopMigration;
     if (mobileLoginBtn) mobileLoginBtn.onclick = openLoginPopup;
     const runLocalAdminLogin = async button => {
       button.disabled = true;
