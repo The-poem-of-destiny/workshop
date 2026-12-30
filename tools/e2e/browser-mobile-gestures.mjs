@@ -48,7 +48,11 @@ export async function checkMobileDiscoveryAndDetailSheet(ctx, fixture) {
         const response = await route.fetch();
         const home = await response.json();
         home.discovery.data.items = [
-          { ...fixture, summary: "第一项摘要，轻点可进入详情。" },
+          {
+            ...fixture,
+            summary: "第一项摘要，轻点可进入详情。",
+            description: "作者补充的探索机制介绍。",
+          },
           { ...fixture, id: "second-mobile-discovery", title: secondTitle, summary: "第二项摘要，用于验证左滑切换。" },
         ];
         await route.fulfill({ response, json: home });
@@ -123,6 +127,10 @@ export async function checkMobileDiscoveryAndDetailSheet(ctx, fixture) {
         await page.keyboard.press("ArrowRight");
         await surface.getByRole("heading", { name: fixture.title, exact: true }).waitFor();
       }
+      assert(
+        !(await surface.getByText("作者补充的探索机制介绍。", { exact: true }).isVisible()),
+        "compact discovery shows only the summary when one is present",
+      );
       await surface.getByText("第一项摘要，轻点可进入详情。").click();
       const detail = page.getByRole("dialog", { name: fixture.title, exact: true });
       await detail.waitFor({ state: "visible" });

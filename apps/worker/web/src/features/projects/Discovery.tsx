@@ -175,8 +175,60 @@ function Cover({ project, thumb }: { project: ProjectSummary; thumb?: boolean })
 }
 
 // Bound the preview before rendering: full descriptions belong in project details.
-const excerpt = (text: string | null, limit = 240) =>
-  plainMarkdownExcerpt(text, "暂无项目简介，打开详情了解更多。", limit, { preserveLines: true });
+const excerpt = (text: string | null) => plainMarkdownExcerpt(text, "", 320, { preserveLines: true });
+
+function supplementalExcerpt(summary: string, description: string): string {
+  const remainder = description.startsWith(summary) ? description.slice(summary.length) : null;
+  const repeated = remainder !== null && (!remainder || /^\s/.test(remainder) || /[。！？!?；;]$/.test(summary));
+  const body = (repeated ? remainder : description).trim();
+  // Only skip an entirely incidental note; mixed author prose is kept as written.
+  const boilerplateLine =
+    /^(?:https?:\/\/\S+|(?:首先)?(?:感谢|致谢)[^。！？!?]*[。！？!?]?|[^。！？!?]{0,48}(?:感谢|致谢)[。！？!?]?|(?:有什么需要)?反馈[^。！？!?]*(?:DC|Discord)[^。！？!?]*[。！？!?]?)$/iu;
+  return body &&
+    body
+      .split("\n")
+      .filter(Boolean)
+      .every((line) => boilerplateLine.test(line))
+    ? ""
+    : body.replace(/\n{2,}/g, "\n");
+}
+
+function DiscoveryIntroduction({ project, compact }: { project: DiscoveryProject; compact: boolean }) {
+  const summary = excerpt(project.summary);
+  const description = summary && compact ? "" : excerpt(project.description);
+  const body = summary ? supplementalExcerpt(summary, description) : "";
+  const hasRecommendations = project.recommendations.length > 0;
+  const primary = summary || description;
+  return (
+    <div className="mt-0.5 flex flex-none flex-col gap-2 py-1.5">
+      <p
+        className={clsx(
+          "m-0 overflow-hidden whitespace-pre-line border-l-2 border-accent/60 pl-3 [overflow-wrap:anywhere] [text-shadow:0_1px_7px_rgba(0,0,0,0.65)]",
+          summary
+            ? "line-clamp-3 text-[18px] font-medium leading-[1.5] text-accent-strong @[1180px]/discovery:line-clamp-2 @max-[560px]/discovery:text-base"
+            : clsx(
+                "text-base leading-[1.7] text-[#dcd9d1] @max-[560px]/discovery:text-sm @max-[560px]/discovery:leading-[1.58]",
+                hasRecommendations
+                  ? "line-clamp-4 @max-[560px]/discovery:line-clamp-3"
+                  : "line-clamp-6 @max-[560px]/discovery:line-clamp-5",
+              ),
+        )}
+      >
+        {primary || "暂无项目简介，打开详情了解更多。"}
+      </p>
+      {body ? (
+        <p
+          className={clsx(
+            "m-0 overflow-hidden whitespace-pre-line pl-3.5 text-[15px] leading-relaxed text-[#ded9ce] [overflow-wrap:anywhere] [text-shadow:0_1px_7px_rgba(0,0,0,0.65)]",
+            hasRecommendations ? "line-clamp-2" : "line-clamp-3 @[1180px]/discovery:line-clamp-4",
+          )}
+        >
+          {body}
+        </p>
+      ) : null}
+    </div>
+  );
+}
 
 function DiscoveryRecommendations({
   recommendations,
@@ -195,7 +247,7 @@ function DiscoveryRecommendations({
   return (
     <section
       data-card-open-ignore
-      className="relative flex min-h-0 flex-col overflow-hidden border-l-2 border-accent/60 py-0.5 pl-3.5 pr-1 after:pointer-events-none after:select-none after:absolute after:-bottom-5.5 after:right-2 after:font-serif after:text-[56px] after:leading-none after:text-accent/10 after:content-['“'] @max-[560px]/discovery:px-3 @max-[560px]/discovery:py-2"
+      className="flex min-h-0 flex-col overflow-hidden rounded-lg border border-white/[0.07] bg-[#0c0f16]/36 px-3.5 py-3 @max-[560px]/discovery:px-3 @max-[560px]/discovery:py-2"
       aria-label={headingLabel}
     >
       <header className="flex items-center justify-between gap-2 whitespace-nowrap text-xs font-medium text-accent-strong">
@@ -507,7 +559,6 @@ function DiscoveryBrowser({
   );
   const project = orderedItems[selectedIndex]!;
   const updatedDate = projectDate(project.updatedAt).full;
-  const hasRecommendations = project.recommendations.length > 0;
   const showPool = project.pool !== "recommended" || hasEditorialPlacement(project, now);
   const visibleTags = project.tags.filter((tag) => tag !== project.projectType).slice(0, 6);
 
@@ -763,18 +814,7 @@ function DiscoveryBrowser({
                     </span>
                   ))}
                 </div>
-                <div className="mt-0.5 flex-none rounded-lg border border-white/[0.07] bg-[#0c0f16]/36 px-3.5 py-3">
-                  <p
-                    className={clsx(
-                      "m-0 overflow-hidden whitespace-pre-line text-base leading-[1.7] text-[#dcd9d1] [overflow-wrap:anywhere] @max-[560px]/discovery:text-sm @max-[560px]/discovery:leading-[1.58]",
-                      hasRecommendations
-                        ? "line-clamp-4 @max-[560px]/discovery:line-clamp-3"
-                        : "line-clamp-6 @max-[560px]/discovery:line-clamp-5",
-                    )}
-                  >
-                    {excerpt(project.summary?.trim() ? project.summary : project.description, 320)}
-                  </p>
-                </div>
+                <DiscoveryIntroduction project={project} compact={isCompact} />
                 <div className="mt-auto flex min-h-0 flex-col gap-2.5">
                   <DiscoveryRecommendations key={project.id} recommendations={project.recommendations} now={now} />
                   <footer className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-t border-border pt-2.5">
