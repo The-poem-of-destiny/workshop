@@ -1,4 +1,4 @@
-import type { WorldbookManagerEntryDetail, WorldbookManagerEntrySummary } from "@workshop/contracts";
+import type { WorldbookManagerEntryDetail } from "@workshop/contracts";
 import { resolveEffectiveRelations } from "@workshop/domain/destined-meta";
 import { parseWorldbookEntrySegments } from "@workshop/domain/worldbook-tree";
 import { AlertTriangle, BookOpen, RefreshCcw, X } from "lucide-react";
@@ -21,12 +21,13 @@ import {
   formatRelationModeLabel,
   formatSecondaryLogicLabel,
   formatStrategyLabel,
-  formatTokenCountShort,
+  formatWorldbookEntryTokens,
   ORIGIN_LABELS,
+  type WorldbookTokenEntry,
 } from "./worldbookManagerModel";
 
 export interface EntryInspectorProps {
-  entry: WorldbookManagerEntrySummary | null;
+  entry: WorldbookTokenEntry | null;
   effectiveEnabled: boolean;
   bridge: WorldbookBridge | null;
   projectTitleMap: ReadonlyMap<string, string>;
@@ -52,7 +53,7 @@ function EntryDetailBody({
   projectTitleMap,
   onRetry,
 }: {
-  summary: WorldbookManagerEntrySummary;
+  summary: WorldbookTokenEntry;
   detail: WorldbookManagerEntryDetail | null;
   effectiveEnabled: boolean;
   loading: boolean;
@@ -103,10 +104,12 @@ function EntryDetailBody({
           </dd>
         </div>
         <div>
-          <dt className="text-dim">插入顺序 / 静态占用</dt>
-          <dd className="m-0 mt-0.5 text-ink tabular-nums">
-            顺序 {item.order} · 约 {formatTokenCountShort(item.tokenEstimate)} token
-          </dd>
+          <dt className="text-dim">插入顺序</dt>
+          <dd className="m-0 mt-0.5 text-ink tabular-nums">{item.order}</dd>
+        </div>
+        <div className="col-span-full">
+          <dt className="text-dim">Token 占用</dt>
+          <dd className="m-0 mt-0.5 text-ink tabular-nums">{formatWorldbookEntryTokens(summary, detail)}</dd>
         </div>
         {author ? (
           <div className="col-span-full min-w-0">
@@ -266,13 +269,14 @@ export function WorldbookEntryInspector({
   mobile,
   onClose,
 }: EntryInspectorProps) {
-  const [detail, setDetail] = useState<WorldbookManagerEntryDetail | null>(null);
+  const [loadedDetail, setDetail] = useState<WorldbookManagerEntryDetail | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [reloadNonce, setReloadNonce] = useState(0);
 
   const bookName = entry?.bookName ?? null;
   const uid = entry?.uid ?? null;
+  const detail = loadedDetail?.bookName === bookName && loadedDetail.uid === uid ? loadedDetail : null;
 
   useEffect(() => {
     void reloadNonce;

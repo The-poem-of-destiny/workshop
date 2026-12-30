@@ -1,5 +1,6 @@
 import {
   DEFAULT_PROJECT_PERIOD,
+  type ProjectBatchResponse,
   type ProjectDetail,
   type ProjectListQuery,
   type ProjectSummary,
@@ -174,8 +175,24 @@ function parseGallery(value: string, baseUrl?: string): ProjectSummary["gallery"
 
 const avatarUrl = discordAvatarUrl;
 
-function toSummary(row: ProjectRow, publicAssetsBaseUrl?: string): ProjectSummary {
+function toSummary(
+  row: ProjectRow,
+  publicAssetsBaseUrl?: string,
+  budget?: { remainingBytes: number },
+): ProjectBatchResponse["items"][number] {
   const versionRowId = row.published_version_id ?? row.id;
+  const estimate = parseAuthorTokenEstimateForSummary(row.author_token_estimate, {
+    table: "project_versions",
+    column: "author_token_estimate",
+    rowId: versionRowId,
+    versionId: row.published_version_id,
+  });
+  let omitted = false;
+  if (budget && estimate?.entries) {
+    const size = new TextEncoder().encode(JSON.stringify(estimate.entries)).byteLength;
+    omitted = size > budget.remainingBytes;
+    if (!omitted) budget.remainingBytes -= size;
+  }
   return {
     id: row.id,
     title: row.title,
@@ -220,14 +237,8 @@ function toSummary(row: ProjectRow, publicAssetsBaseUrl?: string): ProjectSummar
     publishedAt: row.published_at,
     updatedAt: row.updated_at,
     publishedVersionId: row.published_version_id,
-    authorTokenEstimate: summarizeAuthorTokenEstimate(
-      parseAuthorTokenEstimateForSummary(row.author_token_estimate, {
-        table: "project_versions",
-        column: "author_token_estimate",
-        rowId: versionRowId,
-        versionId: row.published_version_id,
-      }),
-    ),
+    authorTokenEstimate: budget && !omitted ? estimate : summarizeAuthorTokenEstimate(estimate),
+    ...(omitted ? { tokenEntriesOmitted: true } : {}),
   };
 }
 
@@ -753,7 +764,12 @@ export async function getPublishedProject(db: D1Database, id: string, publicAsse
   return projectDetailSchema.parse(toDetail(row, collections, publicAssetsBaseUrl));
 }
 
-export async function getPublishedProjectsByIds(db: D1Database, ids: string[], publicAssetsBaseUrl?: string) {
+export async function getPublishedProjectsByIds(
+  db: D1Database,
+  ids: string[],
+  publicAssetsBaseUrl?: string,
+  options?: { entryEstimateBytes: number },
+) {
   if (ids.length === 0) return new Map<string, ProjectSummary>();
   // A member's subscription list can exceed D1's 100 bound parameters per query.
   const result = await db
@@ -763,5 +779,6 @@ export async function getPublishedProjectsByIds(db: D1Database, ids: string[], p
     )
     .bind(JSON.stringify(ids))
     .all<ProjectRow>();
-  return new Map(result.results.map((row) => [row.id, toSummary(row, publicAssetsBaseUrl)]));
+  const budget = options && { remainingBytes: options.entryEstimateBytes };
+  return new Map(result.results.map((row) => [row.id, toSummary(row, publicAssetsBaseUrl, budget)]));
 }

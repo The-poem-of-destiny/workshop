@@ -6,8 +6,8 @@ import type {
   TokenRangeContract,
   WorldbookTokenEstimateContract,
 } from "@workshop/contracts";
+import { mergeWorldbookEntryTokenEstimates, resolveProjectTokenRanges } from "@workshop/domain";
 import type { ProjectSummary } from "../../api";
-import { hasUsableAuthorTokenEstimate } from "./authorTokenEstimateCache";
 import { hasPublishedUpdate } from "./version-match";
 
 export interface InstalledItem {
@@ -25,7 +25,10 @@ export interface EffectiveInstanceTokenEstimate {
   source: TokenEstimateSource;
   normal: TokenRangeContract;
   peak: TokenRangeContract;
-  authorEstimate?: AuthorTokenEstimateContract;
+  reference?: AuthorTokenEstimateContract;
+  merged: boolean;
+  normalDynamic: boolean;
+  peakDynamic: boolean;
   systemEstimate?: WorldbookTokenEstimateContract;
 }
 
@@ -33,6 +36,8 @@ export interface InstalledOverviewStats {
   summary: InstallTokenSummary;
   hasSourceSplit: boolean;
   authorCount: number;
+  normalDynamic: boolean;
+  peakDynamic: boolean;
   systemCount: number;
   installedNormal: TokenRangeContract;
   installedPeak: TokenRangeContract;
@@ -40,17 +45,6 @@ export interface InstalledOverviewStats {
   otherTotal: number;
   totalNormal: TokenRangeContract;
   totalPeak: TokenRangeContract;
-}
-
-const NUM_FMT = new Intl.NumberFormat("zh-CN");
-
-export function formatTokenCount(tokens: number): string {
-  return NUM_FMT.format(Math.max(0, Math.round(tokens)));
-}
-
-export function formatTokenRange(range: TokenRangeContract): string {
-  if (range.min === range.max) return `约 ${formatTokenCount(range.min)}`;
-  return `${formatTokenCount(range.min)} ~ ${formatTokenCount(range.max)}`;
 }
 
 export function rangeMidpoint(range: TokenRangeContract): number {
@@ -126,26 +120,30 @@ export function sumTokenEstimates(
 }
 
 export function resolveEffectiveTokenEstimate(item: InstalledItem): EffectiveInstanceTokenEstimate | null {
-  const author = item.authorTokenEstimate ?? item.instance.authorTokenEstimate;
-  if (hasUsableAuthorTokenEstimate(author)) {
-    const normal = author.constant ?? author.peak!;
-    const peak = author.peak ?? author.constant!;
-    return {
-      source: "author",
-      normal,
-      peak,
-      authorEstimate: author,
-      systemEstimate: item.instance.tokenEstimate,
-    };
-  }
-  const system = item.instance.tokenEstimate;
-  if (!system) return null;
-  const active = estimateActiveTokens(system);
-  const total = estimateTotalTokens(system);
+  const { instance } = item;
+  const author = item.authorTokenEstimate === undefined ? instance.authorTokenEstimate : item.authorTokenEstimate;
+  const { tokenEstimate: system, tokenEntries } = instance;
+  const unchanged =
+    (instance.worldbookUnchanged ?? instance.state === "clean") &&
+    (!tokenEntries || tokenEntries.every((row) => row.contentMatches));
+  const defaults = unchanged ? author : null;
+  const entries = tokenEntries?.length ? mergeWorldbookEntryTokenEstimates(tokenEntries, author?.entries) : null;
+  const merged = Boolean(entries?.annotatedCount && (!defaults?.constant || !defaults.peak));
+  const ranges = resolveProjectTokenRanges(system, defaults);
+  if (!ranges.constant && !ranges.peak && !entries) return null;
+  const disabled = system && system.disabledCount > 0 && estimateEnabledCount(system) === 0;
+  const zero = { min: 0, max: 0 };
+  const normal = disabled ? zero : (defaults?.constant ?? entries?.constant ?? ranges.constant);
+  const peak = defaults?.peak ?? entries?.peak ?? ranges.peak;
   return {
-    source: "system",
-    normal: { min: active, max: active },
-    peak: { min: total, max: total },
+    source: defaults?.constant || defaults?.peak || merged ? "author" : "system",
+    normal: normal ?? zero,
+    peak: peak ?? zero,
+    merged,
+    normalDynamic:
+      !disabled && !defaults?.constant && (entries?.constantDynamic ?? (system?.hasEjs && !normal?.max) ?? false),
+    peakDynamic: !defaults?.peak && (entries?.peakDynamic ?? (system?.hasEjs && !peak?.max) ?? false),
+    reference: !unchanged && (author?.constant || author?.peak) ? author : undefined,
     systemEstimate: system,
   };
 }
@@ -175,6 +173,8 @@ export function resolveInstalledOverviewStats(
   if (!scan) return null;
   const summary = resolveInstalledTokenSummary(scan, items);
   let authorCount = 0;
+  let normalDynamic = false;
+  let peakDynamic = false;
   let systemCount = 0;
   let installedNormal: TokenRangeContract = { min: 0, max: 0 };
   let installedPeak: TokenRangeContract = { min: 0, max: 0 };
@@ -185,9 +185,9 @@ export function resolveInstalledOverviewStats(
     if (effective.source === "author") authorCount += 1;
     else systemCount += 1;
 
-    if (!isInstanceAllDisabled(item.instance)) {
-      installedNormal = addTokenRanges(installedNormal, effective.normal);
-    }
+    normalDynamic ||= effective.normalDynamic;
+    peakDynamic ||= effective.peakDynamic;
+    installedNormal = addTokenRanges(installedNormal, effective.normal);
     installedPeak = addTokenRanges(installedPeak, effective.peak);
   }
 
@@ -206,6 +206,8 @@ export function resolveInstalledOverviewStats(
     summary: resolvedSummary,
     hasSourceSplit: Boolean(scan.tokenSummary),
     authorCount,
+    normalDynamic,
+    peakDynamic,
     systemCount,
     installedNormal,
     installedPeak,
@@ -223,18 +225,23 @@ export type InstanceShareInfo = {
 
 export function computeInstanceShare(
   item: InstalledItem,
-  overview: Pick<InstalledOverviewStats, "installedNormal" | "installedPeak"> | null | undefined,
+  overview:
+    | (Pick<InstalledOverviewStats, "installedNormal" | "installedPeak"> &
+        Partial<Pick<InstalledOverviewStats, "normalDynamic" | "peakDynamic">>)
+    | null
+    | undefined,
 ): InstanceShareInfo | null {
   const effective = resolveEffectiveTokenEstimate(item);
-  if (!effective || !overview) return null;
+  if (!effective || !overview || overview.normalDynamic || effective.normalDynamic) return null;
   const installedActive = rangeMidpoint(overview.installedNormal);
   if (installedActive > 0) {
-    const itemActive = isInstanceAllDisabled(item.instance) ? 0 : rangeMidpoint(effective.normal);
+    const itemActive = rangeMidpoint(effective.normal);
     return {
       percent: formatPercent(itemActive, installedActive),
       basis: "active",
     };
   }
+  if (overview.peakDynamic || effective.peakDynamic) return null;
   const installedAll = rangeMidpoint(overview.installedPeak);
   if (installedAll > 0) {
     return {
@@ -284,38 +291,26 @@ function defaultPriority(item: InstalledItem): number {
   return 3;
 }
 
-function constantSortScore(item: InstalledItem): number {
-  const effective = resolveEffectiveTokenEstimate(item);
-  if (!effective) return -1;
-  if (effective.source === "author") {
-    return isInstanceAllDisabled(item.instance) ? 0 : effective.normal.max;
-  }
-  return item.instance.tokenEstimate?.constantTokens ?? -1;
-}
-
-function totalSortScore(item: InstalledItem): number {
-  const effective = resolveEffectiveTokenEstimate(item);
-  if (!effective) return -1;
-  return effective.peak.max;
-}
-
 export function sortInstalledItems(items: readonly InstalledItem[], sort: InstalledSortKey): InstalledItem[] {
-  const indexed = items.map((item, index) => ({ item, index }));
+  const indexed = items.map((item, index) => {
+    const estimate = sort === "constant-desc" || sort === "total-desc" ? resolveEffectiveTokenEstimate(item) : null;
+    return { item, index, normal: estimate?.normal.max ?? -1, peak: estimate?.peak.max ?? -1 };
+  });
   indexed.sort((left, right) => {
     if (sort === "default") {
       const diff = defaultPriority(left.item) - defaultPriority(right.item);
       return diff !== 0 ? diff : left.index - right.index;
     }
     if (sort === "constant-desc") {
-      const diff = constantSortScore(right.item) - constantSortScore(left.item);
+      const diff = right.normal - left.normal;
       if (diff !== 0) return diff;
-      const totalDiff = totalSortScore(right.item) - totalSortScore(left.item);
+      const totalDiff = right.peak - left.peak;
       return totalDiff !== 0 ? totalDiff : left.index - right.index;
     }
     if (sort === "total-desc") {
-      const diff = totalSortScore(right.item) - totalSortScore(left.item);
+      const diff = right.peak - left.peak;
       if (diff !== 0) return diff;
-      const constDiff = constantSortScore(right.item) - constantSortScore(left.item);
+      const constDiff = right.normal - left.normal;
       return constDiff !== 0 ? constDiff : left.index - right.index;
     }
     const diff = right.item.instance.entryCount - left.item.instance.entryCount;

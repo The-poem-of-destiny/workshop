@@ -4,7 +4,12 @@ import { clsx } from "clsx";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { memo } from "react";
 import { Badge } from "../../components/ui/badge";
-import { formatTokenCountShort, worldbookEntryKey } from "./worldbookManagerModel";
+import {
+  formatWorldbookEntryTokens,
+  formatWorldbookTokenTotals,
+  type WorldbookTokenEntry,
+  worldbookEntryKey,
+} from "./worldbookManagerModel";
 
 const WorldbookEntryRow = memo(function WorldbookEntryRow({
   summary,
@@ -18,7 +23,7 @@ const WorldbookEntryRow = memo(function WorldbookEntryRow({
   onToggleEntry,
   onSelectEntry,
 }: {
-  summary: WorldbookManagerEntrySummary;
+  summary: WorldbookTokenEntry;
   parsed: ParsedWorldbookEntryName;
   relationCount: number;
   isPending: boolean;
@@ -103,7 +108,7 @@ const WorldbookEntryRow = memo(function WorldbookEntryRow({
               {summary.keys.length > 3 ? ` 等 ${summary.keys.length} 项` : ""}
             </span>
           ) : null}
-          <span>约 {formatTokenCountShort(summary.tokenEstimate)} token</span>
+          <span>Token · {formatWorldbookEntryTokens(summary)}</span>
           {relationCount > 0 ? <span className="text-accent">含 {relationCount} 项关系声明</span> : null}
         </div>
       </button>
@@ -161,7 +166,7 @@ export const WorldbookTreeBranch = memo(function WorldbookTreeBranch({
       >
         <button
           type="button"
-          className="flex min-w-0 flex-1 items-center gap-1.5 border-0 bg-transparent p-0 text-left text-ink"
+          className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-0.5 border-0 bg-transparent p-0 text-left text-ink"
           aria-expanded={expanded}
           onClick={() => onToggleExpand(node.id)}
         >
@@ -186,12 +191,7 @@ export const WorldbookTreeBranch = memo(function WorldbookTreeBranch({
           <span className="shrink-0 text-xs text-dim tabular-nums">
             {node.stats.enabledEntries}/{node.stats.totalEntries}
           </span>
-          {node.stats.constantTokens > 0 || node.stats.conditionalTokens > 0 ? (
-            <span className="hidden shrink-0 text-xs text-muted tabular-nums sm:inline">
-              · 蓝 {formatTokenCountShort(node.stats.constantTokens)} / 绿{" "}
-              {formatTokenCountShort(node.stats.conditionalTokens)}
-            </span>
-          ) : null}
+          <span className="text-xs text-muted tabular-nums">{formatWorldbookTokenTotals(node.stats)}</span>
         </button>
 
         <div className="flex shrink-0 items-center gap-1">
@@ -237,8 +237,7 @@ export const WorldbookTreeBranch = memo(function WorldbookTreeBranch({
 
           {node.entries.length > 0 ? (
             <ul className="m-0 flex list-none flex-col gap-1 p-0">
-              {node.entries.map(({ entry, parsed }) => {
-                const summary = entry as WorldbookManagerEntrySummary;
+              {node.entries.map(({ entry: summary, parsed }) => {
                 const key = worldbookEntryKey(summary.bookName, summary.uid);
                 const projectTitle = summary.workshopProjectId
                   ? (projectTitleMap.get(summary.workshopProjectId) ?? null)

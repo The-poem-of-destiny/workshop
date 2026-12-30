@@ -7,7 +7,7 @@ import { reviewAdminSubmission } from "../src/storage/admin";
 import { createProject, listAuthorProjects } from "../src/storage/authoring";
 import { submitVersion } from "../src/storage/authoring-submissions";
 import { patchProject } from "../src/storage/authoring-versions";
-import { getPublishedProject } from "../src/storage/projects";
+import { getPublishedProject, getPublishedProjectsByIds } from "../src/storage/projects";
 import { applySchema } from "./support/schema";
 
 const bindings = env as unknown as DataEnv;
@@ -189,6 +189,14 @@ describe("project token estimates", () => {
     const publicDetail = await SELF.fetch(`https://workshop.test/api/v1/projects/${created.project.id}`);
     expect(publicDetail.status).toBe(200);
     await expect(publicDetail.json()).resolves.toMatchObject({ authorTokenEstimate: legacy });
+    const batch = await SELF.fetch(`https://workshop.test/api/v1/projects/batch?ids=${created.project.id}`);
+    await expect(batch.json()).resolves.toMatchObject({ items: [{ authorTokenEstimate: legacy }] });
+    const limited = await getPublishedProjectsByIds(bindings.DB, [created.project.id], undefined, {
+      entryEstimateBytes: 1,
+    });
+    const summary = limited.get(created.project.id);
+    expect(summary).toMatchObject({ tokenEntriesOmitted: true });
+    expect(summary?.authorTokenEstimate).toEqual({ schemaVersion: 1, constant, peak });
   });
 
   it("persists system tokenEstimate on submission and authorTokenEstimate on create/patch/detail", async () => {

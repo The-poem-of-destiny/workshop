@@ -170,6 +170,7 @@ test("snapshotWorldbooks scans bound books by default, omits long content, compu
   assert.ok(main);
   assert.equal(main.workshopProjectId, "proj-alpha");
   assert.equal(main.workshopVersionId, "ver-1");
+  assert.equal(main.workshopEntryKey, "entry-1");
   assert.deepEqual(main.keys, ["主词", "/触发\\d+/i"]);
   assert.equal(main.destinedMeta?.version, 1);
   assert.equal(main.destinedMeta?.relations?.conflicts[0]?.target, "[冲突目标]");

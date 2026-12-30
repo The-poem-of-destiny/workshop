@@ -91,6 +91,7 @@ export function WorldbookManager({
         <WorldbookTreeTab
           bridge={bridge}
           worldbooks={context?.worldbooks ?? null}
+          installedItems={installedItems}
           projectTitleMap={projectTitleMap}
           initialProjectFilter={initialProjectFilter}
           onClearInitialProjectFilter={onClearInitialProjectFilter}

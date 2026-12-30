@@ -20,7 +20,6 @@ import type {
 } from "@workshop/contracts/worldbook-manager";
 import {
   cloneValue,
-  estimateWorldbookEntryTokens,
   extractDestinedMeta,
   isRegExp,
   resolveEffectiveWorldbookRoles,
@@ -41,11 +40,11 @@ import {
   writeRegexRowEnabled,
 } from "./host-entry-primitives.js";
 import { selectedCharacter } from "./install-discovery.js";
+import { estimateRowTokens, readTokenIdentity } from "./install-discovery-helpers.js";
 import type { ScopedRegexOptions } from "./install-model.js";
 import { type InstallHost, type Row, regexIdentity, stable } from "./install-model.js";
 import { ruleIdentity } from "./regex-identity.js";
 import { commitRegexToggles } from "./regex-manager-write.js";
-import { entryIdentity } from "./workshop-yaml.js";
 import type { NativeBook } from "./worldbook-append.js";
 import { requireVerifiedWorldbook, type ScopedBookToggle } from "./worldbook-host.js";
 import { planNativeToggles } from "./worldbook-toggle.js";
@@ -203,19 +202,6 @@ function computeIndentLevel(content: string): number {
   return 0;
 }
 
-function readWorkshopEntryIds(content: string): { projectId: string | null; versionId: string | null } {
-  if (!content || !content.includes("workshop_entry")) {
-    return { projectId: null, versionId: null };
-  }
-  try {
-    const id = entryIdentity(content);
-    if (id) return { projectId: id.projectId, versionId: id.version };
-  } catch {
-    // Damaged workshop_entry metadata should not abort worldbook inspection.
-  }
-  return { projectId: null, versionId: null };
-}
-
 function resolveEntryUid(rawUid: unknown, fallbackUid: number): number {
   return parseExactUid(rawUid) ?? fallbackUid;
 }
@@ -227,7 +213,8 @@ function toEntrySummary(bookName: string, row: Row, fallbackUid: number): Worldb
   const secondary = isRecord(strategy?.keys_secondary) ? strategy.keys_secondary : null;
   const effect = isRecord(row.effect) ? row.effect : null;
   const { positionType, role, depth, order } = resolvePosition(row);
-  const workshopIds = readWorkshopEntryIds(content);
+  const workshop = readTokenIdentity(row);
+  const { tokens, isPureDynamic, contentHash } = estimateRowTokens(row);
   const metaResult = extractDestinedMeta(content, parseYamlStrict);
   const destinedMetaError =
     metaResult.issues.length > 0 ? metaResult.issues.map((issue) => issue.message).join("；") : null;
@@ -251,9 +238,12 @@ function toEntrySummary(bookName: string, row: Row, fallbackUid: number): Worldb
     sticky: positiveOrNull(effect?.sticky ?? row.sticky),
     cooldown: positiveOrNull(effect?.cooldown ?? row.cooldown),
     delay: positiveOrNull(effect?.delay ?? row.delay),
-    tokenEstimate: estimateWorldbookEntryTokens(content).tokens,
-    workshopProjectId: workshopIds.projectId,
-    workshopVersionId: workshopIds.versionId,
+    tokenEstimate: tokens,
+    isPureDynamic,
+    ...(workshop && { contentHash }),
+    workshopProjectId: workshop?.projectId ?? null,
+    workshopVersionId: workshop?.version ?? null,
+    workshopEntryKey: workshop?.key ?? null,
     destinedMeta: metaResult.meta,
     destinedMetaError,
     isInternal: isInternalWorkshopSystemRow(row),

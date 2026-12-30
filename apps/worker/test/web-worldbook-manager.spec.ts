@@ -9,6 +9,7 @@ import { resolveEffectiveWorldbookRoles } from "@workshop/domain";
 import { buildWorldbookTree, evaluateWorldbookToggleImpact } from "@workshop/domain/worldbook-tree";
 import { describe, expect, it } from "vitest";
 import { hasOverrideRelationInPreview } from "../web/src/features/installed/installConflictHelper";
+import type { InstalledItem } from "../web/src/features/installed/installedStats";
 import { resolveEffectiveWorldbooks } from "../web/src/features/installed/scanScope";
 import {
   applyPendingWorldbookToggles,
@@ -25,6 +26,7 @@ import {
   filterWorldbookEntries,
   findMultiCoreEntriesFromParsed,
   findNewlyBrokenIndentWarnings,
+  matchWorldbookTokenEstimates,
   mergeWorldbookLinkedSuggestions,
   reconcilePendingAfterSnapshotRefresh,
   reconcilePendingToggle,
@@ -115,6 +117,54 @@ describe("worldbookManagerModel pure logic", () => {
       showInternalAndControl: false,
     });
     expect(byKeySearch.map((e) => e.uid)).toEqual([2]);
+  });
+
+  it("retains a matched annotation across toggles, but never assigns it to a stale or ambiguous copy", () => {
+    const identity = { workshopProjectId: "p", workshopVersionId: "v1", workshopEntryKey: "k", contentHash: "a" };
+    const entry = makeEntry({ ...identity, isPureDynamic: true, tokenEstimate: 0 });
+    const token = {
+      entryKey: "k",
+      contentHash: "a",
+      contentMatches: true,
+      enabled: true,
+      staticTokens: 0,
+      isPureDynamic: true,
+    };
+    const item: InstalledItem = {
+      failed: false,
+      project: null,
+      instance: {
+        instanceId: "i",
+        projectId: "p",
+        version: "v1",
+        location: { worldbook: entry.bookName, character: null },
+        source: "native",
+        state: "localChanged",
+        entryCount: 1,
+        regexCount: 0,
+        startCount: 0,
+        tokenEntries: [token],
+      },
+      authorTokenEstimate: { schemaVersion: 1, entries: { k: { constant: { min: 200, max: 300 } } } },
+    };
+    const tree = (entries: WorldbookManagerEntrySummary[], pending = new Map<string, boolean>()) =>
+      buildWorldbookTree(applyPendingWorldbookToggles(matchWorldbookTokenEstimates(entries, [item]), pending), {
+        mode: "merged",
+      });
+    expect(tree([entry]).stats.normalTokens).toEqual({ min: 200, max: 300, dynamic: false });
+    const off = tree([entry], new Map([[worldbookEntryKey(entry.bookName, entry.uid), false]]));
+    expect(off.stats.normalTokens.max).toBe(0);
+    expect(off.roots[0]?.stats.peakTokens).toMatchObject({ min: 200, max: 300 });
+    for (const copy of [
+      [{ ...entry, workshopVersionId: "v2" }],
+      [{ ...entry, contentHash: "edited" }],
+      [{ ...entry, workshopEntryKey: undefined }],
+      [entry, { ...entry, uid: 2 }],
+    ]) {
+      expect(tree(copy).stats.normalTokens).toEqual({ min: 0, max: 0, dynamic: true });
+    }
+    token.contentMatches = false;
+    expect(tree([entry]).stats.annotatedEntries).toBe(0);
   });
 
   it("reconciles pending toggle drafts back to clean state and collects subtree toggles", () => {

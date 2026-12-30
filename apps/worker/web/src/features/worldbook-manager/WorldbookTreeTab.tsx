@@ -12,6 +12,7 @@ import { formatUserErrorDetail, type UserFacingError } from "../../api";
 import { Button } from "../../components/ui/button";
 import { useConfirm } from "../../components/ui/confirm-dialog";
 import type { WorldbookBridge } from "../../lib/worldbook-bridge";
+import type { InstalledItem } from "../installed/installedStats";
 import { type HostWorldbooks, resolveEffectiveWorldbooks } from "../installed/scanScope";
 import { WorldbookEntryInspector } from "./WorldbookEntryInspector";
 import { WorldbookFilterBar } from "./WorldbookFilterBar";
@@ -32,6 +33,7 @@ import {
   filterWorldbookEntries,
   findMultiCoreEntriesFromParsed,
   findNewlyBrokenIndentWarnings,
+  matchWorldbookTokenEstimates,
   mergeWorldbookLinkedSuggestions,
   reconcilePendingAfterSnapshotRefresh,
   reconcilePendingToggle,
@@ -54,6 +56,7 @@ export interface WorldbookInitialProjectFilter {
 export function WorldbookTreeTab({
   bridge,
   worldbooks,
+  installedItems,
   projectTitleMap,
   initialProjectFilter,
   onClearInitialProjectFilter,
@@ -63,6 +66,7 @@ export function WorldbookTreeTab({
 }: {
   bridge: WorldbookBridge;
   worldbooks: HostWorldbooks | null | undefined;
+  installedItems: readonly InstalledItem[];
   projectTitleMap: ReadonlyMap<string, string>;
   initialProjectFilter: WorldbookInitialProjectFilter | null;
   onClearInitialProjectFilter: () => void;
@@ -204,7 +208,10 @@ export function WorldbookTreeTab({
     onClearInitialProjectFilter,
   ]);
 
-  const baseEntries = snapshot?.entries ?? [];
+  const baseEntries = useMemo(
+    () => matchWorldbookTokenEstimates(snapshot?.entries ?? [], installedItems),
+    [snapshot, installedItems],
+  );
   const baseEntriesRef = useRef(baseEntries);
   baseEntriesRef.current = baseEntries;
 

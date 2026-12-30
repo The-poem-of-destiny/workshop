@@ -582,7 +582,7 @@ export const projectBatchQuerySchema = z
   .strict();
 
 export const projectBatchResponseSchema = z.object({
-  items: z.array(projectSummarySchema),
+  items: z.array(projectSummarySchema.extend({ tokenEntriesOmitted: z.literal(true).optional() })),
   missingIds: z.array(z.string()),
 });
 

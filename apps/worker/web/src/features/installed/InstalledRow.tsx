@@ -1,12 +1,11 @@
 import { Button } from "../../components/ui/button";
+import { formatTokenRange } from "../../lib/token-format";
 import { TokenEstimateSourceBadge } from "./InstalledTokenOverview";
 import {
   computeInstanceShare,
   type EffectiveInstanceTokenEstimate,
   estimateEnabledCount,
   estimateTotalCount,
-  formatTokenCount,
-  formatTokenRange,
   type InstalledItem,
   type InstalledOverviewStats,
   type InstanceShareInfo,
@@ -25,7 +24,7 @@ function InstalledTokenEstimateBlock({
   share: InstanceShareInfo | null;
 }) {
   const isAuthor = effective.source === "author";
-  const authorEstimate = isAuthor ? effective.authorEstimate : null;
+  const { reference } = effective;
   const systemEstimate = effective.systemEstimate;
 
   return (
@@ -38,28 +37,11 @@ function InstalledTokenEstimateBlock({
     >
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 text-xs">
         <div className="flex flex-wrap items-center gap-2">
-          <TokenEstimateSourceBadge source={effective.source} />
-          {authorEstimate ? (
-            <span className="text-ink tabular-nums">
-              {authorEstimate.constant ? (
-                <>
-                  常态 <strong>{formatTokenRange(authorEstimate.constant)}</strong>
-                </>
-              ) : null}
-              {authorEstimate.constant && authorEstimate.peak ? " · " : null}
-              {authorEstimate.peak ? (
-                <>
-                  最高 <strong>{formatTokenRange(authorEstimate.peak)}</strong>
-                </>
-              ) : null}{" "}
-              token
-            </span>
-          ) : systemEstimate ? (
-            <span className="text-ink tabular-nums">
-              常驻约 <strong>{formatTokenCount(systemEstimate.constantTokens)}</strong> · 按需约{" "}
-              <strong>{formatTokenCount(systemEstimate.conditionalTokens)}</strong> token
-            </span>
-          ) : null}
+          <TokenEstimateSourceBadge source={effective.source} label={effective.merged ? "条目合并" : undefined} />
+          <span className="text-ink tabular-nums">
+            常态 <strong>{formatTokenRange(effective.normal, effective.normalDynamic)}</strong> · 最高{" "}
+            <strong>{formatTokenRange(effective.peak, effective.peakDynamic)}</strong> token
+          </span>
         </div>
         {systemEstimate ? (
           <span className="text-dim tabular-nums">
@@ -68,6 +50,13 @@ function InstalledTokenEstimateBlock({
           </span>
         ) : null}
       </div>
+      {reference ? (
+        <span className="text-xs text-muted">
+          已按本地内容估算。作者标注仅供默认设置参考
+          {reference.constant ? ` · 常态 ${formatTokenRange(reference.constant)}` : ""}
+          {reference.peak ? ` · 最高 ${formatTokenRange(reference.peak)}` : ""}
+        </span>
+      ) : null}
       {share ? (
         <div className="flex items-center gap-2">
           <div
@@ -84,7 +73,9 @@ function InstalledTokenEstimateBlock({
               style={{ width: `${share.percent}%` }}
             />
           </div>
-          <span className="shrink-0 text-xs text-muted tabular-nums">占已装模组 {share.percent}%</span>
+          <span className="shrink-0 text-xs text-muted tabular-nums">
+            占已装模组{share.basis === "active" ? "常态" : "最高"} {share.percent}%
+          </span>
         </div>
       ) : null}
     </div>
@@ -93,7 +84,7 @@ function InstalledTokenEstimateBlock({
 
 export type InstalledRowProps = {
   item: InstalledItem;
-  overviewStats: Pick<InstalledOverviewStats, "installedNormal" | "installedPeak"> | null;
+  overviewStats: InstalledOverviewStats | null;
   mutating: boolean;
   onRetry: () => void;
   onOpen: (item: InstalledItem) => void;

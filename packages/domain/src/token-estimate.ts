@@ -227,6 +227,8 @@ export interface MergedProjectTokenEstimate {
   enabledCount: number;
   totalCount: number;
   annotatedCount: number;
+  constantDynamic: boolean;
+  peakDynamic: boolean;
 }
 
 export interface StrippedEjsResult {
@@ -447,17 +449,16 @@ export function createWorldbookTokenEstimate(): WorldbookTokenEstimate {
 export function estimateWorldbookRowTokenContribution(
   entry: Record<string, unknown>,
   contentOverride?: string,
-): WorldbookRowTokenContribution {
+): WorldbookRowTokenContribution & Pick<EntryTokenEstimate, "isPureDynamic"> {
   const content = contentOverride ?? (typeof entry.content === "string" ? entry.content : "");
-  const { tokens, hasEjs } = estimateWorldbookEntryTokens(content);
+  const estimate = estimateWorldbookEntryTokens(content);
   if (!resolveWorldbookEntryEnabled(entry)) {
-    return { tokens, bucket: "disabled", hasEjs: false };
+    return { ...estimate, bucket: "disabled", hasEjs: false };
   }
   const strategy = resolveWorldbookEntryStrategy(entry);
   return {
-    tokens,
+    ...estimate,
     bucket: strategy === "constant" ? "constant" : "conditional",
-    hasEjs,
   };
 }
 
@@ -528,6 +529,34 @@ export function extractWorldbookEntryTokenSummaries(raw: unknown): WorldbookEntr
   return summarizeWorldbookTokens(raw).entries;
 }
 
+export function resolveWorldbookEntryTokenRanges(
+  staticTokens: number,
+  override?: EntryTokenOverride,
+  isPureDynamic = false,
+) {
+  const constant = override?.constant ?? { min: staticTokens, max: staticTokens };
+  const constantDynamic = isPureDynamic && !override?.constant;
+  return {
+    constant,
+    peak: override?.peak ?? constant,
+    constantDynamic,
+    peakDynamic: constantDynamic && !override?.peak,
+  };
+}
+
+// Project totals are independent estimates. A peak-only annotation does not describe normal usage.
+export function resolveProjectTokenRanges(
+  system?: WorldbookTokenEstimate | null,
+  author?: AuthorTokenEstimateSummary | null,
+) {
+  const normal = (system?.constantTokens ?? 0) + (system?.conditionalTokens ?? 0);
+  const peak = normal + (system?.disabledTokens ?? 0);
+  return {
+    constant: author?.constant ?? (system ? { min: normal, max: normal } : undefined),
+    peak: author?.peak ?? (system ? { min: peak, max: peak } : undefined),
+  };
+}
+
 /**
  * Merges per-entry token estimates (author overrides falling back to static estimates)
  * into project-level Normal (constant) and Peak ranges:
@@ -535,7 +564,9 @@ export function extractWorldbookEntryTokenSummaries(raw: unknown): WorldbookEntr
  * - Peak: sums ALL entries regardless of enabled/disabled state or activation mode.
  */
 export function mergeWorldbookEntryTokenEstimates(
-  entries: readonly WorldbookEntryTokenSummary[],
+  entries: readonly (Pick<WorldbookEntryTokenSummary, "entryKey" | "enabled" | "staticTokens" | "isPureDynamic"> & {
+    contentMatches?: boolean;
+  })[],
   overrides?: Readonly<Record<string, EntryTokenOverride | undefined>>,
 ): MergedProjectTokenEstimate {
   let constantMin = 0;
@@ -544,23 +575,25 @@ export function mergeWorldbookEntryTokenEstimates(
   let peakMax = 0;
   let enabledCount = 0;
   let annotatedCount = 0;
+  let constantDynamic = false;
+  let peakDynamic = false;
 
   for (const entry of entries) {
-    const override = overrides?.[entry.entryKey];
+    const override = entry.contentMatches === false ? undefined : overrides?.[entry.entryKey];
     const hasOverride = Boolean(override && (override.constant || override.peak));
     if (hasOverride) annotatedCount += 1;
 
-    const staticRange = { min: entry.staticTokens, max: entry.staticTokens };
+    const ranges = resolveWorldbookEntryTokenRanges(entry.staticTokens, override, entry.isPureDynamic);
     if (entry.enabled) {
       enabledCount += 1;
-      const normalRange = override?.constant ?? staticRange;
-      constantMin += normalRange.min;
-      constantMax += normalRange.max;
+      constantMin += ranges.constant.min;
+      constantMax += ranges.constant.max;
+      constantDynamic ||= ranges.constantDynamic;
     }
 
-    const peakRange = override?.peak ?? override?.constant ?? staticRange;
-    peakMin += peakRange.min;
-    peakMax += peakRange.max;
+    peakMin += ranges.peak.min;
+    peakMax += ranges.peak.max;
+    peakDynamic ||= ranges.peakDynamic;
   }
 
   return {
@@ -569,5 +602,7 @@ export function mergeWorldbookEntryTokenEstimates(
     enabledCount,
     totalCount: entries.length,
     annotatedCount,
+    constantDynamic,
+    peakDynamic,
   };
 }

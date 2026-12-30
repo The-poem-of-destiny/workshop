@@ -50,8 +50,11 @@ export interface WorldbookManagerEntrySummary {
   cooldown?: number | null;
   delay?: number | null;
   tokenEstimate: number;
+  isPureDynamic?: boolean;
+  contentHash?: string;
   workshopProjectId?: string | null;
   workshopVersionId?: string | null;
+  workshopEntryKey?: string | null;
   destinedMeta?: DestinedMeta | null;
   destinedMetaError?: string | null;
   isInternal?: boolean;
