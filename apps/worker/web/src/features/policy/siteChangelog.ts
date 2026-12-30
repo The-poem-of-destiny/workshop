@@ -25,6 +25,24 @@ export const SITE_CHANGELOG_KIND_LABELS: Record<SiteChangelogItemKind, string> =
  */
 export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
   {
+    id: "v1.0.0-rc.32",
+    version: "v1.0.0-rc.32",
+    date: "2026-12-30",
+    items: [
+      {
+        kind: "fix",
+        title: "缓解电脑端作品详情卡顿",
+        detail: "作品详情恢复原生滚动条，减轻滚动和打开大图时的卡顿。主页面的猫猫滚动条仍保留。",
+      },
+      {
+        kind: "improve",
+        title: "优化发现页作品介绍与推荐语排版",
+        detail:
+          "较宽窗口在简介后补充内容介绍，手机和较窄的嵌入窗口仍只显示简介；未填写简介时展示内容介绍。简介样式统一，推荐语改用独立暗色框，便于区分。",
+      },
+    ],
+  },
+  {
     id: "v1.0.0-rc.31",
     version: "v1.0.0-rc.31",
     date: "2026-12-29",
