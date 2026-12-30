@@ -179,18 +179,9 @@ const excerpt = (text: string | null) => plainMarkdownExcerpt(text, "", 320, { p
 
 function supplementalExcerpt(summary: string, description: string): string {
   const remainder = description.startsWith(summary) ? description.slice(summary.length) : null;
-  const repeated = remainder !== null && (!remainder || /^\s/.test(remainder) || /[。！？!?；;]$/.test(summary));
-  const body = (repeated ? remainder : description).trim();
-  // Only skip an entirely incidental note; mixed author prose is kept as written.
-  const boilerplateLine =
-    /^(?:https?:\/\/\S+|(?:首先)?(?:感谢|致谢)[^。！？!?]*[。！？!?]?|[^。！？!?]{0,48}(?:感谢|致谢)[。！？!?]?|(?:有什么需要)?反馈[^。！？!?]*(?:DC|Discord)[^。！？!?]*[。！？!?]?)$/iu;
-  return body &&
-    body
-      .split("\n")
-      .filter(Boolean)
-      .every((line) => boilerplateLine.test(line))
-    ? ""
-    : body.replace(/\n{2,}/g, "\n");
+  const separator = /^[\s，,、：:；;。！？!?]+/u;
+  const repeated = remainder !== null && (!remainder || separator.test(remainder) || /[。！？!?；;]$/.test(summary));
+  return (repeated ? remainder.replace(separator, "") : description).trim().replace(/\n{2,}/g, "\n");
 }
 
 function DiscoveryIntroduction({ project, compact }: { project: DiscoveryProject; compact: boolean }) {
@@ -205,7 +196,7 @@ function DiscoveryIntroduction({ project, compact }: { project: DiscoveryProject
         className={clsx(
           "m-0 overflow-hidden whitespace-pre-line border-l-2 border-accent/60 pl-3 [overflow-wrap:anywhere] [text-shadow:0_1px_7px_rgba(0,0,0,0.65)]",
           summary
-            ? "line-clamp-3 text-[18px] font-medium leading-[1.5] text-accent-strong @[1180px]/discovery:line-clamp-2 @max-[560px]/discovery:text-base"
+            ? "line-clamp-4 text-[18px] font-medium leading-[1.5] text-accent-strong @max-[560px]/discovery:text-base"
             : clsx(
                 "text-base leading-[1.7] text-[#dcd9d1] @max-[560px]/discovery:text-sm @max-[560px]/discovery:leading-[1.58]",
                 hasRecommendations

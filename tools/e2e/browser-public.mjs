@@ -118,8 +118,8 @@ async function checkDiscoveryActions({ browser, observePage, base, check }, fixt
           ...fixture,
           id: "other-discovery-project",
           updatedAt: "2026-12-14",
-          summary: "探索世界的短简介。",
-          description: "作者补充的探索机制介绍。",
+          summary: "探索全新区域",
+          description: "探索全新区域，感谢测试人员，新增五个迷宫和三条命运支线。",
         },
       ];
       // A calendar date must not shift west of UTC; an impossible date must not roll forward.
@@ -146,8 +146,8 @@ async function checkDiscoveryActions({ browser, observePage, base, check }, fixt
     assert(reachable.length === 3 && reachable.every(Boolean), "discovery clips previous, next or detail controls");
     await footer.getByRole("button", { name: "下一个发现项目" }).click();
     await panel.getByRole("heading", { name: fixture.title, exact: true }).waitFor();
-    await panel.getByText("探索世界的短简介。", { exact: true }).waitFor();
-    await panel.getByText("作者补充的探索机制介绍。", { exact: true }).waitFor();
+    await panel.getByText("探索全新区域", { exact: true }).waitFor();
+    await panel.getByText("感谢测试人员，新增五个迷宫和三条命运支线。", { exact: true }).waitFor();
     await footer.getByText("2026-12-14", { exact: true }).waitFor();
     await footer.getByRole("button", { name: "上一个发现项目" }).click();
     await panel.getByRole("heading", { name: title }).waitFor();
