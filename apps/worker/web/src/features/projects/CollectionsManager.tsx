@@ -447,82 +447,84 @@ export function ProjectCollectionsField({
   }
 
   return (
-    <section className="grid min-w-0 gap-3 text-sm text-ink">
-      <h3 className="m-0 text-base font-semibold text-ink">所属作品合集</h3>
-      {conflict ? (
-        <div key={conflict} role="alert" tabIndex={-1} ref={focusConflict}>
-          <Alert tone="warning" className="flex flex-col gap-1.5">
-            <span>
-              项目的合集归属已在其他地方更新。本次未保存，仍保留你的勾选修改。
-              <br />
-              {conflict === "read-failed" ? "未能读取最新归属，请重试。" : "请先读取最新归属，再核对并保存。"}
-            </span>
-            {conflict === "read-failed" ? (
-              <>
-                <RequestIdBadge requestId={collectionsError?.requestId} tone="warning" className="mt-0 self-start" />
-                <DiagnosticDetails detail={collectionsError?.detail} tone="warning" className="mt-0.5" />
-              </>
-            ) : null}
-          </Alert>
-        </div>
-      ) : recovery === "reloaded" ? (
-        <p className="m-0 text-compact text-muted" role="status">
-          已读取最新归属。{changed ? "已保留可用的勾选修改，请核对后再保存。" : "没有需要保存的修改。"}
-        </p>
-      ) : null}
-      {selectionRemoved ? (
-        <p className="m-0 text-compact text-warning" role="status">
-          有勾选的合集已不可用，已从本次选择中移除。
-        </p>
-      ) : null}
-      {!conflict && !collectionsLoading && collectionsError && collections.length > 0 ? (
-        <InlineErrorBanner
-          title="合集列表刷新失败"
-          error={collectionsError}
-          onRetry={() => void retryCollectionsLoad()}
-          retrying={busy}
-        />
-      ) : null}
-      {collectionsLoading && collections.length === 0 ? (
-        <p className={WS_STATE} role="status">
-          正在加载合集…
-        </p>
-      ) : collectionsError && collections.length === 0 ? (
-        <LoadErrorPanel
-          title="无法加载作品合集"
-          description="暂时无法读取您的合集列表，当前作品的合集归属不会丢失。"
-          error={collectionsError}
-          retrying={busy}
-          onRetry={() => void retryCollectionsLoad()}
-        />
-      ) : collections.length === 0 ? (
-        <p className={WS_MUTED}>暂无合集，可在「我的项目」页面新建系列合集。</p>
-      ) : (
-        <>
-          <p className={WS_MUTED}>勾选所属合集，保存后立即生效：</p>
-          <div className="grid max-h-[200px] gap-1.5 overflow-y-auto">
-            {collections.map((collection) => (
-              <label key={collection.id} className={WS_CHECK_ROW}>
-                <input
-                  type="checkbox"
-                  className={WS_CHECKBOX}
-                  checked={selected.has(collection.id)}
-                  disabled={busy || !canAuthor || (unavailable.has(collection.id) && !selected.has(collection.id))}
-                  onChange={(event) => toggle(collection.id, event.target.checked)}
-                />
-                <span className="min-w-0 flex-auto [overflow-wrap:anywhere]">{collection.title}</span>
-                {unavailable.has(collection.id) ? (
-                  <small className="ml-auto shrink-0 whitespace-nowrap text-dim">
-                    已满，最多收录 {COLLECTION_LIMITS.maxProjectsPerCollection} 个作品
-                  </small>
-                ) : null}
-              </label>
-            ))}
+    <section className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 text-sm text-ink">
+      <h3 className="m-0 shrink-0 text-base font-semibold text-ink">所属作品合集</h3>
+      <div className="flex min-h-0 flex-col gap-3 overflow-y-auto pr-1 pb-0.5">
+        {conflict ? (
+          <div key={conflict} role="alert" tabIndex={-1} ref={focusConflict}>
+            <Alert tone="warning" className="flex flex-col gap-1.5">
+              <span>
+                项目的合集归属已在其他地方更新。本次未保存，仍保留你的勾选修改。
+                <br />
+                {conflict === "read-failed" ? "未能读取最新归属，请重试。" : "请先读取最新归属，再核对并保存。"}
+              </span>
+              {conflict === "read-failed" ? (
+                <>
+                  <RequestIdBadge requestId={collectionsError?.requestId} tone="warning" className="mt-0 self-start" />
+                  <DiagnosticDetails detail={collectionsError?.detail} tone="warning" className="mt-0.5" />
+                </>
+              ) : null}
+            </Alert>
           </div>
-        </>
-      )}
+        ) : recovery === "reloaded" ? (
+          <p className="m-0 text-compact text-muted" role="status">
+            已读取最新归属。{changed ? "已保留可用的勾选修改，请核对后再保存。" : "没有需要保存的修改。"}
+          </p>
+        ) : null}
+        {selectionRemoved ? (
+          <p className="m-0 text-compact text-warning" role="status">
+            有勾选的合集已不可用，已从本次选择中移除。
+          </p>
+        ) : null}
+        {!conflict && !collectionsLoading && collectionsError && collections.length > 0 ? (
+          <InlineErrorBanner
+            title="合集列表刷新失败"
+            error={collectionsError}
+            onRetry={() => void retryCollectionsLoad()}
+            retrying={busy}
+          />
+        ) : null}
+        {collectionsLoading && collections.length === 0 ? (
+          <p className={WS_STATE} role="status">
+            正在加载合集…
+          </p>
+        ) : collectionsError && collections.length === 0 ? (
+          <LoadErrorPanel
+            title="无法加载作品合集"
+            description="暂时无法读取您的合集列表，当前作品的合集归属不会丢失。"
+            error={collectionsError}
+            retrying={busy}
+            onRetry={() => void retryCollectionsLoad()}
+          />
+        ) : collections.length === 0 ? (
+          <p className={WS_MUTED}>暂无合集，可在「我的项目」页面新建系列合集。</p>
+        ) : (
+          <>
+            <p className={WS_MUTED}>勾选所属合集，保存后立即生效：</p>
+            <div className="grid auto-rows-max content-start gap-1.5">
+              {collections.map((collection) => (
+                <label key={collection.id} className={WS_CHECK_ROW}>
+                  <input
+                    type="checkbox"
+                    className={WS_CHECKBOX}
+                    checked={selected.has(collection.id)}
+                    disabled={busy || !canAuthor || (unavailable.has(collection.id) && !selected.has(collection.id))}
+                    onChange={(event) => toggle(collection.id, event.target.checked)}
+                  />
+                  <span className="min-w-0 flex-auto [overflow-wrap:anywhere]">{collection.title}</span>
+                  {unavailable.has(collection.id) ? (
+                    <small className="ml-auto shrink-0 whitespace-nowrap text-dim">
+                      已满，最多收录 {COLLECTION_LIMITS.maxProjectsPerCollection} 个作品
+                    </small>
+                  ) : null}
+                </label>
+              ))}
+            </div>
+          </>
+        )}
+      </div>
       {canAuthor && (collections.length > 0 || conflict) ? (
-        <div className="flex flex-wrap gap-2">
+        <div className="flex shrink-0 flex-wrap gap-2">
           {conflict ? (
             <Button type="button" disabled={busy} onClick={() => void readLatestMemberships()}>
               {busy ? "读取中…" : "读取最新归属"}

@@ -11,6 +11,8 @@ import { EDITOR_CARD_CLASS, EDITOR_SCROLL_MARGIN_CLASS, EditorSectionHeader } fr
 import { ProjectDangerZone, type VisibilityRecovery } from "./ProjectDangerZone";
 import { SubmissionHistory } from "./SubmissionHistory";
 
+const MANAGE_BOUNDED_CARD_CLASS = `${EDITOR_CARD_CLASS} max-h-[360px] min-h-0 overflow-hidden`;
+
 export function ProjectManageTab({
   onMembershipDirtyChange,
   canAuthor,
@@ -73,9 +75,9 @@ export function ProjectManageTab({
 
       <div
         id="editor-sec-collections"
-        className={`grid grid-cols-1 items-start gap-5 xl:grid-cols-2 ${EDITOR_SCROLL_MARGIN_CLASS}`}
+        className={`grid grid-cols-1 gap-5 xl:grid-cols-2 xl:items-stretch ${EDITOR_SCROLL_MARGIN_CLASS}`}
       >
-        <div className={EDITOR_CARD_CLASS}>
+        <div className={MANAGE_BOUNDED_CARD_CLASS}>
           <ProjectCollectionsField
             key={entry.project.id}
             onDirtyChange={onMembershipDirtyChange}
@@ -93,7 +95,7 @@ export function ProjectManageTab({
             onError={onError}
           />
         </div>
-        <div className={EDITOR_CARD_CLASS}>
+        <div className={MANAGE_BOUNDED_CARD_CLASS}>
           <SubmissionHistory
             items={submissions}
             loading={submissionsLoading}
