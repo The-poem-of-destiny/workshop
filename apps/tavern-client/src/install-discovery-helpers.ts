@@ -3,15 +3,19 @@ import {
   addWorldbookRowTokenContribution,
   createWorldbookTokenEstimate,
   estimateWorldbookRowTokenContribution,
+  parseAuthorTokenEstimate,
+  projectAuthorTokenEstimateSummary,
   type WorldbookRowTokenContribution,
   type WorldbookTokenEstimate,
 } from "@workshop/domain";
 import { PACK_SLOTS, parseStartContentPack } from "@workshop/domain/start-pack";
+import { projectRegex } from "./host-projection.js";
 import {
   type ComparisonCache,
+  canonicalWorldbookPayload,
   copy,
-  differences,
   type Group,
+  type InstallFingerprint,
   identity,
   isBookHistory,
   MANIFEST,
@@ -22,10 +26,10 @@ import {
   type SessionComparison,
   type Snapshot,
   stable,
-  startDifferences,
 } from "./install-model.js";
 import { inspectExternalPackContainer, isPlainRecord } from "./pack-host.js";
-import { isIndex, stripCanonicalEntryContent } from "./workshop-yaml.js";
+import { ruleIdentity } from "./regex-identity.js";
+import { isIndex, readIndex, stripCanonicalEntryContent } from "./workshop-yaml.js";
 
 export function startInstanceId(projectId: string, character: string) {
   return `unrecorded:start:${encodeURIComponent(projectId)}:${encodeURIComponent(character)}`;
@@ -246,12 +250,27 @@ function inspectStartPackEntry(
     });
     return;
   }
+  const linked = [...groups.values()].filter(
+    (g) =>
+      !g.invalid &&
+      g.startSlot === key &&
+      g.instance.projectId === projectId &&
+      (!g.instance.location.character || g.instance.location.character === character),
+  );
+  if (linked.length) {
+    for (const group of linked) {
+      group.start = parsed.value;
+      group.instance.location.character = character;
+    }
+    return;
+  }
   const recordEntries = Object.entries(records);
   const startRecords = recordEntries.filter(
     ([, record]) =>
       record.instance.projectId === projectId &&
       record.instance.location.character === character &&
-      record.baseline.start != null,
+      record.baseline.start != null &&
+      (record.pending || groups.has(record.instance.instanceId)),
   );
   if (startRecords.length > 1) {
     const keepInstanceId = pickBestRecordId(startRecords, "start", liveRegexIds);
@@ -277,20 +296,6 @@ function inspectStartPackEntry(
         target: { kind: "prune-records", keepInstanceId, pruneInstanceIds, mode: "start" },
       },
     });
-    return;
-  }
-  const linked = [...groups.values()].filter(
-    (g) =>
-      !g.invalid &&
-      g.startSlot === key &&
-      g.instance.projectId === projectId &&
-      (!g.instance.location.character || g.instance.location.character === character),
-  );
-  if (linked.length && (!startRecords.length || linked.some((g) => g.instance.instanceId === startRecords[0]![0]))) {
-    for (const group of linked) {
-      group.start = parsed.value;
-      group.instance.location.character = character;
-    }
     return;
   }
   const instanceId = startRecords[0]?.[0] ?? startInstanceId(projectId, character);
@@ -379,17 +384,60 @@ export function discoverStart(
   }
 }
 
-export function installedDifferences(group: Group, baseline?: RecordSet["baseline"], bookOnly = false) {
-  const changes = differences("worldbook", baseline?.book ?? [], group.book);
-  if (!bookOnly)
-    changes.push(
-      ...differences("regex", baseline?.regex ?? [], group.regex),
-      ...startDifferences(baseline?.start, group.start),
-    );
-  return changes;
+// Comparison is advisory only. A digest is not a row ID, deletion proof or
+// write receipt. Compare actual rows again under the host lock when confirming.
+function digest(value: unknown) {
+  const text = stable(value);
+  return fnv1aHex(text) + fnv1aHex("cw:" + text);
 }
 
-// A session or best-effort comparison cache can explain edits only after the host has established ownership.
+export function cardFingerprint(regex: Row[], start: Group["start"]) {
+  return {
+    regex: regex.length ? digest(regex.map(projectRegex)) : "",
+    start: start ? digest(start) : "",
+  };
+}
+
+export function installFingerprint(
+  { book, regex, start }: RecordSet["baseline"],
+  estimate?: InstallFingerprint["authorTokenEstimate"],
+  character?: string | null,
+): InstallFingerprint {
+  const items = book.map((row) => [readTokenIdentity(row)?.key, canonicalWorldbookPayload(row)] as const);
+  items.sort(([a], [b]) => (a === b ? 0 : (a ?? "") < (b ?? "") ? -1 : 1));
+  const authorTokenEstimate = projectAuthorTokenEstimateSummary(estimate ?? null);
+  return {
+    book: digest(items),
+    contents: items.map(([key, row]) => fnv1aHex(stable([key, fnv1aHex(String(row.content ?? ""))]))),
+    ...(character && (regex.length || start) ? { character: digest(character) } : {}),
+    ...cardFingerprint(regex, start ?? null),
+    ...(authorTokenEstimate ? { authorTokenEstimate } : {}),
+  };
+}
+
+export function readFingerprint(value: unknown): InstallFingerprint | undefined {
+  if (!isPlainRecord(value)) return;
+  const { book, regex, start, contents } = value;
+  if (
+    typeof book !== "string" ||
+    !book ||
+    typeof regex !== "string" ||
+    typeof start !== "string" ||
+    !Array.isArray(contents) ||
+    !contents.every((h) => typeof h === "string" && /^[a-f0-9]{8}$/.test(h))
+  )
+    return;
+  const estimate = projectAuthorTokenEstimateSummary(parseAuthorTokenEstimate(value.authorTokenEstimate));
+  return {
+    book,
+    regex,
+    start,
+    contents,
+    ...(typeof value.character === "string" ? { character: value.character } : {}),
+    ...(estimate ? { authorTokenEstimate: estimate } : {}),
+  };
+}
+
 export function compareGroup(
   group: Group,
   snapshot: Snapshot,
@@ -398,39 +446,32 @@ export function compareGroup(
 ) {
   const { instance, book, regex, start } = group;
   const record = snapshot.records[instance.instanceId];
-  const remembered = record?.instance;
-  let baseline = recordedBaseline(record, instance.version);
-  if (remembered?.version === instance.version && remembered.authorTokenEstimate)
-    instance.authorTokenEstimate = copy(remembered.authorTokenEstimate);
-  else delete instance.authorTokenEstimate;
-  const hint =
-    session ??
-    (!record || isBookHistory(record)
-      ? comparisonCache?.get({
-          instanceId: instance.instanceId,
-          projectId: instance.projectId,
-          version: instance.version,
-          character: instance.location.character,
-          hasBook: book.length > 0,
-        })
-      : undefined);
-  if (hint && hint.character === instance.location.character && (!record || isBookHistory(record))) {
-    if (!book.length && !hint.book.length && (regex.length || start)) {
-      if (Boolean(hint.start) === Boolean(start) && Boolean(hint.regex.length) === Boolean(regex.length))
-        instance.version = hint.version;
-      baseline = hint;
-    } else if (book.length && hint.version === instance.version) {
-      baseline = hint;
-      if (hint.authorTokenEstimate) instance.authorTokenEstimate = copy(hint.authorTokenEstimate);
-    }
-  }
+  const baseline = recordedBaseline(record, instance.version);
+  if (!group.comparison && baseline)
+    group.comparison = installFingerprint(
+      baseline,
+      record?.instance.authorTokenEstimate,
+      record?.instance.location.character,
+    );
+  const original = group.comparison;
   instance.state = "baselineUnknown";
-  if (baseline) {
-    const crossCharacter = Boolean(instance.location.character && instance.location.character !== snapshot.character);
-    const changes = installedDifferences(group, baseline, crossCharacter);
-    group.comparison = { baseline, changes };
-    if (changes.length) instance.state = "localChanged";
-    else if (!crossCharacter) instance.state = "clean";
+  delete instance.authorTokenEstimate;
+  if (original) {
+    if (original.authorTokenEstimate) instance.authorTokenEstimate = copy(original.authorTokenEstimate);
+    const current = installFingerprint(group);
+    group.worldbookUnchanged = current.book === original.book;
+    const crossCharacter = original.character && original.character !== digest(snapshot.character);
+    const missingCard = (group.startSlot && !group.start) || (group.regexCopy && !group.regex.length);
+    if (!group.worldbookUnchanged) instance.state = "localChanged";
+    else if (!crossCharacter && !missingCard)
+      instance.state = current.regex === original.regex && current.start === original.start ? "clean" : "localChanged";
+  } else if (!book.length && (regex.length || start)) {
+    const hint = session ?? comparisonCache?.get(instance.instanceId);
+    if (hint && Boolean(hint.start) === Boolean(start) && Boolean(hint.regex) === Boolean(regex.length)) {
+      const current = cardFingerprint(regex, start);
+      instance.version = hint.version;
+      instance.state = current.regex === hint.regex && current.start === hint.start ? "clean" : "localChanged";
+    }
   }
   if (record?.scriptSnapshot && !instance.location.worldbook && regex.length && instance.state !== "clean") {
     instance.version = "unknown";
@@ -452,10 +493,95 @@ export function includeRecordedGroups(snapshot: Snapshot, groups: Map<string, Gr
     if (!sameCharOrNone && !crossCharVisiblePending) continue;
     // Clearing browser storage can reveal a script snapshot from before uninstall.
     // Live components were already grouped. Only a pending operation can stand alone.
-    if (record.scriptSnapshot && !record.pending) continue;
+    if (!record.pending) continue;
     if (!groups.has(id) && (bookVisibleOrDeleted || crossCharVisiblePending))
       groups.set(id, { instance: { ...copy(record.instance), startCount: 0 }, book: [], regex: [], start: null });
   }
+}
+
+// A current book identifies its own installation. Stale registry snapshots
+// (including script variables reappearing after storage was cleared) must
+// not reattach a removed card component, or supersede a new copy.
+export function activeLegacyRecords(
+  records: Snapshot["records"],
+  books: Snapshot["books"],
+  regex: Row[],
+  character: string | null,
+) {
+  if (!Object.keys(records).length) return records;
+  const live = new Set(regex.map((row) => row.id));
+  const moved = new Map<string, string | null>();
+  for (const [id, record] of Object.entries(records)) {
+    if (
+      record.instance.location.worldbook ||
+      record.instance.location.character !== character ||
+      !record.pending ||
+      record.baseline.start
+    )
+      continue;
+    if (
+      !record.baseline.regex.some((r) => r.id && live.has(r.id)) &&
+      regex.some((row) => ruleIdentity(row.id, "")?.projectId === record.instance.projectId)
+    )
+      delete records[id];
+  }
+  for (const [name, rows] of books) {
+    for (const item of currentBookClaims(rows)) {
+      for (const [id, record] of Object.entries(records)) {
+        if (record.instance.projectId !== item.project_id) continue;
+        if (id === item.legacy_record && !record.pending && record.instance.version === item.version_id)
+          moved.set(id, moved.has(id) ? null : name);
+        else if (
+          record.instance.location.worldbook === name &&
+          !record.move &&
+          (!record.pending || record.instance.version !== item.version_id) &&
+          (!record.instance.location.character || record.instance.location.character === character) &&
+          !record.baseline.regex.some((r) => r.id && live.has(r.id) && !ruleIdentity(r.id, ""))
+        )
+          delete records[id];
+      }
+    }
+  }
+  return applyMoves(records, books, moved);
+}
+
+function currentBookClaims(rows: Row[]) {
+  let index: ReturnType<typeof readIndex>;
+  try {
+    index = readIndex(rows);
+  } catch {
+    return [];
+  }
+  const claims = index.filter((i) => i.legacy_record || i.self_contained === true);
+  if (!claims.length) return [];
+  const versions = new Set(
+    rows.flatMap((row) => {
+      const id = readTokenIdentity(row);
+      return id ? [stable([id.projectId, id.version])] : [];
+    }),
+  );
+  return claims.filter((item) => versions.has(stable([item.project_id, item.version_id])));
+}
+
+function applyMoves(records: Snapshot["records"], books: Snapshot["books"], moved: Map<string, string | null>) {
+  for (const [id, destination] of moved) {
+    const record = records[id];
+    const source = record?.instance.location.worldbook;
+    if (!destination || !source || !record || !books.has(source)) continue;
+    const previous = books.get(source)!;
+    if (
+      previous.some((row) => {
+        try {
+          return identity(row)?.projectId === record.instance.projectId;
+        } catch {
+          return true;
+        }
+      })
+    )
+      continue;
+    record.instance.location.worldbook = destination;
+  }
+  return records;
 }
 
 export function matchingBookRecords(records: Snapshot["records"], projectId: string, name: string | null) {
@@ -535,20 +661,14 @@ export function createRowTokenEstimator() {
 }
 
 export function scannedInstance(
-  { instance, book, comparison }: Group,
+  { instance, book, comparison, worldbookUnchanged }: Group,
   entryKeys: ReadonlyMap<Row, string>,
   getRowContribution: typeof estimateRowTokens,
 ) {
   if (!book.length) return instance;
-  const originals = new Map<string, Row | null>();
-  for (const row of comparison?.baseline.book ?? []) {
-    const id = readTokenIdentity(row);
-    if (id?.projectId === instance.projectId && id.version === instance.version)
-      originals.set(id.key, originals.has(id.key) ? null : row);
-  }
+  const originals = new Set(comparison?.contents);
   const tokenEntries = book.map((row) => {
     const entryKey = entryKeys.get(row)!;
-    const original = originals.get(entryKey);
     const { bucket, tokens, isPureDynamic, contentHash } = getRowContribution(row);
     return {
       entryKey,
@@ -556,14 +676,14 @@ export function scannedInstance(
       staticTokens: tokens,
       isPureDynamic,
       contentHash,
-      contentMatches: !!original && (original.content === row.content || tokenContent(original) === tokenContent(row)),
+      contentMatches: worldbookUnchanged === true || originals.has(fnv1aHex(stable([entryKey, contentHash]))),
     };
   });
   // A migration can persist group.instance. Keep live row data on the scan response alone.
   return {
     ...instance,
     tokenEntries,
-    worldbookUnchanged: comparison?.changes.every((change) => change.kind !== "worldbook"),
+    worldbookUnchanged,
   };
 }
 

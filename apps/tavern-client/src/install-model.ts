@@ -81,7 +81,7 @@ export function isBookHistory(record: RecordSet | undefined): boolean {
 // Book-only updates can bypass storage, leaving an older version in the registry.
 export function recordedBaseline(record: RecordSet | undefined, version: string) {
   if (!record || record.pending || record.instance.state === "baselineUnknown") return;
-  if (isBookHistory(record) && record.instance.version !== version) return;
+  if (record.instance.version !== version) return;
   return record.baseline;
 }
 
@@ -112,7 +112,8 @@ export type Snapshot = {
   globalRegexIds: string[] | null;
 };
 export type Group = {
-  comparison?: { baseline: RecordSet["baseline"]; changes: InstallDiff[] };
+  comparison?: InstallFingerprint;
+  worldbookUnchanged?: boolean;
   startSlot?: string;
   regexCopy?: string;
   instance: InstallInstance;
@@ -146,24 +147,18 @@ export type Discovery = {
   legacyRegexRecords: Map<Row, string[]> | null;
   repairTargets: Map<string, RepairTarget>;
 };
-export type SessionComparison = {
-  character: string | null;
-  start: StartContentPack | null;
-  regex: Row[];
-  version: string;
-  book: Row[];
+export type InstallFingerprint = {
+  book: string;
+  regex: string;
+  start: string;
+  character?: string;
+  contents: string[];
   authorTokenEstimate?: InstallInstance["authorTokenEstimate"];
 };
-export type ComparisonCacheLookup = {
-  instanceId: string;
-  projectId: string;
-  version: string;
-  character: string | null;
-  hasBook: boolean;
-};
+export type SessionComparison = { version: string; regex: string; start: string };
 export interface ComparisonCache {
-  get(query: ComparisonCacheLookup): SessionComparison | undefined;
-  set(instanceId: string, projectId: string, worldbook: string | null, comparison: SessionComparison): void;
+  get(instanceId: string): SessionComparison | undefined;
+  set(instanceId: string, comparison: SessionComparison): void;
   delete(instanceId: string): void;
 }
 export type CleanupTargets = {
@@ -184,8 +179,9 @@ export type Plan = {
   keepRegex: boolean;
   // A receipt identifies the reviewed source. The scan identifies the native
   // destination after moving a book or assigning a new regex copy.
-  standaloneId: string | null;
-  regexRuleKeys?: Record<string, string>;
+  priorRuleIds?: Map<string, string>;
+  destinationId: string;
+  fingerprint?: InstallFingerprint;
   cleanup: CleanupTargets;
   duplicateCollisionTargets?: Map<string, DuplicateCollisionTarget>;
   snapshot: Snapshot;
@@ -299,7 +295,7 @@ export function stable(value: unknown): string {
       .join(",")}}`;
   return JSON.stringify(value) ?? "null";
 }
-function canonicalWorldbookPayload(row: Row): Row {
+export function canonicalWorldbookPayload(row: Row): Row {
   const cleaned = copy(row);
   for (const field of [cleaned.extra, cleaned.extensions]) {
     if (field) {

@@ -139,7 +139,7 @@ async function deliver(manager, intent) {
   return manager.confirm(preview.previewId);
 }
 
-test("journalFree standalone worldbook survives closeOverlay and cold reload with RegExp keywords, edit detection, free move, and uninstall cleanup", async () => {
+test("standalone worldbook survives closeOverlay and cold reload with RegExp keywords, edit detection, free move, and uninstall cleanup", async () => {
   const storage = memoryStorage();
   const h = makeHarness({ storage });
 
@@ -154,9 +154,9 @@ test("journalFree standalone worldbook survives closeOverlay and cold reload wit
     },
   });
   assert.equal(installed.scan.instances[0].state, "clean");
-  assert.equal(h.state.recordWrites, 0, "journalFree install must never write the ownership journal");
+  assert.equal(h.state.recordWrites, 0, "install must never write the ownership journal");
   assert.deepEqual(h.state.records, {});
-  assert.ok(storage.map.has("cw_install_baselines_v1:script-cache-test"));
+  assert.equal(storage.map.size, 0);
 
   // Close overlay (clears in-memory comparisons) and create a brand-new manager sharing localStorage.
   h.manager.cancelAll();
@@ -165,7 +165,7 @@ test("journalFree standalone worldbook survives closeOverlay and cold reload wit
   assert.equal(coldScan.instances.length, 1);
   assert.equal(coldScan.instances[0].state, "clean");
 
-  // External free move from Book A to Book B (without Workshop migrate): fallback lookup by (projectId, version).
+  // External free move from Book A to Book B (without Workshop migrate): metadata travels with the book.
   h.state.books.B = clone(h.state.books.A);
   h.state.books.A = [];
   const movedScan = await reloaded.manager.scan(["A", "B"]);
@@ -178,7 +178,7 @@ test("journalFree standalone worldbook survives closeOverlay and cold reload wit
   const editedScan = await makeHarness({ sharedState: h.state, storage }).manager.scan(["B"]);
   assert.equal(editedScan.instances[0].state, "localChanged");
 
-  // Workshop migrate preserves the author original baseline (not the player's edit) across reload.
+  // Workshop migrate preserves the original digest (not the player's edit) across reload.
   await deliver(reloaded.manager, {
     action: "migrate",
     instanceId: editedScan.instances[0].instanceId,
@@ -189,7 +189,7 @@ test("journalFree standalone worldbook survives closeOverlay and cold reload wit
   assert.equal(afterMigrate.instances[0].state, "localChanged");
   assert.equal(h.state.recordWrites, 0);
 
-  // Uninstall removes the cached baseline entry.
+  // Uninstall removes the live copy, not a cache entry.
   await deliver(reloaded.manager, {
     action: "uninstall",
     instanceId: afterMigrate.instances[0].instanceId,
@@ -198,7 +198,7 @@ test("journalFree standalone worldbook survives closeOverlay and cold reload wit
   assert.equal(rawAfterUninstall, undefined);
 });
 
-test("journalFree mixed worldbook + keyed regex + start pack survives reload and rejects cross-character false clean", async () => {
+test("mixed worldbook + keyed regex + start pack survives reload and rejects cross-character false clean", async () => {
   const storage = memoryStorage();
   const h = makeHarness({ storage });
   const ruleKey = "a".repeat(32);
@@ -287,107 +287,27 @@ test("pure keyed regex restores version and clean/localChanged from cache withou
   assert.equal(cleared.instances[0].state, "baselineUnknown");
 });
 
-test("storage quota failure, throwing storage, corruption, and LRU byte budget degrade safely without blocking writes", async () => {
-  // 1. QuotaExceededError never blocks journalFree install/update/scan; cold scan degrades to baselineUnknown.
-  const failingStorage = memoryStorage({ throwOnWrite: new DOMException("full", "QuotaExceededError") });
-  const h = makeHarness({ storage: failingStorage });
-  const installed = await deliver(h.manager, {
-    action: "install",
-    project: { id: "quota-mod", version: "v1" },
-    targetWorldbook: "A",
-    files: { worldbook: JSON.stringify({ entries: [{ uid: 1, content: "ok" }] }) },
+test("losing browser storage between preview and confirmation never invalidates an unchanged operation", async () => {
+  const h = makeHarness();
+  const release = (version) => ({
+    project: { id: "quota-mod", version, regexKeys: ["b".repeat(32)] },
+    files: {
+      regex: JSON.stringify([{ id: "1", scriptName: "规则", findRegex: "x", replaceString: "sample-body-" + version }]),
+    },
   });
-  assert.equal(installed.scan.instances[0].state, "clean");
-  const cold = await makeHarness({ sharedState: h.state, storage: failingStorage }).manager.scan(["A"]);
+  const { instanceId } = await deliver(h.manager, { action: "install", ...release("1") });
+  assert.doesNotMatch(JSON.stringify([...h.storage.map]), /sample-body/);
+  const storage = memoryStorage({ throwOnWrite: new DOMException("full", "QuotaExceededError") });
+  for (const [k, v] of h.storage.map) storage.map.set(k, v);
+  const { manager } = makeHarness({ sharedState: h.state, storage });
+  const preview = await manager.preview({ action: "update", instanceId, ...release("2") });
+  storage.map.clear();
+  const updated = await manager.confirm(preview.previewId);
+  assert.equal(updated.scan.instances[0].version, "2");
+  const cold = await makeHarness({ sharedState: h.state, storage }).manager.scan();
   assert.equal(cold.instances[0].state, "baselineUnknown");
-
-  // 2. Corrupt JSON in storage degrades cleanly to baselineUnknown without throwing.
-  const corruptStorage = memoryStorage();
-  corruptStorage.map.set("cw_install_baselines_v1:script-cache-test", "{broken-json");
-  const corruptScan = await makeHarness({ sharedState: h.state, storage: corruptStorage }).manager.scan(["A"]);
-  assert.equal(corruptScan.instances[0].state, "baselineUnknown");
-
-  // 3. LRU eviction enforces maxEntries/maxBytes and does not let one oversized entry wipe existing smaller entries.
-  const lruStorage = memoryStorage();
-  let clock = 1000;
-  const cache = createComparisonCache({
-    storage: lruStorage,
-    scriptId: () => "lru",
-    maxBytes: 2500,
-    maxEntries: 2,
-    now: () => ++clock,
-  });
-  const mkComp = (text) => ({ character: null, version: "v1", book: [{ content: text }], regex: [], start: null });
-  cache.set("inst-1", "p1", "A", mkComp("one"));
-  cache.set("inst-2", "p2", "A", mkComp("two"));
-  cache.set("inst-3", "p3", "A", mkComp("three"));
-  assert.equal(
-    cache.get({ instanceId: "inst-1", projectId: "p1", version: "v1", character: null, hasBook: true }),
-    undefined,
-  );
-  assert.ok(cache.get({ instanceId: "inst-2", projectId: "p2", version: "v1", character: null, hasBook: true }));
-  assert.ok(cache.get({ instanceId: "inst-3", projectId: "p3", version: "v1", character: null, hasBook: true }));
-
-  // Oversized single entry (> maxBytes) is dropped without wiping inst-2 / inst-3.
-  cache.set("inst-huge", "p-huge", "A", mkComp("x".repeat(4000)));
-  assert.equal(
-    cache.get({ instanceId: "inst-huge", projectId: "p-huge", version: "v1", character: null, hasBook: true }),
-    undefined,
-  );
-  assert.ok(cache.get({ instanceId: "inst-2", projectId: "p2", version: "v1", character: null, hasBook: true }));
-  assert.ok(cache.get({ instanceId: "inst-3", projectId: "p3", version: "v1", character: null, hasBook: true }));
-
-  // 4. QuotaExceededError on setItem evicts oldest entries so the newest entry still persists.
-  const tightStorage = memoryStorage({ maxChars: 900 });
-  let tightClock = 2000;
-  const tightCache = createComparisonCache({
-    storage: tightStorage,
-    scriptId: () => "quota-retry",
-    maxBytes: 100_000,
-    maxEntries: 50,
-    now: () => ++tightClock,
-  });
-  tightCache.set("q-1", "qp1", "A", mkComp("a".repeat(200)));
-  tightCache.set("q-2", "qp2", "A", mkComp("b".repeat(200)));
-  // Third entry pushes serialized envelope past 900 chars -> triggers QuotaExceededError retry eviction.
-  tightCache.set("q-3", "qp3", "A", mkComp("c".repeat(250)));
-  assert.equal(
-    tightCache.get({ instanceId: "q-1", projectId: "qp1", version: "v1", character: null, hasBook: true }),
-    undefined,
-  );
-  assert.ok(tightCache.get({ instanceId: "q-3", projectId: "qp3", version: "v1", character: null, hasBook: true }));
-
-  // 5. Malformed authorTokenEstimate and __proto__ keys in storage are stripped safely without dropping valid baselines.
-  const craftedStorage = memoryStorage();
-  craftedStorage.map.set(
-    "cw_install_baselines_v1:crafted",
-    JSON.stringify({
-      version: 1,
-      entries: {
-        __proto__: { polluted: true },
-        "inst-valid": {
-          instanceId: "inst-valid",
-          projectId: "p-valid",
-          version: "v1",
-          character: null,
-          worldbook: "A",
-          baseline: { book: [{ content: "ok" }], regex: [], start: null },
-          authorTokenEstimate: { schemaVersion: 1, constant: { min: 500, max: 100 }, peak: { min: -1, max: 200 } },
-          updatedAt: 100,
-        },
-      },
-    }),
-  );
-  const craftedCache = createComparisonCache({ storage: craftedStorage, scriptId: () => "crafted" });
-  const loaded = craftedCache.get({
-    instanceId: "inst-valid",
-    projectId: "p-valid",
-    version: "v1",
-    character: null,
-    hasBook: true,
-  });
-  assert.ok(loaded);
-  assert.equal(loaded.authorTokenEstimate, undefined);
+  assert.equal(h.state.regex[0].replace_string, "sample-body-2");
+  assert.equal(h.state.recordWrites, 0);
 });
 
 test("stable() serializes cross-realm RegExp identically to same-realm RegExp", () => {

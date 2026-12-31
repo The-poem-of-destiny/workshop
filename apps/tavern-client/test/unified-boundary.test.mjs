@@ -862,7 +862,7 @@ test("installation preserves author's explicit macro intent even when preview ma
   }
 });
 
-test("installed journaled regex update keeps pending receipt and reports uncertain write after switching to an invalid card name", async () => {
+test("legacy regex update reports uncertain write after switching to an invalid card name", async () => {
   const { state, manager } = makeHarness({ nativeRegex: true });
   const project = { id: "regex-after-post", title: "旧安装记账", version: "1", regexKeys: ["e".repeat(32)] };
   const files = (value) => ({
@@ -892,13 +892,11 @@ test("installed journaled regex update keeps pending receipt and reports uncerta
   });
   assert.equal(state.regexWrites, 2);
   assert.equal(state.savedRegex[0].replaceString, "new");
-  assert.ok(
-    Object.values(state.records).some((r) => r.pending),
-    "journaled in-flight record must survive an unverified post-write receipt",
-  );
+  assert.equal(state.records[instance.instanceId].instance.version, "1");
+  assert.ok(!state.records[instance.instanceId].pending);
 });
 
-test("journaled regex update cancelled during final local field review restores pending record only before any write", async () => {
+test("legacy regex update cancelled during final local field review leaves record unchanged", async () => {
   const { state, manager } = makeHarness({ nativeRegex: true });
   const project = { id: "regex-before-post", title: "旧记录", version: "1", regexKeys: ["e".repeat(32)] };
   const files = (v) => ({ regex: JSON.stringify([{ id: "r", scriptName: "规则", findRegex: "x", replaceString: v }]) });

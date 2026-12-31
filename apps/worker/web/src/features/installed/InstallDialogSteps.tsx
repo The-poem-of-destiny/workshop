@@ -15,9 +15,9 @@ import { type ConflictSelectionMap, countDistinctSelectedTargets } from "./confl
 import { InstallConflictPreviewSection } from "./InstallConflictSection";
 import {
   changedTargets,
+  cleanupAnomalies,
   installedCopyLabel,
   type localChangeRisk,
-  previewAnomalies,
   previewNotices,
 } from "./installReview";
 import type { HostWorldbooks } from "./scanScope";
@@ -416,7 +416,7 @@ function previewSummary(
   addCount: number,
 ) {
   if (risk) {
-    const warning = risk === "unknown" ? "无法核对原始内容，可能有本地修改。" : "检测到本地修改。";
+    const warning = risk === "unknown" ? "无法判断是否有本地修改。" : "检测到本地修改。";
     return (
       warning + (isUninstall ? "卸载会删除此处的作品内容和修改。" : "更新会按新版本覆盖或移除旧内容，不会合并修改。")
     );
@@ -468,7 +468,7 @@ export function InstallPreviewStep({
 }) {
   const visibleChanges = preview.changes.filter((change) => !isInternalRegistryDiff(change));
   const visiblePlayerChanges = preview.instance?.state === "baselineUnknown" ? [] : preview.playerChanges;
-  const anomalies = previewAnomalies(preview);
+  const anomalies = cleanupAnomalies(preview);
   const duplicateCollisions = preview.duplicateCollisions ?? [];
   const anomalyOccurrences = new Map<string, number>();
   const keyedAnomalies = anomalies.map((anomaly) => {

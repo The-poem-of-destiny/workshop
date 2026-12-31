@@ -1,4 +1,5 @@
-import { isRegExp } from "@workshop/domain";
+import { hasOwn } from "@workshop/domain";
+import type { RecordSet } from "./install-model.js";
 import { InstallStorageError } from "./install-storage-error.js";
 
 const INSTALL_RECORDS_VARIABLE = "cw_install_instances";
@@ -43,12 +44,6 @@ function cloneJson<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T;
 }
 
-function stringifyInstallRecordsEnvelope(updatedAt: number, records: Record<string, unknown>): string {
-  return JSON.stringify({ updatedAt, records }, (_key, value) =>
-    isRegExp(value) ? { $regexp: value.source, flags: value.flags } : value,
-  );
-}
-
 function installRecordsStorageKey(): string {
   try {
     const id = getScriptId();
@@ -77,9 +72,8 @@ function readStorageInstallRecords(forWrite: boolean): { updatedAt: number; reco
   }
 }
 
-function writeStorageInstallRecords(value: string): boolean {
+function writeRepairFlags(key: string, value: string): boolean {
   try {
-    const key = installRecordsStorageKey();
     localStorage.setItem(key, value);
     return localStorage.getItem(key) === value;
   } catch (error) {
@@ -131,18 +125,88 @@ function installRecordSnapshot(forWrite = false): { updatedAt: number; records: 
   return { updatedAt: scriptUpdatedAt, records };
 }
 
-export function readInstallRecords(): Record<string, unknown> {
-  return installRecordSnapshot().records;
+// Only an explicit repair of a legacy record may persist an edit. Keep the
+// old table read-only; flags can release an existing claim or finish a
+// previously recorded move, never introduce a row, card, book or rule ID.
+type Flags = {
+  forget?: boolean;
+  finish?: boolean;
+  source?: boolean;
+  dropBook?: boolean;
+  dropStart?: boolean;
+  dropCharacter?: boolean;
+};
+
+function applyFlags(record: RecordSet, flags: Flags) {
+  const { instance, baseline } = record;
+  if (flags.finish && record.pending) {
+    if (flags.source && record.move) instance.location.worldbook = record.move.source;
+    if (!record.move) instance.state = "clean";
+    delete record.pending;
+    delete record.move;
+  }
+  if (flags.dropBook) {
+    instance.location.worldbook = null;
+    instance.entryCount = 0;
+    baseline.book = [];
+  }
+  if (flags.dropStart) {
+    baseline.start = null;
+    instance.startCount = 0;
+    if (flags.dropCharacter) instance.location.character = null;
+  }
 }
 
-export async function saveInstallRecords<T>(update: (latest: Record<string, T>) => Record<string, T>): Promise<void> {
-  const latest = installRecordSnapshot(true);
-  const next = update(latest.records as Record<string, T>);
-  // Preserve the legacy timestamp field and format while ensuring an operation under the
-  // host lock always supersedes the last persisted snapshot, even in the same millisecond.
-  const updatedAt = Math.max(Date.now(), latest.updatedAt + 1);
-  if (!Number.isSafeInteger(updatedAt)) throw new InstallStorageError();
-  const payload = stringifyInstallRecordsEnvelope(updatedAt, next);
-  // Script variables are a read-only legacy source. Saving them can rewrite the entire character.
-  if (!writeStorageInstallRecords(payload)) throw new InstallStorageError();
+function legacyRecords(forWrite = false) {
+  const { updatedAt, records: raw } = installRecordSnapshot(forWrite);
+  const records = raw as Record<string, RecordSet>;
+  const key = installRecordsStorageKey().replace(INSTALL_RECORDS_STORAGE_PREFIX, "cw_install_repairs_v1");
+  const edits = new Map<string, Flags>();
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(key) ?? "null");
+    if (isPlainRecord(saved) && saved.updatedAt === updatedAt && Array.isArray(saved.flags)) {
+      for (const pair of saved.flags) {
+        if (!Array.isArray(pair)) continue;
+        const [id, flags] = pair;
+        if (typeof id !== "string" || !hasOwn(records, id) || !isPlainRecord(flags)) continue;
+        edits.set(id, flags);
+        if (flags.forget) delete records[id];
+        else applyFlags(records[id]!, flags);
+      }
+    }
+  } catch {
+    if (forWrite) throw new InstallStorageError();
+  }
+  return { records, edits, key, updatedAt };
+}
+
+export function readInstallRecords() {
+  return legacyRecords().records;
+}
+
+export async function saveInstallRecords(
+  update: (latest: Record<string, RecordSet>) => Record<string, RecordSet>,
+): Promise<void> {
+  const { records, edits, key, updatedAt } = legacyRecords(true);
+  const next = update(records);
+  for (const [id, before] of Object.entries(records)) {
+    const after = next[id];
+    if (before === after) continue;
+    if (!after) {
+      edits.set(id, { forget: true });
+      continue;
+    }
+    const flags = edits.get(id) ?? {};
+    if (before.pending && !after.pending) {
+      flags.finish = true;
+      if (before.move?.source === after.instance.location.worldbook) flags.source = true;
+    }
+    if (before.instance.location.worldbook && !after.instance.location.worldbook) flags.dropBook = true;
+    if (before.baseline.start && !after.baseline.start) {
+      flags.dropStart = true;
+      if (!after.instance.location.character) flags.dropCharacter = true;
+    }
+    edits.set(id, flags);
+  }
+  if (!writeRepairFlags(key, JSON.stringify({ updatedAt, flags: [...edits] }))) throw new InstallStorageError();
 }

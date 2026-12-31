@@ -770,7 +770,7 @@ export function Installed({
           action="更新"
           title="一键更新全部"
           runningDescription="正在依次下载最新版本并装入 SillyTavern，请勿关闭酒馆或切换角色卡。"
-          prepareDescription={`本次共发现 ${updateItems.length} 个可更新模组。仅会批量更新下方已选中的模组；有本地修改或无法核对原始内容的模组需勾选确认后才会覆盖更新，如检测到其他异常或写入风险会自动跳过，请单独预览更新。开局设定的变更会影响整张角色卡。${
+          prepareDescription={`本次共发现 ${updateItems.length} 个可更新模组。仅会批量更新下方已选中的模组；有本地修改或无法判断是否修改的模组需勾选确认后才会覆盖更新，如检测到其他异常或写入风险会自动跳过，请单独预览更新。开局设定的变更会影响整张角色卡。${
             updateItems.some((item) => item.instance.entryCount > 0 || (item.project?.entries.worldbook ?? 0) > 0)
               ? "世界书条目更新后，启用/关闭开关会重置为作者默认设置；如有自调开关，请在更新后自行重新调整。"
               : ""
@@ -797,7 +797,7 @@ export function Installed({
                     无法核对本地修改（{batchPlan.baselineUnknown.length}）
                   </h3>
                   <p className="m-0 text-xs leading-[1.55] text-muted">
-                    这些模组缺少上次安装时的原始内容记录（例如早期版本安装或清理过浏览器数据），默认不会纳入批量更新。
+                    无法判断这些模组是否有本地修改，默认不参加批量更新。
                   </p>
                 </div>
                 <label className={INSTALL_OPTION_CLASS}>

@@ -29,7 +29,7 @@ import {
   InstallTargetStep,
 } from "./InstallDialogSteps";
 import { hasOverrideRelationInPreview } from "./installConflictHelper";
-import { localChangeRisk, matchesInstallIntent, previewAnomalies } from "./installReview";
+import { cleanupAnomalies, localChangeRisk, matchesInstallIntent } from "./installReview";
 
 interface InstallDialogContentProps {
   projectTitle: string;
@@ -316,7 +316,7 @@ function InstallSession({
   const completedDispatched = useRef(false);
   const label = actionLabels[intent.action];
   const risk = preview && !stale ? localChangeRisk(preview) : null;
-  const hasAnomalies = Boolean(preview && !stale && previewAnomalies(preview).length > 0);
+  const hasAnomalies = Boolean(preview && !stale && cleanupAnomalies(preview).length > 0);
   const duplicateCollisionCount = preview && !stale ? (preview.duplicateCollisions?.length ?? 0) : 0;
   const activeDuplicateTokens = useMemo(
     () =>

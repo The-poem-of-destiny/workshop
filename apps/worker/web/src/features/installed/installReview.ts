@@ -32,7 +32,7 @@ export function matchesInstallIntent(intent: InstallIntent, preview: InstallPrev
   );
 }
 
-// When there is no baseline the host lists current content, not evidence of edits.
+// Legacy hosts may list current content under playerChanges even without evidence of edits.
 export function localChangeRisk(preview: InstallPreview) {
   if (preview.action === "install") {
     if (preview.anomalies?.some((anomaly) => anomaly.kind === "local_modified") || preview.playerChanges.length > 0) {
@@ -48,6 +48,11 @@ export function localChangeRisk(preview: InstallPreview) {
 
 export function previewAnomalies(preview: InstallPreview): InstallPreviewAnomaly[] {
   return preview.anomalies ?? [];
+}
+
+// A risk banner already covers local edits. Keep the full protocol for batch checks.
+export function cleanupAnomalies(preview: InstallPreview) {
+  return previewAnomalies(preview).filter(({ kind }) => kind !== "baseline_unknown" && kind !== "local_modified");
 }
 
 /**

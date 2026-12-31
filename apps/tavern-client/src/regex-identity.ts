@@ -57,7 +57,7 @@ export function synthesizeFallbackRegexKeys(rows: readonly Row[]): string[] {
   });
 }
 
-// Only an unambiguous, unmodified legacy rule may keep its original UUID.
+// Only an unambiguous legacy match may transfer a switch to its new native ID.
 // A name or an author-supplied ID is never proof of a match.
 function uniqueBehaviors(rows: Row[]) {
   const lookup = new Map<string, Row | null>();
@@ -182,7 +182,13 @@ export function planRuleIds(
   old: Group | null | undefined,
   rows: Row[],
   options: PlanRuleIdsOptions = {},
-): { rows: Row[]; regexRuleKeys?: Record<string, string>; omittedKeysAnomaly?: boolean; shared?: boolean } {
+): {
+  rows: Row[];
+  omittedKeysAnomaly?: boolean;
+  shared?: boolean;
+  migratedIds?: boolean;
+  priorRuleIds?: Map<string, string>;
+} {
   if (intent.action === "uninstall" || !rows.length) return { rows };
   const providedKeys = intent.project?.regexKeys;
   const previous = options.previousRows ?? old?.regex ?? [];
@@ -215,9 +221,7 @@ export function planRuleIds(
   if (peer) return { rows: peer, shared: true };
   const { occupied, occupiedCopies, idCounts } = reservedRuleIds(snapshot, previous, keyedProjectId);
 
-  const paired = old
-    ? Boolean(old.startSlot && !old.instance.location.worldbook)
-    : Boolean(intent.files?.start && !intent.files.worldbook && !intent.bindWorldbook);
+  const paired = Boolean(intent.files?.start && !intent.files.worldbook);
   const prefix = paired ? "cw2s" : "cw2";
 
   const candidateCopyId =
@@ -241,89 +245,39 @@ export function planRuleIds(
     throw new Error("无法分配唯一工坊正则编号");
   }
 
-  const legacyKeys: [string, string][] = [];
+  const priorRuleIds = new Map<string, string>();
   const usedIds = new Set<string>();
   const planned = rows.map((row, i) => {
     const key = keys[i]!;
     const prior = matches.get(key);
-    const priorSafeToReuse = Boolean(
-      prior?.id &&
-        !options.forceFreshCopy &&
-        !omittedKeys &&
-        !occupied.has(prior.id) &&
-        !usedIds.has(prior.id) &&
-        (idCounts.get(prior.id) ?? 0) <= 1 &&
-        !prior.id.startsWith("creative_workshop:") &&
-        !String(prior.replace_string ?? "").startsWith(REGEX_RECORD),
-    );
-    if (priorSafeToReuse && prior?.id) {
-      const nativePrior = ruleIdentity(prior.id, "");
-      if (nativePrior) {
-        if (nativePrior.regexCopy === copyId && Boolean(nativePrior.startSlot) === paired) {
-          usedIds.add(prior.id);
-          return { ...row, id: prior.id, enabled: prior.enabled };
-        }
-      } else {
-        legacyKeys.push([prior.id, key]);
-        usedIds.add(prior.id);
-        return { ...row, id: prior.id, enabled: prior.enabled };
-      }
-    }
     const id = `${prefix}_${keyedProjectId}_${copyId}_${key}`;
     if (!encoded.test(id) || occupied.has(id) || usedIds.has(id)) throw new Error("无法分配唯一工坊正则编号");
     usedIds.add(id);
-    const preservedEnabled =
-      prior && (idCounts.get(String(prior.id ?? "")) ?? 0) <= 1 && !omittedKeysAnomaly ? prior.enabled : row.enabled;
-    return { ...row, id, enabled: preservedEnabled };
+    const matched = prior?.id && idCounts.get(prior.id) === 1 && !omittedKeysAnomaly;
+    if (matched && prior.id !== id) priorRuleIds.set(id, prior.id!);
+    return { ...row, id, enabled: matched ? prior.enabled : row.enabled };
   });
 
   return {
-    rows: mergeRules(previous, previous, planned),
-    ...(legacyKeys.length ? { regexRuleKeys: Object.fromEntries(legacyKeys) } : {}),
+    rows: mergeRules(previous, previous, planned, priorRuleIds),
+    priorRuleIds,
+    migratedIds: priorRuleIds.size > 0,
     ...(omittedKeysAnomaly ? { omittedKeysAnomaly: true } : {}),
   };
 }
 
-export function standaloneRegexTarget(
-  snapshot: Snapshot,
-  intent: InstallIntent,
-  old: Group | null | undefined,
-  rows: Row[],
-  cleanupRecordIds: ReadonlySet<string> = new Set(),
-) {
-  const character = snapshot.character;
-  if (
-    !character ||
-    intent.action === "migrate" ||
-    intent.files?.worldbook ||
-    intent.bindWorldbook ||
-    old?.instance.location.worldbook ||
-    (old && snapshot.records[old.instance.instanceId] && !cleanupRecordIds.has(old.instance.instanceId))
-  )
-    return null;
-  const owned = intent.action === "uninstall" ? old?.regex : rows;
-  const identity = ruleIdentity(owned?.[0]?.id, character);
-  if (!identity || !owned?.every((row) => ruleIdentity(row.id, character)?.instanceId === identity.instanceId))
-    return null;
-  if (
-    (intent.files?.start || old?.start) &&
-    (!identity.startSlot || !owned.every((row) => ruleIdentity(row.id, character)?.startSlot === identity.startSlot))
-  )
-    return null;
-  return identity.instanceId ?? null;
-}
-
 // Keep surviving rules in place. Insert additions before their next surviving dependency.
-export function mergeRules(current: Row[], previous: Row[], next: Row[]) {
+export function mergeRules(current: Row[], previous: Row[], next: Row[], priorRuleIds?: ReadonlyMap<string, string>) {
+  const priorId = (row: Row) => (row.id && priorRuleIds?.get(row.id)) || row.id;
   const owned = new Set(previous.map((row) => stable(row)));
   const ids = new Set(previous.map((row) => row.id));
-  const replacements = new Map(next.map((row) => [row.id, row]));
+  const replacements = new Map(next.map((row) => [priorId(row), row]));
   const insertions = new Map<string | undefined, Row[]>();
   let pending: Row[] = [];
   for (const row of next) {
-    if (!ids.has(row.id)) pending.push(row);
+    if (!ids.has(priorId(row))) pending.push(row);
     else if (pending.length) {
-      insertions.set(row.id, pending);
+      insertions.set(priorId(row), pending);
       pending = [];
     }
   }

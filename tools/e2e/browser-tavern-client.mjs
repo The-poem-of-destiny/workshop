@@ -653,15 +653,10 @@ async function checkBatchUpdateAfterColdReload({ browser, check, base, observePa
         for (const proj of [first, second]) {
           await installFromBrowse(proj);
         }
-        // Verify persistent comparison cache exists and ownership journal was NOT written.
         const storageKeys = await page.evaluate(() => Object.keys(localStorage));
         assert.ok(
-          storageKeys.some((key) => key.startsWith("cw_install_baselines_v1")),
-          `expected persistent comparison cache key in ${storageKeys.join(",")}`,
-        );
-        assert.ok(
-          !storageKeys.some((key) => key.startsWith("cw_install_instances_v1")),
-          "journalFree installs must not write cw_install_instances_v1",
+          !storageKeys.some((key) => /^cw_install_(?:baselines|instances)_v1/.test(key)),
+          "installing books must not duplicate their content in browser storage",
         );
 
         // Publish v2 for both projects and wait for public batch cache to reflect both versions.
@@ -681,14 +676,12 @@ async function checkBatchUpdateAfterColdReload({ browser, check, base, observePa
         const bookAfterV2 = await page.evaluate(() => localStorage.getItem("book") ?? "");
         assert.ok(bookAfterV2.includes("alpha-v2") && bookAfterV2.includes("beta-v2"), "both projects updated to v2");
 
-        // Install a third project (v1), clear comparison storage to simulate cleared browser/legacy install,
-        // publish v2 for it, and verify the explicit baselineUnknown opt-in path.
+        // Emulate a legacy book containing live ownership markers but no comparison hints.
         await loadAuthenticatedClient();
         await installFromBrowse(legacy);
         await page.evaluate(() => {
-          for (const key of Object.keys(localStorage)) {
-            if (key.startsWith("cw_install_baselines_v1")) localStorage.removeItem(key);
-          }
+          const rows = JSON.parse(localStorage.getItem("book"));
+          localStorage.setItem("book", JSON.stringify(rows.filter((row) => !row.content?.includes("workshop_index:"))));
         });
         const legacyV2 = await publishNextBatchVersion(api, legacy.id, legacy.title, "legacy-v2");
         await waitForBatchVersions(api, { [legacy.id]: legacyV2 });

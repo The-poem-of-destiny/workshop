@@ -283,16 +283,12 @@ test("independent installs in two tabs serialize without invalidating each other
   assert.deepEqual(entries(first.state.books.A).map(contentBody).sort(), ["one", "two"]);
 });
 
-test("a journaled install does not touch the host after its pending record fails", async () => {
+test("a full browser store cannot block a mixed install", async () => {
   const h = harness();
-  const preview = await h.manager.preview({ ...mixedInstall("A"), bindWorldbook: true });
   h.state.failPendingSave = true;
-  await assert.rejects(h.manager.confirm(preview.previewId), {
-    writeOutcome: "content_not_written",
-    message: /quota exceeded/,
-  });
-  assert.equal(h.state.writes, 0);
-  assert.deepEqual(h.state.books.A, []);
+  h.state.failFinalSave = true;
+  const result = await deliver(h.manager, mixedInstall("A"));
+  assert.equal(result.scan.instances[0].state, "clean");
   assert.deepEqual(h.state.records, {});
 });
 
@@ -370,7 +366,8 @@ test("published rules survive a new session, card copy, reorder and rename witho
   assert.equal(scan.instances[0].state, "baselineUnknown");
   const nextRules = [publishedRule("b", "renamed"), publishedRule("a", "a", "edited body"), publishedRule("c")];
   const update = await reload.manager.preview(keyedIntent(nextRules, first.instanceId, "v2"));
-  assert.ok(update.playerChanges.length);
+  assert.deepEqual(update.playerChanges, []);
+  assert.ok(update.changes.some((d) => d.kind === "regex" && d.before?.includes("false")));
   const result = await reload.manager.confirm(update.previewId);
   assert.equal(result.scan.instances[0].state, "clean");
   assert.deepEqual(
@@ -453,13 +450,16 @@ test("an empty migrated character filter is clean, but filter and content edits 
   row.characterFilter = [{ type: "character", name: "Alice", state: "required" }];
   assert.equal((await h.manager.scan()).instances[0].state, "localChanged");
   const filtered = await h.manager.preview(update);
-  assert.deepEqual(JSON.parse(filtered.playerChanges[0].after).characterFilter, row.characterFilter);
+  assert.deepEqual(
+    JSON.parse(filtered.changes.find((d) => d.key === "uid:1").before).characterFilter,
+    row.characterFilter,
+  );
   await h.manager.cancel(filtered.previewId);
 
   row.characterFilter = [];
   row.content = `player edit\n${row.content}`;
   const edited = await h.manager.preview(update);
-  assert.match(edited.playerChanges[0].after, /player edit/);
+  assert.ok(edited.changes.some((d) => d.before?.includes("player edit")));
   assert.deepEqual(row.characterFilter, []);
 });
 
@@ -477,7 +477,7 @@ test("same project in two books has independent versions and character regex own
     project: { id: "p", version: "3" },
     files: files("3"),
   });
-  assert.ok(preview.playerChanges.some((d) => d.after.includes("player edit")));
+  assert.ok(preview.changes.some((d) => d.before?.includes("player edit")));
   await h.manager.confirm(preview.previewId);
   assert.equal(contentBody(entries(h.state.books.A)[0]), "3");
   assert.deepEqual(h.state.books.B, untouched);
@@ -488,8 +488,9 @@ test("same project in two books has independent versions and character regex own
   assert.deepEqual((await h.manager.scan()).instances.map((i) => i.version).sort(), ["2", "3"]);
   h.state.books.A.push({ uid: 77, content: "user note" });
   entries(h.state.books.A)[0].content += "edited again";
-  const remove = await h.manager.preview({ action: "uninstall", instanceId: a });
-  assert.ok(remove.playerChanges.length);
+  const current = (await h.manager.scan()).instances.find((i) => i.location.worldbook === "A");
+  const remove = await h.manager.preview({ action: "uninstall", instanceId: current.instanceId });
+  assert.ok(remove.changes.some((d) => d.before?.includes("edited again")));
   await h.manager.confirm(remove.previewId);
   assert.deepEqual(entries(h.state.books.A), [persistBook({ uid: 77, content: "user note" })]);
   assert.equal((await h.manager.scan()).instances.length, 1);
@@ -783,27 +784,14 @@ test("updater rechecks latest content, preventing read/write gap overwrite", asy
     writeOutcome: "content_not_written",
     message: /世界书已改变/,
   });
-  assert.equal(h.state.writes, writes + 2); // Store pending, then restore the unchanged record.
+  assert.equal(h.state.writes, writes);
   assert.equal(h.state.records[p.instanceId].pending, undefined);
   assert.ok(entries(h.state.books.A)[0].content.includes("racing edit"));
   h.state.beforeUpdate = null;
   const retry = await h.manager.preview({ action: "uninstall", instanceId: id });
   await h.manager.confirm(retry.previewId);
-  assert.equal(h.state.records[id], undefined);
+  assert.deepEqual((await h.manager.scan()).instances, []);
 });
-test("a quota failure during a known-before-write restore leaves the shared pending record", async () => {
-  const h = harness();
-  const id = seedRecordedInstall(h, "A");
-  const preview = await h.manager.preview({ action: "uninstall", instanceId: id });
-  h.state.beforeUpdate = () => {
-    entries(h.state.books.A)[0].content += "racing edit";
-    h.state.failPendingSave = true;
-  };
-  await assert.rejects(h.manager.confirm(preview.previewId), /无法恢复安装记录/);
-  assert.equal(h.state.records[id].pending, true);
-  assert.ok(entries(h.state.books.A)[0].content.includes("racing edit"));
-});
-
 test("scan explicitly reports all books, failed reads and malformed metadata while allowing title-only workshop prefixes", async () => {
   const h = harness();
   h.state.books.A = [
@@ -861,7 +849,7 @@ test("explicit binding requests report manual attachment after saving the entire
     });
     const scan = await h.manager.scan();
     assert.deepEqual(h.state.bindings.additional, []);
-    assert.ok(!h.state.records[preview.instanceId].pending);
+    assert.equal(h.state.records[preview.instanceId], undefined);
     assert.equal(scan.instances.length, 1);
     assert.equal(scan.instances[0].instanceId, preview.instanceId);
     assert.equal(scan.ambiguous.length, 0);
@@ -902,7 +890,7 @@ test("legacy EJS migration to a new book preserves unrelated rows", async () => 
   const scan = await h.manager.scan();
   assert.equal(scan.instances.length, 1);
   assert.equal(scan.instances[0].location.worldbook, "New");
-  assert.equal(scan.instances[0].instanceId, initial.instances[0].instanceId);
+  assert.equal(scan.instances[0].projectId, initial.instances[0].projectId);
   assert.equal(scan.instances[0].state, "baselineUnknown");
   assert.equal(scan.instances[0].tokenEntries[0].contentMatches, false);
 });
@@ -1006,14 +994,14 @@ test("RegExp source and flags participate in diff and stale confirmation checks"
   const id = await install(h, "A");
   h.state.books.A[0].strategy.keys = [/foo/i];
   const p = await h.manager.preview({ action: "uninstall", instanceId: id });
-  assert.ok(p.playerChanges.some((d) => d.after.includes('"$regexp":"foo"')));
+  assert.ok(p.changes.some((d) => d.before?.includes('"$regexp":"foo"')));
   const writes = h.state.writes;
   h.state.books.A[0].strategy.keys = [/bar/g];
   await assert.rejects(h.manager.confirm(p.previewId), { writeOutcome: "content_not_written" });
   assert.equal(h.state.writes, writes);
 });
 
-test("recorded UUID regex ownership survives interrupted final record save and cleans up on reinstall", async () => {
+test("legacy UUID rules upgrade to self-identifying rules without saving old content", async () => {
   const h = harness();
   const id = seedRecordedInstall(h, "A", "1");
   const p = await h.manager.preview({
@@ -1023,12 +1011,14 @@ test("recorded UUID regex ownership survives interrupted final record save and c
     files: { worldbook: files("2").worldbook, regex: files("2").regex },
   });
   h.state.failFinalSave = true;
-  await assert.rejects(h.manager.confirm(p.previewId), /save interrupted/);
+  await h.manager.confirm(p.previewId);
   assert.equal(h.state.regex[0].extensions, undefined);
-  assert.equal(h.state.records[id].pending, true);
-  const scan = await h.manager.scan();
-  assert.equal(scan.instances.length, 0);
-  assert.ok(scan.ambiguous.some((a) => a.reason.includes("中断")));
+  assert.match(h.state.regex[0].id, /^cw2_/);
+  const scan = await harness(undefined, h.state).manager.scan();
+  assert.equal(scan.instances.length, 1);
+  assert.equal(scan.instances[0].regexCount, 1);
+  assert.equal(scan.instances[0].state, "clean");
+  assert.deepEqual(scan.ambiguous, []);
   const intent = {
     action: "install",
     project: { id: "p", version: "3" },
@@ -1036,10 +1026,8 @@ test("recorded UUID regex ownership survives interrupted final record save and c
     targetWorldbook: "A",
   };
   const retry = await h.manager.preview(intent);
-  assert.ok(retry.anomalies?.some((a) => a.kind === "interrupted_record"));
-  h.state.failFinalSave = false;
   await h.manager.confirm(retry.previewId);
-  assert.equal(h.state.records[id], undefined);
+  assert.equal(h.state.records[id].instance.version, "1");
   assert.equal((await h.manager.scan()).instances[0].version, "3");
 });
 
@@ -1075,10 +1063,10 @@ test("failed regex write reports partial installation without rolling back world
   );
   assert.ok(h.state.books.A.some((row) => row.content === foreign.content));
   assert.equal(h.state.regex[0].replace_string, "external edit before regex write");
-  assert.equal(h.state.records[id].pending, true);
+  assert.equal(h.state.records[id].instance.version, "1");
   const scan = await h.manager.scan();
-  assert.equal(scan.instances.length, 0);
-  assert.ok(scan.ambiguous.some((item) => item.reason.includes("中断")));
+  assert.ok(!scan.instances.some((i) => i.state === "clean"));
+  assert.ok(scan.ambiguous.length || scan.instances.length);
 });
 
 test("an intent cannot replace another project's instance or turn uninstall into a binding operation", async () => {
@@ -1677,10 +1665,8 @@ test("migration preserves character regex order and keeps local edits visible in
   const regexBefore = clone(h.state.regex);
   const writesBefore = h.state.characterWrites;
   const move = await h.manager.preview({ action: "migrate", instanceId, targetWorldbook: "B" });
-  assert.deepEqual(
-    move.playerChanges.map((d) => d.kind),
-    ["worldbook", "regex"],
-  );
+  assert.deepEqual(move.playerChanges, []);
+  assert.equal(move.instance.state, "localChanged");
   const result = await h.manager.confirm(move.previewId);
   assert.equal(h.state.characterWrites, writesBefore);
   assert.deepEqual(h.state.regex, regexBefore);
@@ -1688,22 +1674,28 @@ test("migration preserves character regex order and keeps local edits visible in
   assert.equal(result.scan.instances[0].state, "localChanged");
   assert.deepEqual(h.state.records[instanceId].baseline, original);
   const remove = await h.manager.preview({ action: "uninstall", instanceId });
-  assert.deepEqual(remove.playerChanges, move.playerChanges);
+  assert.ok(remove.changes.some((d) => d.before?.includes("edited regex")));
+  assert.ok(remove.changes.some((d) => d.before?.includes("player edit")));
   await h.manager.confirm(remove.previewId);
   assert.deepEqual(h.state.regex, [regexBefore[1]]);
 });
+
+// Recreate the old client's pending receipt, not an unreachable write failure in the current client.
+function oldMove(h, id) {
+  const record = h.state.records[id];
+  record.pending = true;
+  record.move = { source: "A", keys: ["uid:1"] };
+  record.instance.location.worldbook = "B";
+  h.state.books.B = h.state.books.A;
+  h.state.books.A = [];
+}
 
 test("interrupted migration retains ownership of locally removed regexes", async () => {
   const h = harness();
   const instanceId = seedRecordedInstall(h, "A");
   const original = clone(h.state.records[instanceId].baseline);
   h.state.regex = [];
-  const move = await h.manager.preview({ action: "migrate", instanceId, targetWorldbook: "B" });
-  h.state.failFinalSave = true;
-  await assert.rejects(h.manager.confirm(move.previewId), /save interrupted/);
-  assert.equal(h.state.records[instanceId].pending, true);
-  assert.deepEqual(h.state.records[instanceId].baseline, original);
-  h.state.failFinalSave = false;
+  oldMove(h, instanceId);
   const reopened = harness(undefined, h.state);
   const partial = await reopened.manager.scan(["B"]);
   assert.ok(partial.ambiguous.every((row) => !row.repair));
@@ -1726,12 +1718,7 @@ for (const mode of ["unrelated changes", "retained source copy", "conflicting ow
     const h = harness();
     const id = seedRecordedInstall(h, "A");
     const source = clone(h.state.books.A);
-    h.state.failFinalSave = true;
-    await assert.rejects(
-      deliver(h.manager, { action: "migrate", instanceId: id, targetWorldbook: "B" }),
-      /save interrupted/,
-    );
-    h.state.failFinalSave = false;
+    oldMove(h, id);
     const asNative = (rows) => ({
       entries: Object.fromEntries(
         rows.map((row) => [
@@ -1834,15 +1821,15 @@ test("registry previews match the writes for installation, update, migration and
       assert.deepEqual(change.before === null ? null : JSON.parse(change.before), before[name]);
       assert.deepEqual(change.after === null ? null : JSON.parse(change.after), registry(name));
     }
-    return preview.instanceId;
+    return (await h.manager.scan()).instances[0]?.instanceId;
   };
   const id = await apply(
     { action: "install", project: { id: "p", version: "1" }, files: files("1"), targetWorldbook: "A" },
     ["A"],
   );
   await apply({ action: "update", instanceId: id, project: { id: "p", version: "2" }, files: files("2") }, ["A"]);
-  await apply({ action: "migrate", instanceId: id, targetWorldbook: "B" }, ["A", "B"]);
-  await apply({ action: "uninstall", instanceId: id }, ["B"]);
+  const moved = await apply({ action: "migrate", instanceId: id, targetWorldbook: "B" }, ["A", "B"]);
+  await apply({ action: "uninstall", instanceId: moved }, ["B"]);
 });
 
 test("legacy conversion preserves content and other YAML namespaces, and is idempotent", async () => {
@@ -2155,7 +2142,7 @@ test("orphaned workshop_index records allow reinstall and migration without dist
   });
   await h.manager.confirm(keepPreview.previewId);
 
-  // Interrupted install writes entries + workshop_index into shared book A before failing final record save.
+  // The content and index were written before the manual attachment receipt.
   const interrupted = await h.manager.preview({
     action: "install",
     project: { id: "p", version: "1" },
@@ -2163,8 +2150,9 @@ test("orphaned workshop_index records allow reinstall and migration without dist
     targetWorldbook: "A",
     bindWorldbook: true,
   });
-  h.state.failFinalSave = true;
-  await assert.rejects(h.manager.confirm(interrupted.previewId), /save interrupted/);
+  await assert.rejects(h.manager.confirm(interrupted.previewId), {
+    writeOutcome: "worldbook_written_binding_unconfirmed",
+  });
 
   // User manually removes project "p" entries and regexes, leaving "p" in shared workshop_index.
   h.state.books.A = h.state.books.A.filter(
@@ -2279,7 +2267,10 @@ test("YAML worldbook entry diffs pair as replacement across UID shifts, and [WS]
     files: { regex: files("2").regex },
   });
   await h2.manager.confirm(retryReg.previewId);
-  assert.equal(h2.state.records[regId], undefined);
+  assert.deepEqual(
+    (await h2.manager.scan()).ambiguous.filter((a) => a.projectId === "reg-only"),
+    [],
+  );
 
   // [WS]-prefixed manual regex without workshop ID is treated as an ordinary user regex.
   h2.state.regex.push(
@@ -2394,7 +2385,7 @@ test("start-only uninstall restores its record after a proven slot race and allo
   };
   const retry = await h.manager.preview(intent);
   await h.manager.confirm(retry.previewId);
-  assert.equal(h.state.records[install.instanceId], undefined);
+  assert.deepEqual((await h.manager.scan()).instances, []);
   assert.equal(h.state.packs.start.external?.["cw:start-mod"], undefined);
   assert.deepEqual(h.state.packs.start.user.presets, [{ id: "racing-user-edit" }]);
   assert.deepEqual(h.state.packs.start.external["third-party"], { text: "late unrelated pack" });
@@ -2450,7 +2441,7 @@ test("start-pack slot normalizes cw:<projectId> + [工坊] name, isolates user/t
   assert.ok(overwriteStart.warnings?.includes(overwriteStart.anomalies[0].summary));
   h.manager.cancel(overwriteStart.previewId);
 
-  // 2. Local edit inside dp_content.external["cw:start-mod"] is detected as localChanged and surfaced in playerChanges on update.
+  // 2. Local edit inside dp_content.external["cw:start-mod"] is detected as localChanged and surfaced in the live diff on update.
   h.state.packs.start.external["cw:start-mod"].openings[0].text.value = "玩家手改剧情";
   const scanEdited = await h.manager.scan();
   assert.equal(scanEdited.instances[0].state, "localChanged");
@@ -2462,7 +2453,7 @@ test("start-pack slot normalizes cw:<projectId> + [工坊] name, isolates user/t
     files: { worldbook: files("wb-v2").worldbook, start: startPackJson("v2", "[工坊] 边境骑士团") },
     targetWorldbook: "A",
   });
-  assert.ok(pUpdate.playerChanges.some((d) => d.kind === "start" && d.after?.includes("玩家手改剧情")));
+  assert.ok(pUpdate.changes.some((d) => d.kind === "start" && d.before?.includes("玩家手改剧情")));
   await h.manager.confirm(pUpdate.previewId);
   assert.equal(h.state.packs.start.external["cw:start-mod"].name, "[工坊] 边境骑士团");
   assert.equal(h.state.packs.start.external["cw:start-mod"].openings[0].text.value, "哨站剧情 v2");
@@ -2472,7 +2463,7 @@ test("start-pack slot normalizes cw:<projectId> + [工坊] name, isolates user/t
   const writesBeforeMove = h.state.characterWrites;
   const pMigrate = await h.manager.preview({
     action: "migrate",
-    instanceId: p1.instanceId,
+    instanceId: (await h.manager.scan()).instances[0].instanceId,
     targetWorldbook: "B",
   });
   await h.manager.confirm(pMigrate.previewId);
@@ -2482,8 +2473,11 @@ test("start-pack slot normalizes cw:<projectId> + [工坊] name, isolates user/t
   assert.equal(h.state.packs.start.external["cw:start-mod"].openings[0].text.value, "迁移前的修改");
 
   // Uninstalling removes worldbook + cw:start-mod while keeping user & third-party packs untouched.
-  const pUninstall = await h.manager.preview({ action: "uninstall", instanceId: p1.instanceId });
-  assert.ok(pUninstall.playerChanges.some((d) => d.kind === "start" && d.after?.includes("迁移前的修改")));
+  const pUninstall = await h.manager.preview({
+    action: "uninstall",
+    instanceId: (await h.manager.scan()).instances[0].instanceId,
+  });
+  assert.ok(pUninstall.changes.some((d) => d.kind === "start" && d.before?.includes("迁移前的修改")));
   await h.manager.confirm(pUninstall.previewId);
   assert.equal(h.state.packs.start.external["cw:start-mod"], undefined);
   assert.deepEqual(h.state.packs.start.user, userPersonal);
@@ -3106,6 +3100,8 @@ test("auto-heals damaged or duplicate index on install/convert, deduplicates cop
   );
 
   // 3. Duplicate local records (prune-records) preserve live native character regex ownership on redundant records.
+  // A pre-upgrade book with duplicate history has no native comparison hints.
+  h.state.books.A = entries(h.state.books.A);
   const liveRegexId = h.state.regex[0].id;
   h.state.records["dup-rec-with-regex"] = {
     instance: {
@@ -3178,8 +3174,8 @@ test("auto-heals damaged or duplicate index on install/convert, deduplicates cop
     targetWorldbook: "B",
   });
   await h.manager.confirm(crossMigrate.previewId);
-  assert.equal(h.state.records[idA].instance.location.worldbook, "B");
-  assert.equal(h.state.records[idA].instance.location.character, "avatar.png");
+  const moved = (await h.manager.scan()).instances.find((i) => i.instanceId === idA);
+  assert.deepEqual(moved.location, { worldbook: "B", character: "avatar.png" });
 
   // 6. Manually deleting all entries of a worldbook-only mod (0-content ghost) allows fresh reinstall without error.
   h.state.books.B = h.state.books.B.filter((row) => !row.content?.includes("wb-fail-iso"));
@@ -3329,11 +3325,11 @@ test("migration rechecks both lost receipts without repeating a write or removin
     throw Error("receipt lost after saving");
   };
   const result = await h.manager.confirm(move.previewId);
-  assert.equal(result.scan.instances.find((item) => item.instanceId === instanceId).location.worldbook, "B");
+  assert.equal(result.scan.instances[0].location.worldbook, "B");
   assert.deepEqual(writes, ["B", "A"]);
   assert.equal(entries(h.state.books.A).length, 0);
   assert.equal(contentBody(entries(h.state.books.B)[0]), "1");
-  assert.equal(h.state.records[instanceId].pending, undefined);
+  assert.equal(h.state.records[instanceId], undefined);
 });
 
 function legacyManifest(characterAvatar, projectId, regexId) {
@@ -3521,18 +3517,16 @@ test("clearing an interrupted update removes only the selected book, keeping sha
     const { instanceId } = await deliver(manager, release);
     state.books.B = clone(mode === "indexless" ? entries(state.books.A) : state.books.A);
     await deliver(manager, { action: "migrate", instanceId, targetWorldbook: "C", createWorldbook: true });
-    state.failFinalSave = true;
-    await assert.rejects(
-      deliver(manager, {
-        ...release,
-        action: "update",
-        instanceId,
-        targetWorldbook: "C",
-        project: { ...release.project, version: "2" },
-      }),
-      { writeOutcome: "partial_write" },
-    );
-    state.failFinalSave = false;
+    const instance = (await manager.scan(["C"])).instances.find((i) => i.location.worldbook === "C");
+    state.records[instance.instanceId] = {
+      instance: clone(instance),
+      pending: true,
+      baseline: {
+        book: clone(entries(state.books.C)),
+        regex: clone(state.regex),
+        start: clone(state.packs.start.external["cw:tale"]),
+      },
+    };
     entries(state.books.C)[0].content += " player edit";
     const retry = mode === "read-recovered";
     if (retry) {
@@ -3552,7 +3546,7 @@ test("clearing an interrupted update removes only the selected book, keeping sha
     const before = clone([state.books.B, state.regex, state.packs]);
     await manager.repairAmbiguous(scan.scope.worldbooks, [repair.id]);
     assert.deepEqual(entries(state.books.C), []);
-    assert.equal(state.records[instanceId], undefined);
+    assert.equal(state.records[instance.instanceId], undefined);
     assert.deepEqual([state.books.B, state.regex, state.packs], before);
   }
 });

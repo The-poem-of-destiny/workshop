@@ -49,6 +49,9 @@ export function cleanIncomingLegacy(content: string) {
 }
 
 type IndexProject = {
+  fingerprint?: unknown;
+  legacy_record?: string;
+  self_contained?: boolean;
   start_slot?: string;
   regex_copy?: string;
   project_id: string;

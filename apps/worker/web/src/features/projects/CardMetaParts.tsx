@@ -2,7 +2,7 @@ import { clsx } from "clsx";
 import { Bookmark, BookOpen, Check, Code2, Compass, Download, ThumbsUp } from "lucide-react";
 import { type MouseEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { DiscoveryResponse, ProjectSummary } from "../../api";
-import type { InstallState } from "../installed/projectInstallState";
+import { type InstallState, installBadgeState } from "../installed/projectInstallState";
 import type { DiscordPromptTarget } from "../policy/DiscordLinkPrompt";
 import { projectCoverStyle } from "./projectCoverStyle";
 import { ProjectTypeIcon } from "./projectTypeIcons";
@@ -304,8 +304,7 @@ export function CardCoverMedia({
   onOpen: (event: MouseEvent<HTMLElement>) => void;
   onCoverError: () => void;
 }) {
-  const hasInstallBadge =
-    installState === "upToDate" || installState === "updateAvailable" || installState === "localChanged";
+  const badge = installBadgeState(installState);
   return (
     <div
       className={clsx(
@@ -361,12 +360,12 @@ export function CardCoverMedia({
         </span>
       </button>
 
-      {hasInstallBadge ? (
+      {badge ? (
         <span
           className={clsx(
             "pointer-events-none absolute top-1.75 z-2 inline-flex min-h-5.75 items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-semibold tracking-wide shadow-[0_2px_8px_rgba(0,0,0,0.35)]",
             subscribed === true ? "left-7.5" : "left-1.75",
-            INSTALL_BADGE_CLASSES[installState],
+            INSTALL_BADGE_CLASSES[badge],
           )}
           title={
             installState === "updateAvailable"
@@ -430,7 +429,7 @@ export function CardCoverMedia({
           className={clsx(
             "card-editorial-badge pointer-events-none absolute top-1.5 right-9 z-2 rounded-md border px-2 py-0.5 text-xs font-medium leading-[1.4] shadow-[0_2px_8px_rgba(0,0,0,0.35)]",
             POOL_CARD_BADGE_CLASSES[effectivePool],
-            hasInstallBadge && "@max-[245px]/card:top-9 @max-[245px]/card:right-1.5",
+            badge && "@max-[245px]/card:top-9 @max-[245px]/card:right-1.5",
           )}
           data-pool={effectivePool}
         >

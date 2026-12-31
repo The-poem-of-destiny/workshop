@@ -155,14 +155,14 @@ export function InstalledRow({
           </span>
           <span
             className={`${BADGE_BASE} ${
-              instance.state === "clean" ? "text-dim" : "border-[rgba(217,182,110,0.5)] text-warning"
+              instance.state !== "localChanged" ? "text-dim" : "border-[rgba(217,182,110,0.5)] text-warning"
             }`}
           >
             {instance.state === "clean"
               ? "与安装内容一致"
               : instance.state === "localChanged"
                 ? "本地条目已修改"
-                : "无法比对原始内容，请手动核对"}
+                : "更新前可预览改动"}
           </span>
           {allDisabled ? <span className={`${BADGE_BASE} text-dim`}>已全部停用</span> : null}
           {update ? (

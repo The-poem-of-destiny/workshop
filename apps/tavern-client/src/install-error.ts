@@ -13,16 +13,6 @@ export function isAggregateErrorLike(error: unknown): error is AggregateErrorLik
   );
 }
 
-export function createAggregateError(errors: unknown[], message: string): AggregateErrorLike {
-  if (typeof AggregateError === "function") {
-    return new AggregateError(errors, message);
-  }
-  const error = new Error(message) as Error & { errors: unknown[] };
-  error.name = "AggregateError";
-  error.errors = errors;
-  return error;
-}
-
 export function extractDiagnostic(error: unknown): string | undefined {
   if (error instanceof InstallDiagnosticError) {
     return error.diagnostic ?? error.receipt;

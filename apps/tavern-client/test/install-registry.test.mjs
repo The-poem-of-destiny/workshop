@@ -29,11 +29,12 @@ function sharedStorage(error = null) {
   const storage = {
     error,
     attempts: 0,
-    getItem: () => storage.raw,
-    setItem(_key, value) {
+    getItem: (key) => (key.includes("repairs") ? storage.edits : storage.raw),
+    setItem(key, value) {
       storage.attempts++;
       if (storage.error) throw storage.error;
-      storage.raw = value;
+      if (key.includes("repairs")) storage.edits = value;
+      else storage.raw = value;
     },
   };
   return storage;
@@ -79,7 +80,7 @@ test("a full origin still permits a large standalone book install under Web Lock
   assert.equal(localStorage.attempts, 0);
 });
 
-test("a quota failure stops a legacy UUID update before writing the rule or character", async () => {
+test("a legacy UUID update writes only the live rules even at full browser quota", async () => {
   const rule = regex({
     id: "4c748ef9-cdc8-4cfb-b47e-dc7bd4cdd49e",
     script_name: "旧规则",
@@ -110,11 +111,17 @@ test("a quota failure stops a legacy UUID update before writing the rule or char
     replaceCharacter: () => writes++,
     updateVariablesWith: () => writes++,
   });
-  const manager = managerFor(registry, {
+  const neighbor = regex({ ...rule, id: "neighbor", script_name: "private" });
+  let rules = [rule, neighbor];
+  const host = {
     names: () => [],
-    regex: () => [rule],
-    updateRegex: () => writes++,
-  });
+    regex: () => structuredClone(rules),
+    updateRegex: (update) => {
+      rules = update(structuredClone(rules)).map(regex);
+      writes++;
+    },
+  };
+  const manager = managerFor(registry, host);
   const intent = {
     action: "update",
     instanceId: instance.instanceId,
@@ -122,13 +129,15 @@ test("a quota failure stops a legacy UUID update before writing the rule or char
     files: { regex: JSON.stringify([{ ...rawRegex(rule), scriptName: "新版规则" }]) },
   };
   const preview = await manager.preview(intent);
-  await assert.rejects(manager.confirm(preview.previewId), (error) => {
-    assert.equal(error.writeOutcome, "content_not_written");
-    assert.match(error.receipt, /空间不足/);
-    assert.doesNotMatch(error.receipt, /private WebView diagnostic/);
-    return true;
-  });
-  assert.equal(writes, 0);
+  await manager.confirm(preview.previewId);
+  assert.equal(writes, 1);
+  assert.match(rules[0].id, /^cw2_/);
+  assert.equal(rules[0].enabled, rule.enabled);
+  assert.deepEqual(rules[1], neighbor);
+  const cold = await managerFor(registry, host).scan();
+  assert.equal(cold.instances.length, 1);
+  assert.equal(cold.instances[0].regexCount, 1);
+  assert.equal(cold.ambiguous.length, 0);
   assert.deepEqual(variables, original);
 });
 
@@ -142,93 +151,38 @@ test("a silently dropped save leaves the original script records readable", asyn
   assert.equal(readInstallRecords().original?.pending, true);
 });
 
-test("independent tabs preserve unrelated records and book deletions without rewriting the active card", async () => {
-  const hybrid = { pending: false, instance: { location: { worldbook: "B", character: "a.png" } } };
-  const book = { instance: { location: { worldbook: "A", character: null } } };
-  let scriptWrites = 0;
+test("legacy repairs survive another tab without rewriting an old table or carrying over to a newer snapshot", async () => {
   const localStorage = sharedStorage();
-  function tab() {
-    // Tavern script variables may be a different in-memory snapshot in each tab.
-    const live = { cw_install_instances: { hybrid: structuredClone(hybrid) } };
-    return loadRegistry({
-      localStorage,
-      getVariables: () => live,
-      updateVariablesWith: () => scriptWrites++,
-      Date: { now: () => 100 },
-    });
-  }
-  const a = tab();
-  const b = tab();
-  await a.saveInstallRecords((latest) => ({ ...latest, a: { ...book, pending: true } }));
-  await a.saveInstallRecords((latest) => ({ ...latest, a: book }));
-  assert.equal(tab().readInstallRecords().a.instance.location.worldbook, "A");
-  await b.saveInstallRecords((latest) => ({ ...latest, b: { pending: false } }));
-  await a.saveInstallRecords((latest) => ({ ...latest, c: { pending: false } }));
-  assert.deepEqual(Object.keys(tab().readInstallRecords()).sort(), ["a", "b", "c", "hybrid"]);
-
-  await b.saveInstallRecords(({ a: _removed, ...rest }) => rest);
-  await a.saveInstallRecords((latest) => ({ ...latest, c: { pending: true } }));
-  assert.deepEqual(Object.keys(tab().readInstallRecords()).sort(), ["b", "c", "hybrid"]);
-  assert.equal(tab().readInstallRecords().c.pending, true);
-  assert.equal(scriptWrites, 0);
-  await b.saveInstallRecords((latest) => ({ ...latest, hybrid: { ...hybrid, pending: true } }));
-  assert.equal(tab().readInstallRecords().hybrid.pending, true);
-  assert.equal(scriptWrites, 0);
-});
-
-test("coordinated tabs never acknowledge an invisible save when readable storage is full", async () => {
-  const localStorage = sharedStorage();
-  let hostWrites = 0;
-  function tab() {
-    return loadRegistry({
-      localStorage,
-      navigator: { locks: { request: (_key, callback) => callback() } },
-      updateVariablesWith: () => hostWrites++,
-    });
-  }
-  const a = tab();
-  const b = tab();
-  const save = (t, id, pending) =>
-    t.withInstallLock(() => t.saveInstallRecords((latest) => ({ ...latest, [id]: { pending } })));
-  await save(a, "a", true);
-  localStorage.error = new Error("quota exceeded");
-  await assert.rejects(save(a, "a", false), /无法保存共享安装记录/);
-  await assert.rejects(save(b, "b", true), /无法保存共享安装记录/);
-  assert.equal(hostWrites, 0);
-  assert.equal(b.readInstallRecords().a.pending, true);
-  assert.equal(a.readInstallRecords().b, undefined);
+  const legacy = {
+    pending: true,
+    instance: { location: { worldbook: "B", character: "one.png" }, entryCount: 1 },
+    baseline: { book: [{ content: "old-body" }], regex: [{ id: "old-rule" }] },
+    move: { source: "A", keys: ["entry"] },
+  };
+  const original = JSON.stringify({ updatedAt: 1, records: { a: legacy, b: legacy } });
+  localStorage.raw = original;
+  const a = loadRegistry({ localStorage });
+  const b = loadRegistry({ localStorage });
+  await a.saveInstallRecords(({ a: _forgotten, ...rest }) => rest);
+  const finish = () =>
+    b.saveInstallRecords(({ b, ...rest }) => ({
+      ...rest,
+      b: { instance: { ...b.instance, location: { ...b.instance.location, worldbook: "A" } }, baseline: b.baseline },
+    }));
+  localStorage.error = new DOMException("private diagnostic", "QuotaExceededError");
+  await assert.rejects(finish(), /空间不足/);
+  assert.equal(a.readInstallRecords().b.pending, true);
   localStorage.error = null;
-  await save(b, "b", false);
-  assert.equal(a.readInstallRecords().a.pending, true);
-  assert.equal(a.readInstallRecords().b.pending, false);
-});
-
-test("saveInstallRecords persists nested RegExp values, advances updatedAt monotonically, and returns isolated reads", async () => {
-  const localStorage = sharedStorage();
-  const registry = loadRegistry({ localStorage, Date: { now: () => 500 } });
-
-  await registry.saveInstallRecords((latest) => ({
-    ...latest,
-    mod1: {
-      pattern: /hero-\d+/gi,
-      nested: [/alpha/m],
-      instance: { projectId: "p1", version: "1", location: { worldbook: "Main", character: null } },
-    },
-  }));
-  const firstEnvelope = JSON.parse(localStorage.raw);
-  assert.equal(firstEnvelope.updatedAt, 500);
-  assert.deepEqual(firstEnvelope.records.mod1.pattern, { $regexp: "hero-\\d+", flags: "gi" });
-  assert.deepEqual(firstEnvelope.records.mod1.nested, [{ $regexp: "alpha", flags: "m" }]);
-
-  const firstRead = registry.readInstallRecords();
-  firstRead.mod1.instance.location.worldbook = "MUTATED";
-  assert.equal(registry.readInstallRecords().mod1.instance.location.worldbook, "Main");
-
-  await registry.saveInstallRecords((latest) => ({ ...latest, mod2: { pattern: /next/i } }));
-  const updatedEnvelope = JSON.parse(localStorage.raw);
-  assert.equal(updatedEnvelope.updatedAt, 501);
-  assert.deepEqual(updatedEnvelope.records.mod2.pattern, { $regexp: "next", flags: "i" });
-  assert.equal(updatedEnvelope.records.mod1.instance.location.worldbook, "Main");
+  await finish();
+  const fresh = a.readInstallRecords();
+  assert.equal(fresh.a, undefined);
+  assert.equal(fresh.b.pending, undefined);
+  assert.equal(fresh.b.instance.location.worldbook, "A");
+  assert.equal(fresh.b.baseline.regex[0].id, "old-rule");
+  assert.equal(localStorage.raw, original);
+  assert.doesNotMatch(localStorage.edits, /old-body|old-rule/);
+  localStorage.raw = JSON.stringify({ updatedAt: 2, records: { a: legacy, b: legacy } });
+  assert.equal(b.readInstallRecords().a.pending, true);
 });
 
 test("scriptVariables fallback isolates host objects from caller mutation, marks scriptSnapshot, and blocks writes on corrupt storage", async () => {
@@ -264,17 +218,7 @@ test("scriptVariables fallback isolates host objects from caller mutation, marks
   await assert.rejects(registry.saveInstallRecords((latest) => latest));
   assert.equal(localStorage.raw, "{corrupt-json");
 
-  // Clear corrupt storage and verify save carries scriptSnapshot provenance without mutating live scriptVariables.
-  localStorage.raw = undefined;
-  await registry.saveInstallRecords((latest) => {
-    latest.legacy.instance.version = "2";
-    return latest;
-  });
   assert.deepEqual(live, originalLive);
-  const persisted = JSON.parse(localStorage.raw);
-  assert.equal(persisted.updatedAt, 201);
-  assert.equal(persisted.records.legacy.scriptSnapshot, true);
-  assert.equal(persisted.records.legacy.instance.version, "2");
 });
 
 test("withInstallLock strictly serializes concurrent operations in-process even without navigator.locks (non-HTTPS LAN)", async () => {

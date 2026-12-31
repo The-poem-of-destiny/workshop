@@ -23,9 +23,8 @@ import {
   discover,
   hasCharacterRegexFailure,
   hasCharacterStartFailure,
-  installedDifferences,
 } from "./install-discovery.js";
-import { startInstanceId } from "./install-discovery-helpers.js";
+import { installFingerprint, startInstanceId } from "./install-discovery-helpers.js";
 import { extractDiagnostic, InstallDiagnosticError } from "./install-error.js";
 import {
   type CleanupTargets,
@@ -34,9 +33,9 @@ import {
   type Discovery,
   differences,
   type Group,
+  type InstallFingerprint,
   type InstallHost,
   identity,
-  isBookHistory,
   isRow,
   MANIFEST,
   type Plan,
@@ -56,7 +55,7 @@ import {
   collectProjectCleanupTargets,
   REGEX_PANEL_GUIDANCE,
 } from "./project-ownership.js";
-import { planRuleIds, regexBehavior, ruleIdentity, standaloneRegexTarget, verifyRuleScope } from "./regex-identity.js";
+import { planRuleIds, regexBehavior, ruleIdentity, verifyRuleScope } from "./regex-identity.js";
 import { finalizeRegexDuplicateOverwrites, prepareDuplicateOverwrites } from "./unmanaged-duplicate.js";
 import {
   cleanIncomingLegacy,
@@ -441,6 +440,7 @@ function applyBookIndexUpdate(
   book: Row[],
   removingFromBook: boolean,
   adding: boolean,
+  fingerprint?: InstallFingerprint,
 ): Row[] {
   const projectId = intent.project?.id ?? old?.instance.projectId;
   if (!projectId || (!removingFromBook && !adding)) return next;
@@ -456,6 +456,12 @@ function applyBookIndexUpdate(
     ? indexProject(projectId, intent.project.version, intent.project)
     : (prior ?? indexProject(projectId, old!.instance.version));
   const links = adding && book[0] ? identity(book[0]) : undefined;
+  if (adding && fingerprint) details.fingerprint = fingerprint;
+  if (adding && intent.project) details.self_contained = true;
+  // Do not rewrite a card to move its book. A legacy UUID can only be linked
+  // through a pre-existing claim; this pointer is not itself a claim.
+  if (intent.action === "migrate" && old && snapshot.records[old.instance.instanceId])
+    details.legacy_record = old.instance.instanceId;
   if (links?.regexCopy) details.regex_copy = links.regexCopy;
   if (links?.startSlot) details.start_slot = links.startSlot;
   if (intent.action === "uninstall") {
@@ -477,6 +483,7 @@ export function plannedBookRows(
   name: string,
   rows: Row[],
   cleanup?: CleanupTargets,
+  fingerprint?: InstallFingerprint,
 ): Row[] {
   const source = old?.instance.location.worldbook;
   const oldRows = new Set((old?.book ?? []).map((row) => stable(row)));
@@ -496,6 +503,7 @@ export function plannedBookRows(
     book,
     name === source || cleanupRows.size > 0,
     name === target && book.length > 0,
+    fingerprint,
   );
   return cleanLegacyRegexManifestRows(next, snapshot.character, old, cleanup).rows;
 }
@@ -566,123 +574,6 @@ export function scopeWorldbooksForIntent(
     }
   }
   return [...books].sort();
-}
-
-// An independent native book can be found at either location even if interrupted.
-// Keep the journal for legacy formats, bindings or any evidence of card ownership.
-function independentMove(snapshot: Snapshot, old: Group | null | undefined, target: InstallPreview["target"]) {
-  if (
-    !old ||
-    !target.worldbook ||
-    target.character ||
-    old.instance.source !== "native" ||
-    old.regex.length ||
-    old.start ||
-    old.regexCopy ||
-    old.startSlot ||
-    old.book.some((row) => {
-      const entry = identity(row);
-      return !entry || entry.regexCopy || entry.startSlot || entry.instanceId;
-    })
-  )
-    return undefined;
-  const { projectId, location, instanceId } = old.instance;
-  if (!location.worldbook || old.bookFormat !== "native") return undefined;
-  const indexed = safeReadIndex(snapshot.books.get(location.worldbook) ?? []).find(
-    (item) => item.project_id === projectId,
-  );
-  if (indexed?.regex_copy || indexed?.start_slot) return undefined;
-  const related = Object.entries(snapshot.records).filter(([, r]) => r.instance.projectId === projectId);
-  if (
-    related.some(
-      ([id, r]) =>
-        r.pending || (r.instance.location.worldbook === location.worldbook && (id !== instanceId || !isBookHistory(r))),
-    )
-  )
-    return undefined;
-  const targets = related.filter(([, r]) => r.instance.location.worldbook === target.worldbook);
-  if (!targets.length) return bookInstanceId(projectId, target.worldbook, snapshot.records);
-  const [id, record] = targets[0]!;
-  return targets.length === 1 && isBookHistory(record) ? id : undefined;
-}
-
-function standaloneBookTarget(
-  snapshot: Snapshot,
-  intent: InstallIntent,
-  old: Group | null | undefined,
-  target: InstallPreview["target"],
-  cleanupRecordIds: ReadonlySet<string>,
-  hasLegacyRegexKeys: boolean,
-) {
-  const name = target.worldbook;
-  if (!name || intent.bindWorldbook || intent.action === "migrate" || hasLegacyRegexKeys) return null;
-  if (old && old.instance.location.worldbook !== name) return null;
-  const projectId = intent.project?.id ?? old?.instance.projectId;
-  if (!projectId) return null;
-  const related = Object.entries(snapshot.records).filter(
-    ([id, record]) =>
-      !cleanupRecordIds.has(id) &&
-      record.instance.projectId === projectId &&
-      (record.pending || record.instance.location.worldbook === name),
-  );
-  if (related.length) {
-    const [id, record] = related[0]!;
-    if (
-      related.length !== 1 ||
-      !isBookHistory(record) ||
-      intent.files?.regex ||
-      intent.files?.start ||
-      old?.regex.length ||
-      old?.start ||
-      old?.regexCopy ||
-      old?.startSlot ||
-      (old && old.instance.instanceId !== id)
-    )
-      return null;
-    return id;
-  }
-  const remainingRecords = Object.fromEntries(
-    Object.entries(snapshot.records).filter(([id]) => !cleanupRecordIds.has(id)),
-  );
-  const id = bookInstanceId(projectId, name, remainingRecords);
-  return !remainingRecords[id] &&
-    (!old || cleanupRecordIds.has(old.instance.instanceId) || old.instance.instanceId === id)
-    ? id
-    : null;
-}
-
-function standaloneStartTarget(
-  snapshot: Snapshot,
-  intent: InstallIntent,
-  old: Group | null | undefined,
-  cleanupRecordIds: ReadonlySet<string>,
-) {
-  const projectId = intent.project?.id ?? old?.instance.projectId;
-  const character = snapshot.character;
-  if (
-    !projectId ||
-    !character ||
-    intent.action === "migrate" ||
-    intent.files?.worldbook ||
-    intent.files?.regex ||
-    intent.bindWorldbook ||
-    !(intent.files?.start || (intent.action === "uninstall" && old?.start)) ||
-    old?.instance.location.worldbook ||
-    old?.regex.length
-  )
-    return null;
-  if (
-    Object.entries(snapshot.records).some(
-      ([id, r]) =>
-        !cleanupRecordIds.has(id) && r.instance.projectId === projectId && r.instance.location.character === character,
-    )
-  )
-    return null;
-  const id = startInstanceId(projectId, character);
-  return !snapshot.records[id] &&
-    (!old || cleanupRecordIds.has(old.instance.instanceId) || old.instance.instanceId === id)
-    ? id
-    : null;
 }
 
 function linkBook(book: Row[], regex: Row[], start: StartContentPack | null) {
@@ -827,23 +718,21 @@ function existingValidStartPack(snapshot: Snapshot, projectId: string): StartCon
 function appendUpdateStateAnomalies(
   intent: InstallIntent,
   old: Group | null | undefined,
-  playerChanges: readonly unknown[],
   anomalies: InstallPreviewAnomaly[],
 ) {
   if (intent.action !== "update" || !old) return;
   const scope = old.book.length ? "worldbook" : old.regex.length ? "regex" : "start";
-  if (old.instance.state === "localChanged" || (old.instance.state !== "baselineUnknown" && playerChanges.length > 0)) {
+  if (old.instance.state === "localChanged") {
     anomalies.push({
       kind: "local_modified",
       scope,
-      count: playerChanges.length || undefined,
       summary: "检测到本地修改，确认更新后将按新版本覆盖旧内容，不会保留本地修改。",
     });
   } else if (old.instance.state === "baselineUnknown") {
     anomalies.push({
       kind: "baseline_unknown",
       scope,
-      summary: "缺少上次安装时的原始内容基线，无法核对是否有手改；确认后将直接替换为新版本。",
+      summary: "无法判断是否有本地修改。请核对下方改动，确认后将用新版替换。",
     });
   }
 }
@@ -862,6 +751,21 @@ function collectBeforeBookRows(
     ...((sourceBook && sourceBook !== targetWorldbook ? cleanup.bookRowsByBook.get(sourceBook) : undefined) ?? []),
   ];
   return [...new Map(rows.map((row) => [stable(row), row])).values()];
+}
+
+function resultingInstanceId(
+  intent: InstallIntent,
+  old: Group | null | undefined,
+  snapshot: Snapshot,
+  projectId: string,
+  target: string | null,
+  book: Row[],
+  regex: Row[],
+) {
+  if (intent.action === "uninstall") return old!.instance.instanceId;
+  if (intent.action === "migrate" && old && snapshot.records[old.instance.instanceId]) return old.instance.instanceId;
+  if (target && book.length) return bookInstanceId(projectId, target, snapshot.records);
+  return ruleIdentity(regex[0]?.id, snapshot.character!)?.instanceId ?? startInstanceId(projectId, snapshot.character!);
 }
 
 export async function preparePlan(
@@ -900,7 +804,7 @@ export async function preparePlan(
   const peerRegex = findPeerRegexCopy(found, old, projectId, target.worldbook);
   const plannedRules =
     intent.action === "migrate"
-      ? { rows: content.regex, regexRuleKeys: undefined, omittedKeysAnomaly: false }
+      ? { rows: content.regex, omittedKeysAnomaly: false }
       : planRuleIds(allocate, snapshot, found, intent, old, content.regex, {
           previousRows: cleanup.regexRows,
           ownedPreviousRows: ownedCleanupRegexRows,
@@ -910,7 +814,12 @@ export async function preparePlan(
         });
   const regex = plannedRules.rows;
   const retainedBy = retainReferencedCopy(snapshot, old, regex, cleanup);
-  const regexRuleKeys = plannedRules.regexRuleKeys;
+  if (plannedRules.migratedIds)
+    anomalies.push({
+      kind: "legacy_format",
+      scope: "regex",
+      summary: "旧版规则将换用工坊编号。引用原编号的正则预设可能需要重新选择。",
+    });
   if (plannedRules.omittedKeysAnomaly) {
     anomalies.push({
       kind: "legacy_format",
@@ -920,25 +829,18 @@ export async function preparePlan(
   }
   if (intent.action !== "migrate") verifyRuleScope(host, cleanup.regexRows, regex, snapshot);
 
-  const cleanupRecordIdSet = new Set(cleanup.recordIds);
-  const movedBookId =
-    intent.action === "migrate" && !intent.bindWorldbook ? independentMove(snapshot, old, target) : undefined;
-  const standaloneBook = standaloneBookTarget(
-    snapshot,
-    intent,
-    old,
-    target,
-    cleanupRecordIdSet,
-    Boolean(regexRuleKeys),
-  );
-  const linkedOpening = Boolean(standaloneBook || (target.worldbook && start && old?.startSlot === start.id));
-  const opening = planOpening(intent, snapshot, found, old, start, linkedOpening);
-  if (intent.action !== "migrate") book = linkBook(book, regex, linkedOpening ? start : null);
-  const standalone =
-    standaloneBook ??
-    standaloneRegexTarget(snapshot, intent, old, regex, cleanupRecordIdSet) ??
-    standaloneStartTarget(snapshot, intent, old, cleanupRecordIdSet);
-  const instanceId = old?.instance.instanceId ?? standalone ?? allocate();
+  const opening = planOpening(intent, snapshot, found, old, start, Boolean(target.worldbook && book.length));
+  if (intent.action !== "migrate") book = linkBook(book, regex, start);
+  // The receipt names the reviewed source. Always look up the resulting copy
+  // by the resources this release actually installs, not its old shape.
+  const destinationId = resultingInstanceId(intent, old, snapshot, projectId, target.worldbook, book, regex);
+  const instanceId = old?.instance.instanceId ?? destinationId;
+  const fingerprint =
+    intent.action === "migrate"
+      ? old?.comparison
+      : book.length
+        ? installFingerprint({ book, regex, start }, project?.authorTokenEstimate, snapshot.character)
+        : undefined;
   const bookKeys = book.map((row) => identity(row)?.key);
   if (bookKeys.some((key) => !key)) throw new Error("世界书条目缺少有效身份");
   if (new Set(bookKeys).size !== book.length) throw new Error("世界书条目身份重复");
@@ -952,8 +854,7 @@ export async function preparePlan(
     book = book.map((row) => ({ ...row, uid: nextUid() }));
   }
 
-  const playerChanges = old ? (old.comparison?.changes ?? installedDifferences(old)) : [];
-  appendUpdateStateAnomalies(intent, old, playerChanges, anomalies);
+  appendUpdateStateAnomalies(intent, old, anomalies);
 
   const visibleBeforeRegex = cleanup.regexRows.filter(
     (row) => !String(row.replace_string ?? "").startsWith(REGEX_RECORD),
@@ -973,7 +874,7 @@ export async function preparePlan(
   const touched = touchedBookNames(snapshot, old, target.worldbook, book, cleanup);
   const registryChanges = touched.flatMap((name) => {
     const rows = snapshot.books.get(name) ?? [];
-    const next = plannedBookRows(snapshot, old, intent, target.worldbook, book, name, rows, cleanup);
+    const next = plannedBookRows(snapshot, old, intent, target.worldbook, book, name, rows, cleanup, fingerprint);
     return differences(
       "worldbook",
       rows.filter((row) => isIndex(row) || isLegacyRegexManifest(row)),
@@ -1011,7 +912,7 @@ export async function preparePlan(
     instance: old?.instance ?? null,
     target,
     ...(intent.bindWorldbook && snapshot.character ? { bindingCharacter: snapshot.character } : {}),
-    playerChanges,
+    playerChanges: [],
     changes: [...differences("worldbook", beforeBookRows, book), ...registryChanges, ...regexChanges, ...startChanges],
     ...(anomalies.length > 0 ? { anomalies } : {}),
     ...(collisionState.collisions.length > 0 ? { duplicateCollisions: collisionState.collisions } : {}),
@@ -1024,8 +925,9 @@ export async function preparePlan(
   return {
     keepStart: opening.keepStart,
     keepRegex: rules.keepRegex,
-    standaloneId: movedBookId ?? standalone,
-    regexRuleKeys,
+    destinationId,
+    priorRuleIds: plannedRules.priorRuleIds,
+    fingerprint,
     cleanup,
     ...(collisionState.targets.size > 0 ? { duplicateCollisionTargets: collisionState.targets } : {}),
     snapshot,

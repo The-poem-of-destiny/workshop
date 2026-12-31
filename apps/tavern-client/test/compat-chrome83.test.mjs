@@ -332,14 +332,14 @@ test("copy, aggregate diagnostics, and worldbook group formatting work without s
     assert.ok(cloned.nested.regex instanceof RegExp);
     assert.ok(cloned.nested.when instanceof Date);
 
-    const agg = client.createAggregateError(
-      [new Error("读取失败"), new Error("回滚失败")],
-      "无法恢复安装记录，请重新扫描",
-    );
+    const agg = Object.assign(new Error("无法核实写入，请重新扫描"), {
+      name: "AggregateError",
+      errors: [new Error("读取失败"), new Error("回执丢失")],
+    });
     assert.equal(client.isAggregateErrorLike(agg), true);
-    assert.equal(client.extractDiagnostic(agg), "无法恢复安装记录，请重新扫描；读取失败；回滚失败");
+    assert.equal(client.extractDiagnostic(agg), "无法核实写入，请重新扫描；读取失败；回执丢失");
     const writeErr = new client.InstallWriteError("content_not_written", agg);
-    assert.equal(writeErr.receipt, "作品内容尚未写入。无法恢复安装记录，请重新扫描");
+    assert.equal(writeErr.receipt, "作品内容尚未写入。无法核实写入，请重新扫描");
 
     assert.equal(sanitizeWorldbookGroupName("[星穹]测试"), "【星穹】测试");
   } finally {

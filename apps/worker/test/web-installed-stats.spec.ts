@@ -107,7 +107,7 @@ describe("project installation state", () => {
   });
 
   it("reports incomplete scans only for matched installations and needsRepair when ambiguous items match projectId", () => {
-    expect(createInstallationStateLookup({ instances: [unknown], failures: [] })(project)).toBe("scanIncomplete");
+    expect(createInstallationStateLookup({ instances: [unknown], failures: [] })(project)).toBe("comparisonUnknown");
     expect(createInstallationStateLookup({ instances: [clean], failures })(project)).toBe("scanIncomplete");
     expect(createInstallationStateLookup({ instances: [], failures })(project)).toBe("notInstalled");
     expect(

@@ -58,7 +58,7 @@ export async function updateBatchItem(
     detail: `${installedCopyLabel(instance)}：${reason}，请单独更新。`,
   });
   if (instance.state === "localChanged" && !allowLocalChanged) return skip("有本地修改");
-  if (instance.state === "baselineUnknown" && !allowBaselineUnknown) return skip("无法核对原始内容");
+  if (instance.state === "baselineUnknown" && !allowBaselineUnknown) return skip("无法判断是否修改");
   const { project, files } = await load();
   if (isCancelled()) return { status: "cancelled" };
   if (files.worldbook && !instance.location.worldbook) {
@@ -75,7 +75,7 @@ export async function updateBatchItem(
   const preview = await bridge.preview(intent);
   const cancelled = isCancelled();
   const risk = localChangeRisk(preview);
-  // When state is baselineUnknown, the host populates playerChanges with current owned items
+  // Older clients with baselineUnknown populate playerChanges with current owned items
   // (before === null). Any entry with before !== null indicates a verified diff against a baseline.
   // Only permit baselineUnknown or localChanged on preview if the user explicitly opted in AND
   // the item already had that state before preview (never silently overwrite newly drifted items).
@@ -99,7 +99,7 @@ export async function updateBatchItem(
     await bridge.cancel(preview.previewId).catch(() => undefined);
     return cancelled
       ? { status: "cancelled" }
-      : skip(unsafeEdited ? "有本地修改" : unsafeUnknown ? "无法核对原始内容" : "安装状态已变化");
+      : skip(unsafeEdited ? "有本地修改" : unsafeUnknown ? "无法判断是否修改" : "安装状态已变化");
   }
   const allowedAnomalyKinds = new Set<InstallAnomalyKind>();
   if (allowLocalChanged && instance.state === "localChanged") allowedAnomalyKinds.add("local_modified");

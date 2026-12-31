@@ -71,6 +71,7 @@ const installLabels: Record<InstallState, string> = {
   upToDate: "已是最新",
   updateAvailable: "更新",
   localChanged: "更新（覆盖本地修改）",
+  comparisonUnknown: "预览应用当前版",
   scanIncomplete: "修复安装",
   needsRepair: "修复并重新安装",
   versionUnknown: "预览应用当前版",
@@ -326,6 +327,8 @@ export function DetailInstallCard({
         <p className={INSTALLED_STATUS_CLASS}>有新版本可更新</p>
       ) : installState === "localChanged" ? (
         <p className={INSTALLED_STATUS_CLASS}>本地条目有改动，预览后可选择替换更新</p>
+      ) : installState === "comparisonUnknown" ? (
+        <p className={INSTALLED_STATUS_CLASS}>已安装，可预览本地内容与当前版的差异</p>
       ) : installState === "versionUnknown" ? (
         <p className={INSTALLED_STATUS_CLASS}>已安装，本地版本未知</p>
       ) : installState === "needsRepair" ? (

@@ -1,6 +1,7 @@
 import { clsx } from "clsx";
 import { Bookmark, Check, History } from "lucide-react";
 import { Badge, projectTypeBadgeClass } from "../../components/ui/badge";
+import { installBadgeState } from "../installed/projectInstallState";
 import {
   CARD_SURFACE_CLASS,
   CardAuthorByline,
@@ -23,8 +24,7 @@ export function ProjectCardCompact(props: ProjectCardProps) {
   if (layout === "list") {
     const { full: updatedDate, short: updatedShort } = projectDate(project.updatedAt);
     const { full: publishedDate } = projectDate(project.publishedAt);
-    const hasInstallStatus =
-      installState === "upToDate" || installState === "updateAvailable" || installState === "localChanged";
+    const hasInstallStatus = installBadgeState(installState);
     const hasStatuses = hasInstallStatus || subscribed === true || Boolean(project.archivedAt);
 
     return (
@@ -70,7 +70,7 @@ export function ProjectCardCompact(props: ProjectCardProps) {
                     <Check className="size-2.5" aria-hidden="true" />
                     已安装 · 已改
                   </span>
-                ) : installState === "upToDate" ? (
+                ) : hasInstallStatus ? (
                   <span className="compact-status-installed" title="已安装到酒馆">
                     <Check className="size-2.5" aria-hidden="true" />
                     已安装

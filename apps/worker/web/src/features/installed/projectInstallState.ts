@@ -6,9 +6,16 @@ export type InstallState =
   | "upToDate"
   | "updateAvailable"
   | "localChanged"
+  | "comparisonUnknown"
   | "scanIncomplete"
   | "needsRepair"
   | "versionUnknown";
+
+export function installBadgeState(state: InstallState) {
+  if (state === "versionUnknown" || state === "comparisonUnknown") return "upToDate";
+  if (state === "upToDate" || state === "updateAvailable" || state === "localChanged") return state;
+  return null;
+}
 
 type ProjectVersion = Pick<ProjectSummary, "id" | "publishedVersionId" | "versionLabel">;
 type ProjectInstallEntryTarget = Pick<ProjectSummary, "id" | "entries">;
@@ -56,7 +63,8 @@ export function createInstallationStateLookup(
     if (instances.some((instance) => hasPublishedUpdate(instance, project))) return "updateAvailable";
     if (instances.some((instance) => instance.state === "localChanged")) return "localChanged";
     if (instances.some(isInstalledVersionUnknown)) return "versionUnknown";
-    if (incomplete || instances.some((instance) => instance.state === "baselineUnknown")) return "scanIncomplete";
+    if (incomplete) return "scanIncomplete";
+    if (instances.some((instance) => instance.state === "baselineUnknown")) return "comparisonUnknown";
     return "upToDate";
   };
 }

@@ -38,7 +38,8 @@ test("reliable old encoded regex identities remain a distinct character instance
   assert.equal(scan.instances[0].version, "2");
   assert.equal(scan.instances[0].location.worldbook, null);
   const p = await manager.preview({ action: "uninstall", instanceId: scan.instances[0].instanceId });
-  assert.ok(p.playerChanges.length);
+  assert.deepEqual(p.playerChanges, []);
+  assert.ok(p.changes.some((d) => d.kind === "regex" && d.before?.includes("edited")));
   assert.equal(writes, 0);
   await manager.confirm(p.previewId);
   assert.deepEqual(regex, [{ id: "user", find_regex: "user" }]);
