@@ -61,6 +61,13 @@ export type RecordSet = {
   move?: { source: string; keys: string[] };
   regexRuleKeys?: Record<string, string>;
 };
+// A book → card update may still name the former book until the old
+// journal is finalized. The recorded components identify the pending slot.
+export function isPendingCard(record: RecordSet) {
+  const { pending, move, baseline } = record;
+  return Boolean(pending && !move && !baseline.book.length && (baseline.regex.length || baseline.start));
+}
+
 // Completed native book-only records are comparison hints. Pending moves and
 // card components still need their durable ownership and recovery information.
 export function isBookHistory(record: RecordSet | undefined): boolean {

@@ -18,6 +18,7 @@ import {
   type InstallFingerprint,
   identity,
   isBookHistory,
+  isPendingCard,
   type LegacyComparisonLookup,
   MANIFEST,
   type RecordSet,
@@ -525,7 +526,7 @@ export function includeRecordedGroups(snapshot: Snapshot, groups: Map<string, Gr
     // Clearing browser storage can reveal a script snapshot from before uninstall.
     // Live components were already grouped. Only a pending operation can stand alone.
     if (!record.pending) continue;
-    if (!groups.has(id) && (bookVisibleOrDeleted || crossCharVisiblePending))
+    if (!groups.has(id) && (bookVisibleOrDeleted || crossCharVisiblePending || isPendingCard(record)))
       groups.set(id, { instance: { ...copy(record.instance), startCount: 0 }, book: [], regex: [], start: null });
   }
 }

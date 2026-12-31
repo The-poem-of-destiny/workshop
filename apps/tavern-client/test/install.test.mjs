@@ -1695,24 +1695,41 @@ test("reinstalling the same release supersedes a pre-upgrade interrupted record 
   assert.equal(scan.ambiguous.length, 0);
 });
 
-test("a pending card-only record offers recovery before a reinstall touches the same slot", async () => {
-  const h = harness();
-  const release = linkedRelease();
-  delete release.files.worldbook;
-  delete release.targetWorldbook;
-  const { instanceId, scan } = await deliver(h.manager, release);
-  h.state.records[instanceId] = {
-    instance: clone(scan.instances[0]),
-    pending: true,
-    baseline: { book: [], regex: clone(h.state.regex), start: clone(h.state.packs.start.external["cw:tale"]) },
-  };
-  const before = h.state.writes;
-  for (const previousBook of [null, "A"]) {
-    h.state.records[instanceId].instance.location.worldbook = previousBook;
+test("a card-only interruption leaves an actionable repair even after the player removes the rows", async () => {
+  for (const includeStart of [true, false]) {
+    const h = harness();
+    const release = linkedRelease();
+    delete release.files.worldbook;
+    delete release.targetWorldbook;
+    if (!includeStart) delete release.files.start;
+    const { instanceId, scan } = await deliver(h.manager, release);
+    const instance = clone(scan.instances[0]);
+    instance.location.worldbook = "A"; // Previous book → card update interrupted after the card write.
+    h.state.records[instanceId] = {
+      instance,
+      pending: true,
+      baseline: {
+        book: [],
+        regex: clone(h.state.regex),
+        start: includeStart ? clone(h.state.packs.start.external["cw:tale"]) : null,
+      },
+    };
+    const before = h.state.writes;
     const { manager } = harness(undefined, h.state);
     await assert.rejects(manager.preview(release), /待核对内容/);
-    assert.equal(h.state.writes, before);
     assert.ok((await manager.scan()).ambiguous.some((item) => item.repair?.kind === "recover-record"));
+    h.state.regex = [];
+    h.state.packs.start = null;
+    await assert.rejects(manager.preview(release), /待核对内容/);
+    assert.equal(h.state.writes, before);
+    assert.ok((await manager.scan([])).ambiguous.some((item) => item.projectId === "tale"));
+    const full = await manager.scan();
+    const item = full.ambiguous.find((item) => item.repair?.kind === "clear-pending");
+    const priorWrites = h.state.characterWrites;
+    await manager.repairAmbiguous(full.scope.worldbooks, [item.repair.id]);
+    assert.equal(h.state.characterWrites, priorWrites);
+    await deliver(manager, release);
+    assert.deepEqual((await harness(undefined, h.state).manager.scan()).ambiguous, []);
   }
 });
 

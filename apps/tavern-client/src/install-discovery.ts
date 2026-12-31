@@ -38,6 +38,7 @@ import {
   type Identity,
   type InstallHost,
   identity,
+  isPendingCard,
   isRow,
   MANIFEST,
   REGEX_RECORD,
@@ -398,6 +399,9 @@ function collectVacantRecords(
   const inspectedStart = startReadOk ? inspectExternalPackContainer("start", snapshot.packs?.start ?? null) : null;
   for (const [id, record] of Object.entries(records)) {
     if ((!record.pending && !record.scriptSnapshot) || record.move || health.conflicted.has(id)) continue;
+    // Card installs have no book index to supersede an interrupted claim.
+    // Keep its existing clear-pending action even when the player removed all rows.
+    if (isPendingCard(record)) continue;
     if (record.instance.location.character && record.instance.location.character !== character) continue;
     const projectId = record.instance.projectId;
     const wb = record.instance.location.worldbook;

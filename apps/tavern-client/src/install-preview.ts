@@ -36,6 +36,7 @@ import {
   type InstallFingerprint,
   type InstallHost,
   identity,
+  isPendingCard,
   isRow,
   MANIFEST,
   type Plan,
@@ -753,20 +754,32 @@ function collectBeforeBookRows(
   return [...new Map(rows.map((row) => [stable(row), row])).values()];
 }
 
-// A card-only install has no book index that can supersede a pending claim.
-// Use the recorded components, not the old location: a book → card update
-// may still name the former book until the old journal is finalized.
-function checkInterruptedCard(snapshot: Snapshot, projectId: string, cleanup: CleanupTargets, touchesStart: boolean) {
-  if (!snapshot.character) return;
+function checkInterruptedCard(
+  snapshot: Snapshot,
+  projectId: string,
+  cleanup: CleanupTargets,
+  action: InstallIntent["action"],
+  content: ReturnType<typeof incoming>,
+  old: Group | null | undefined,
+) {
+  if (!snapshot.character || (action !== "install" && action !== "update")) return;
+  const standaloneRules = !old && !content.book.length && content.regex.length > 0;
+  const touchesStart = content.start || old?.start;
   const replaced = new Set(cleanup.regexRows.map((row) => row.id));
   for (const record of Object.values(snapshot.records)) {
-    const { location } = record.instance;
     if (
-      record.pending &&
-      !record.baseline.book.length &&
-      location.character === snapshot.character &&
-      record.instance.projectId === projectId &&
-      ((touchesStart && record.baseline.start) || record.baseline.regex.some((row) => row.id && replaced.has(row.id)))
+      !isPendingCard(record) ||
+      record.instance.location.character !== snapshot.character ||
+      record.instance.projectId !== projectId
+    )
+      continue;
+    const { start, regex } = record.baseline;
+    if (
+      (touchesStart && start) ||
+      // A vacant rules-only record without a book can already be
+      // superseded by a fresh native copy (activeLegacyRecords).
+      (standaloneRules && regex.length && (record.instance.location.worldbook || start)) ||
+      regex.some((row) => row.id && replaced.has(row.id))
     )
       throw new Error(
         "这张角色卡上有该作品未完成的旧安装。请先到「已安装」的「待核对内容」恢复记录或清理残留，再重新预览。",
@@ -842,8 +855,7 @@ export async function preparePlan(
     anomalies,
   );
 
-  if (intent.action === "install" || intent.action === "update")
-    checkInterruptedCard(snapshot, projectId, cleanup, Boolean(start || old?.start));
+  checkInterruptedCard(snapshot, projectId, cleanup, intent.action, content, old);
   const peerRegex = findPeerRegexCopy(found, old, projectId, target.worldbook);
   const plannedRules =
     intent.action === "migrate"
