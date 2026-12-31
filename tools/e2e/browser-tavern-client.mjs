@@ -62,7 +62,6 @@ export async function runTavernClientCheck(
     });
     await loadClient(page, bundle);
     await site.getByRole("banner").getByRole("button", { name: "已安装", exact: true }).click();
-    await site.getByRole("button", { name: "开始扫描" }).click();
     const row = site
       .getByRole("listitem")
       .filter({ has: site.getByRole("heading", { name: mixedProject.title, exact: true }) });
@@ -673,7 +672,6 @@ async function checkBatchUpdateAfterColdReload({ browser, check, base, observePa
         // Reopen host page completely (cold reload keeping localStorage) and batch update cleanly.
         await loadAuthenticatedClient();
         await site.getByRole("banner").getByRole("button", { name: "已安装", exact: true }).click();
-        await site.getByRole("button", { name: "开始扫描" }).click();
         await site.getByRole("button", { name: "一键更新全部（2）", exact: true }).click();
         const batchDialog = site.getByRole("dialog", { name: "一键更新全部", exact: true });
         await batchDialog.waitFor();
@@ -697,7 +695,6 @@ async function checkBatchUpdateAfterColdReload({ browser, check, base, observePa
 
         await loadAuthenticatedClient();
         await site.getByRole("banner").getByRole("button", { name: "已安装", exact: true }).click();
-        await site.getByRole("button", { name: "开始扫描" }).click();
         await site.getByRole("button", { name: "一键更新全部（1）", exact: true }).click();
         const optInDialog = site.getByRole("dialog", { name: "一键更新全部", exact: true });
         await optInDialog.waitFor();

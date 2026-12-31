@@ -1,5 +1,14 @@
 import type { InstallScan } from "@workshop/contracts";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  type Dispatch,
+  type SetStateAction,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { api, formatUserErrorDetail, type MeResponse } from "../../api";
 import type { ToastInput } from "../../components/ui/toast";
 import {
@@ -19,6 +28,7 @@ import {
   mergeInstallationScan,
 } from "./hostConnectionStatus";
 import { createInstallationStateLookup } from "./projectInstallState";
+import { resolveEffectiveWorldbooks } from "./scanScope";
 import { useHostMessages } from "./useHostMessages";
 import { useHostMutations } from "./useHostMutations";
 
@@ -132,6 +142,69 @@ function useHostBridges(hostOrigin: string | null, getInstallBlock: () => string
   return { bridge, worldbookBridge };
 }
 
+function useInstallationScan({
+  bridge,
+  context,
+  setContext,
+  onManualStart,
+  setError,
+}: {
+  bridge: InstallBridge | null;
+  context: HostContext | null;
+  setContext: Dispatch<SetStateAction<HostContext | null>>;
+  onManualStart: () => void;
+  setError: Feedback["setError"];
+}) {
+  const [scanning, setScanning] = useState(false);
+  const scanRevision = useRef(0);
+  const invalidateScan = useCallback(() => {
+    scanRevision.current += 1;
+  }, []);
+  async function scanInstalls(worldbooks?: string[], automatic = false): Promise<void> {
+    if (!bridge || scanning) return;
+    const started = context;
+    const revision = ++scanRevision.current;
+    setScanning(true);
+    if (!automatic) {
+      onManualStart();
+    }
+    try {
+      const scan = await bridge.scan(worldbooks);
+      setContext((previous) =>
+        previous?.connected &&
+        revision === scanRevision.current &&
+        previous.characterAvatar === started?.characterAvatar &&
+        previous.characterName === started?.characterName &&
+        (!automatic ||
+          (!previous.installationScan &&
+            JSON.stringify(resolveEffectiveWorldbooks(previous.worldbooks)) === JSON.stringify(worldbooks)))
+          ? { ...previous, installationScan: scan }
+          : previous,
+      );
+    } catch (reason) {
+      if (!automatic) {
+        const formatted = formatUserErrorDetail(reason);
+        setError(`扫描失败：${formatted.message}`, formatted.detail);
+      }
+    } finally {
+      setScanning(false);
+    }
+  }
+  function rescanInstalls(worldbooks?: string[]): Promise<void> {
+    return scanInstalls(worldbooks);
+  }
+  const scanOnConnect = useEffectEvent(() => {
+    const current = context;
+    if (current?.connected && current.worldbooks && !current.installationScan) {
+      void scanInstalls(resolveEffectiveWorldbooks(current.worldbooks), true);
+    }
+  });
+  useEffect(() => {
+    if (bridge && context?.connected) scanOnConnect();
+  }, [bridge, context?.connected]);
+  return { scanning, rescanInstalls, invalidateScan };
+}
+
 type HostConnectionOptions = Feedback & {
   hasUnsavedChanges: () => boolean;
   embedded: boolean;
@@ -158,12 +231,22 @@ export function useHostConnection({
   latestHostContext.current = context;
   const getInstallBlock = useCallback(() => installBlockReason(latestHostContext.current, embedded), [embedded]);
   const getClientAuth = useCallback(() => extractClientAuth(latestHostContext.current), []);
-  const [scanning, setScanning] = useState(false);
   const [converting, setConverting] = useState(false);
   const [conversionReceipt, setConversionReceipt] = useState<LegacyConversionReceipt | null>(null);
   const [repairing, setRepairing] = useState(false);
   const [repairReceipt, setRepairReceipt] = useState<AmbiguousRepairReceipt | null>(null);
   const { bridge, worldbookBridge } = useHostBridges(hostOrigin, getInstallBlock);
+  const { scanning, rescanInstalls, invalidateScan } = useInstallationScan({
+    bridge,
+    context,
+    setContext,
+    onManualStart: () => {
+      setConversionReceipt(null);
+      setRepairReceipt(null);
+      setError(null);
+    },
+    setError,
+  });
   const postToHost = useCallback(
     (payload: Record<string, unknown>): void => {
       if (window.parent === window || !hostOrigin) return;
@@ -185,8 +268,9 @@ export function useHostConnection({
     [hostOrigin, postToHost, tracker],
   );
   const markHostMutated = useCallback((): void => {
+    invalidateScan();
     requestHostContext("cw:request-context");
-  }, [requestHostContext]);
+  }, [invalidateScan, requestHostContext]);
   const invalidateCompatibility = useCallback((): void => {
     latestHostContext.current = markContextUnverified(latestHostContext.current);
     setContext(markContextUnverified);
@@ -194,6 +278,7 @@ export function useHostConnection({
     requestHostContext("cw:request-context");
   }, [postToHost, requestHostContext]);
   function prepareInstallInspection(): void {
+    invalidateScan();
     setConversionReceipt(null);
     setRepairReceipt(null);
     // The previous scan predates a possible write. Reopen scope selection and refresh
@@ -202,6 +287,7 @@ export function useHostConnection({
     requestHostContext();
   }
   function updateInstallationScan(result: InstallCompletion): void {
+    invalidateScan();
     setContext((previous) =>
       previous
         ? { ...previous, installationScan: mergeInstallationScan(previous.installationScan, result.scan) }
@@ -222,22 +308,6 @@ export function useHostConnection({
     invalidateCompatibility,
     onCompleted: updateInstallationScan,
   });
-  async function rescanInstalls(worldbooks?: string[]): Promise<void> {
-    if (!bridge || scanning) return;
-    setScanning(true);
-    setConversionReceipt(null);
-    setRepairReceipt(null);
-    setError(null);
-    try {
-      const scan = await bridge.scan(worldbooks);
-      setContext((previous) => (previous ? { ...previous, installationScan: scan } : previous));
-    } catch (reason) {
-      const formatted = formatUserErrorDetail(reason);
-      setError(`扫描失败：${formatted.message}`, formatted.detail);
-    } finally {
-      setScanning(false);
-    }
-  }
   function convertLegacy(worldbooks: string[]): Promise<void> {
     return writeAndRescan(worldbooks, "转换", "旧格式转换", setConverting, setConversionReceipt, (host) =>
       host.convertLegacy(worldbooks),

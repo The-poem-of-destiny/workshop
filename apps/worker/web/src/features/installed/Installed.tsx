@@ -121,8 +121,8 @@ function ScanScopePicker({
         </summary>
         <div className="mt-3 grid gap-2.5">
           <p className="m-0 text-sm leading-[1.55] text-muted">
-            扫描仅在你点击「{hasScan ? "重新扫描" : "开始扫描"}
-            」时执行，默认勾选当前角色卡主世界书、附加世界书、聊天世界书与已启用的全局世界书。
+            打开工坊时自动核对当前生效的世界书。可调整扫描范围并点击「{hasScan ? "重新扫描" : "开始扫描"}
+            」，默认勾选主世界书、附加世界书、聊天世界书与已启用的全局世界书。
           </p>
           <div className="flex flex-wrap gap-2">
             <Button
