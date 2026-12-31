@@ -2,6 +2,7 @@ import { parseAuthorTokenEstimate } from "@workshop/domain";
 import { installFingerprint } from "./install-discovery-helpers.js";
 import {
   type ComparisonCache,
+  type Group,
   isRow,
   type LegacyComparisonLookup,
   type RecordSet,
@@ -9,24 +10,47 @@ import {
 } from "./install-model.js";
 import { isPlainRecord } from "./pack-host.js";
 
+// Before fingerprints, a rename changed the lookup ID of a pure book.
+function movedBookEntry(entries: Record<string, unknown>, group: Group) {
+  const { projectId, location, version } = group.instance;
+  if (!group.book.length || location.character || group.regex.length || group.start || version === "unknown") return;
+  const matches = Object.entries(entries).filter(
+    ([id, entry]) =>
+      isPlainRecord(entry) &&
+      entry.instanceId === id &&
+      entry.projectId === projectId &&
+      entry.version === version &&
+      entry.character === null &&
+      typeof entry.worldbook === "string" &&
+      entry.worldbook !== location.worldbook &&
+      isPlainRecord(entry.baseline) &&
+      Array.isArray(entry.baseline.regex) &&
+      !entry.baseline.regex.length &&
+      entry.baseline.start === null,
+  );
+  return matches.length === 1 ? matches[0]![1] : undefined;
+}
+
 // Upgraded installations can use their last comparison once a live identity
 // has been established. Read at most once per scan; no migration or rewrite.
 function legacyLookup(storage: Pick<Storage, "getItem">, scriptId: string): LegacyComparisonLookup {
   let entries: Record<string, unknown> | undefined;
-  return ({ instanceId, projectId, version, location }) => {
+  return (group) => {
+    const { instanceId, projectId, version, location } = group.instance;
     try {
       if (!entries) {
         entries = {};
         const data = JSON.parse(storage.getItem("cw_install_baselines_v1:" + scriptId) ?? "null");
         if (data?.version === 1 && isPlainRecord(data.entries)) entries = data.entries;
       }
-      const item = entries?.[instanceId];
+      if (!entries) return;
+      const direct = entries[instanceId];
+      const item = direct ?? movedBookEntry(entries, group);
       if (
         !isPlainRecord(item) ||
-        item.instanceId !== instanceId ||
+        (direct && (item.instanceId !== instanceId || item.worldbook !== location.worldbook)) ||
         item.projectId !== projectId ||
         item.character !== location.character ||
-        item.worldbook !== location.worldbook ||
         typeof item.version !== "string" ||
         !item.version ||
         (version !== "unknown" && item.version !== version) ||
@@ -45,6 +69,7 @@ function legacyLookup(storage: Pick<Storage, "getItem">, scriptId: string): Lega
         return;
       const estimate = parseAuthorTokenEstimate(item.authorTokenEstimate) ?? undefined;
       const fingerprint = installFingerprint(item.baseline as RecordSet["baseline"], estimate, location.character);
+      if (!direct && fingerprint.book !== installFingerprint(group).book) return;
       return { version: item.version, fingerprint };
     } catch {
       return;

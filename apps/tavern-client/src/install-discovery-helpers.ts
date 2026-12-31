@@ -446,7 +446,7 @@ function legacyComparison(group: Group, snapshot: Snapshot, legacy?: LegacyCompa
   if (baseline)
     return installFingerprint(baseline, record?.instance.authorTokenEstimate, record?.instance.location.character);
   if (record && !isBookHistory(record)) return;
-  const previous = legacy?.(instance);
+  const previous = legacy?.(group);
   if (previous) {
     const prior = previous.fingerprint;
     if (book.length) return prior;
@@ -492,7 +492,8 @@ export function compareGroup(
     const current = installFingerprint(group);
     group.worldbookUnchanged = current.book === original.book;
     const crossCharacter = original.character && original.character !== digest(snapshot.character);
-    const missingCard = (group.startSlot && !group.start) || (group.regexCopy && !group.regex.length);
+    // An older pair reduced to rules only could retain a cw2s ID.
+    const missingCard = (group.startSlot && original.start && !group.start) || (group.regexCopy && !group.regex.length);
     if (!group.worldbookUnchanged) instance.state = "localChanged";
     else if (!crossCharacter && !missingCard)
       instance.state = current.regex === original.regex && current.start === original.start ? "clean" : "localChanged";

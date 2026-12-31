@@ -335,6 +335,15 @@ test("an upgrade can read the previous version and author estimate without rewri
   const [installed] = (await manager.scan()).instances;
   assert.equal(installed.state, "clean");
   assert.deepEqual(installed.authorTokenEstimate, estimate);
+  h.state.books.B = clone(h.state.books.A);
+  h.state.books.A = [];
+  const moved = (await manager.scan(["B"])).instances[0];
+  assert.equal(moved.location.worldbook, "B");
+  assert.deepEqual(moved.authorTokenEstimate, estimate);
+  h.state.books.B[0].content += "玩家修改";
+  assert.equal((await manager.scan()).instances[0].authorTokenEstimate, undefined);
+  h.state.books.A = item.baseline.book;
+  h.state.books.B = [];
   item.version = "different";
   h.storage.map.set(legacy, JSON.stringify({ version: 1, entries: { [instanceId]: item } }));
   assert.equal((await manager.scan()).instances[0].authorTokenEstimate, undefined);
