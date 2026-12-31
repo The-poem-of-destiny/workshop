@@ -25,6 +25,23 @@ export const SITE_CHANGELOG_KIND_LABELS: Record<SiteChangelogItemKind, string> =
  */
 export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
   {
+    id: "v1.0.0-rc.35",
+    version: "v1.0.0-rc.35",
+    date: "2027-01-01",
+    items: [
+      {
+        kind: "improve",
+        title: "减少工坊服务的重复请求",
+        detail: "降低访问高峰时因额度耗尽而无法打开工坊的风险。",
+      },
+      {
+        kind: "fix",
+        title: "安全验证加载失败后可原地重试",
+        detail: "调整酒馆窗口大小时，工坊也不再消失或出现顶栏错位。",
+      },
+    ],
+  },
+  {
     id: "v1.0.0-rc.34",
     version: "v1.0.0-rc.34",
     date: "2026-12-31",
