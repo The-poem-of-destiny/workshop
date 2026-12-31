@@ -1,6 +1,7 @@
 import type { ProjectVariablePreview } from "@workshop/contracts";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { api, formatUserError, getSessionGeneration, type ProjectDetail, subscribeSessionChange } from "../../api";
+import { interruptedTurnstile } from "../../lib/turnstile";
 import {
   type BuildExternalLinksAsyncOptions,
   buildProjectExternalLinksSummaryAsync,
@@ -17,6 +18,7 @@ type Result = {
   data?: PreviewData;
   summary?: ProjectExternalLinksSummary;
   error?: string;
+  verificationInterrupted?: boolean;
 };
 
 type LinksSnapshot = {
@@ -192,12 +194,18 @@ export function createPreviewReader(
     const cached = cache.get(tab);
     if (cached && !cached.signal?.aborted) return cached.pending;
     const pending = loadPreloadable(tab, signal)
-      .catch((reason): Result => ({ error: deps.formatUserError(reason) }))
+      .catch(
+        (reason): Result => ({
+          error: deps.formatUserError(reason),
+          verificationInterrupted: interruptedTurnstile(reason),
+        }),
+      )
       .then((result) => {
         if (cache.get(tab)?.pending !== pending) return result;
         if (result.error) {
           cache.delete(tab);
         } else {
+          cache.set(tab, { pending });
           preloadFailed.delete(tab);
         }
         return result;
@@ -269,12 +277,13 @@ export function createPreviewReader(
 
     for (const nextTab of previewPreloadOrder(entries, activeTab, variableSummary)) {
       if (!shouldContinue() || signal?.aborted || generation !== deps.getSessionGeneration()) return;
-      if (cache.has(nextTab) || preloadFailed.has(nextTab)) continue;
+      const cached = cache.get(nextTab);
+      if ((cached && !cached.signal?.aborted) || preloadFailed.has(nextTab)) continue;
       const result = await readPreloadable(nextTab, signal);
       if (!shouldContinue() || signal?.aborted) return;
       if (result.error) {
         preloadFailed.add(nextTab);
-        if (result.error === VERSION_DRIFT_ERROR) return;
+        if (result.verificationInterrupted || result.error === VERSION_DRIFT_ERROR) return;
       } else if (nextTab !== "variables") {
         maybeStartLinksScan();
       }

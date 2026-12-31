@@ -1,7 +1,6 @@
 import { ApiError, getSessionGeneration, subscribeSessionChange } from "./api-client";
 
 const TURNSTILE_SCRIPT_SRC = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
-const SCRIPT_TIMEOUT_MS = 45_000;
 
 interface TurnstileConfig {
   enabled: boolean;
@@ -49,7 +48,6 @@ export function registerTurnstileInteractiveRequester(requester: InteractiveRequ
 export function loadTurnstileConfig(): Promise<TurnstileConfig> {
   if (!configLoad) {
     const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 15_000);
     const promise = fetch("/api/v1/turnstile/config", {
       credentials: "omit",
       cache: "no-store",
@@ -64,11 +62,8 @@ export function loadTurnstileConfig(): Promise<TurnstileConfig> {
         return { enabled: true, siteKey: data.siteKey };
       })
       .catch(() => {
-        throw new Error("暂时无法获取安全验证配置，请重试。");
-      })
-      .finally(() => {
-        window.clearTimeout(timer);
         if (configLoad?.controller === controller) configLoad = null;
+        throw new Error("暂时无法获取安全验证配置，请重试。");
       });
     configLoad = { promise, controller };
   }
@@ -84,7 +79,6 @@ function injectScript(signal: AbortSignal): Promise<TurnstileApi> {
     const finish = (api?: TurnstileApi, error?: Error) => {
       if (settled) return;
       settled = true;
-      window.clearTimeout(timer);
       signal.removeEventListener("abort", onAbort);
       script.removeEventListener("load", onLoad);
       script.removeEventListener("error", onError);
@@ -106,7 +100,6 @@ function injectScript(signal: AbortSignal): Promise<TurnstileApi> {
         onError();
       }
     };
-    const timer = window.setTimeout(onError, SCRIPT_TIMEOUT_MS);
     if (signal.aborted) return onAbort();
     signal.addEventListener("abort", onAbort, { once: true });
     script.addEventListener("load", onLoad, { once: true });
@@ -148,6 +141,7 @@ export function restartTurnstileLoad(): void {
 }
 
 export async function prefetchTurnstileScript(): Promise<void> {
+  if (scriptLoad) return;
   try {
     const config = await loadTurnstileConfig();
     if (config.enabled) await loadTurnstileScript();
@@ -156,14 +150,26 @@ export async function prefetchTurnstileScript(): Promise<void> {
   }
 }
 
+export class TurnstileCancelledError extends Error {
+  constructor() {
+    super("已取消人机验证。");
+  }
+}
+
+export function interruptedTurnstile(error: unknown): boolean {
+  return (
+    error instanceof TurnstileCancelledError ||
+    (error instanceof ApiError && (error.code === "turnstile_required" || error.code === "turnstile_unavailable"))
+  );
+}
+
 function requiresTurnstile(error: unknown): boolean {
   return error instanceof ApiError && error.code === "turnstile_required";
 }
 
 // The leader alone submits a fresh token. Concurrent requests wait for that
 // submission and then use their own ordinary server-authorized request.
-let verification: { generation: number; done: Promise<void> } | null = null;
-let verificationRevision = 0;
+let verification: { generation: number; done: Promise<void>; active: boolean } | null = null;
 
 function waitForVerification(done: Promise<void>, signal?: AbortSignal): Promise<void> {
   if (!signal) return done;
@@ -180,7 +186,9 @@ export async function withTurnstileHeader<T>(
   signal?: AbortSignal,
 ): Promise<T> {
   const generation = getSessionGeneration();
-  const revision = verificationRevision;
+  // A request started after a completed round may open another challenge. A
+  // late response from before/during that round must share its outcome instead.
+  const previousRound = verification?.active ? null : verification;
   const checkCurrent = () => {
     signal?.throwIfAborted();
     if (generation !== getSessionGeneration()) throw new Error("登录状态已变化，请重新操作。");
@@ -192,17 +200,7 @@ export async function withTurnstileHeader<T>(
     if (!requiresTurnstile(error)) throw error;
   }
   checkCurrent();
-  // A sibling may have established the pass while this request was in flight.
-  if (revision !== verificationRevision) {
-    try {
-      return await run({});
-    } catch (error) {
-      if (!requiresTurnstile(error)) throw error;
-    }
-    checkCurrent();
-  }
-
-  if (verification?.generation === generation) {
+  if (verification?.generation === generation && verification !== previousRound) {
     await waitForVerification(verification.done, signal);
     checkCurrent();
     return run({});
@@ -226,26 +224,24 @@ export async function withTurnstileHeader<T>(
   };
   const result = verifiedRequest();
   const done = result.then(
-    () => {
-      verificationRevision++;
-    },
+    () => undefined,
     (error) => {
       // Business rejections can occur after the server accepted the challenge;
       // let followers consult the server rather than copying the leader's error.
       if (error instanceof ApiError && !requiresTurnstile(error) && error.status < 500) {
-        verificationRevision++;
         return;
       }
       throw error;
     },
   );
   void done.catch(() => {});
-  verification = { generation, done };
+  const round = { generation, done, active: true };
+  verification = round;
   try {
     return await result;
   } finally {
     signal?.removeEventListener("abort", abort);
     unsubscribe();
-    if (verification?.done === done) verification = null;
+    round.active = false;
   }
 }

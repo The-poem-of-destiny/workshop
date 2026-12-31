@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { api } from "../web/src/api";
-import { registerTurnstileInteractiveRequester } from "../web/src/lib/turnstile";
+import { registerTurnstileInteractiveRequester, TurnstileCancelledError } from "../web/src/lib/turnstile";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -46,21 +46,36 @@ it("concurrent protected reads share verification but each gets its own authoriz
   expect(submittedTokens).toEqual(["synthetic-token"]);
 });
 
-it("a verification service outage does not request another challenge", async () => {
-  const challenge = vi.fn(async () => "synthetic-token");
-  registerTurnstileInteractiveRequester(challenge);
-  vi.stubGlobal(
-    "fetch",
-    vi.fn(async (_url: string, init: RequestInit) => {
-      const sent = new Headers(init.headers).has("x-turnstile-token");
-      return Response.json(
-        {
-          error: { code: sent ? "turnstile_unavailable" : "turnstile_required", message: "verification" },
-        },
-        { status: sent ? 503 : 403 },
-      );
-    }),
-  );
-  await expect(api.projectPreview("fixture", "worldbook")).rejects.toMatchObject({ status: 503 });
-  expect(challenge).toHaveBeenCalledTimes(1);
-});
+it.each(["cancelled", "unavailable"] as const)(
+  "a late sibling request does not reopen a %s challenge but a new operation can retry",
+  async (failure) => {
+    let recover = false;
+    const delayed = Promise.withResolvers<Response>();
+    const challenge = vi.fn(async () => {
+      if (!recover && failure === "cancelled") throw new TurnstileCancelledError();
+      return "synthetic-token";
+    });
+    registerTurnstileInteractiveRequester(challenge);
+    const denied = () =>
+      Response.json({ error: { code: "turnstile_required", message: "verification" } }, { status: 403 });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init: RequestInit) => {
+        if (!recover && url.endsWith("/regex")) return delayed.promise;
+        if (!new Headers(init.headers).has("x-turnstile-token")) return denied();
+        return recover
+          ? Response.json({ kind: "worldbook", versionId: "test-version", entries: [] })
+          : Response.json({ error: { code: "turnstile_unavailable", message: "verification" } }, { status: 503 });
+      }),
+    );
+    const primary = api.projectPreview("fixture", "worldbook");
+    const sibling = api.projectPreview("fixture", "regex");
+    await expect(primary).rejects.toThrow();
+    delayed.resolve(denied());
+    await expect(sibling).rejects.toThrow();
+    expect(challenge).toHaveBeenCalledTimes(1);
+    recover = true;
+    await expect(api.projectPreview("fixture", "worldbook")).resolves.toMatchObject({ kind: "worldbook" });
+    expect(challenge).toHaveBeenCalledTimes(2);
+  },
+);

@@ -5,6 +5,7 @@ import {
   registerTurnstileInteractiveRequester,
   restartTurnstileLoad,
   type TurnstileApi,
+  TurnstileCancelledError,
 } from "../lib/turnstile";
 import { webBuildLabel } from "../lib/web-build";
 import { Button } from "./ui/button";
@@ -42,14 +43,14 @@ export function TurnstileDialog() {
     pendingRef.current = null;
     setPending(null);
     if (token) current.resolve(token);
-    else current.reject(new Error("已取消人机验证。"));
+    else current.reject(new TurnstileCancelledError());
   }, []);
 
   useEffect(() => {
     registerTurnstileInteractiveRequester(
       (signal) =>
         new Promise<string>((resolve, reject) => {
-          if (signal.aborted) return reject(new Error("已取消人机验证。"));
+          if (signal.aborted) return reject(new TurnstileCancelledError());
           if (pendingRef.current) finish(pendingRef.current);
           const current = { signal, resolve, reject };
           pendingRef.current = current;

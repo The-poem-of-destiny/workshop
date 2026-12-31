@@ -319,14 +319,15 @@ describe("project preview sequential preloading and async external links scan", 
     });
 
     // Active tab loads first
-    const activePromise = reader.read("worldbook");
+    const controller = new AbortController();
+    const activePromise = reader.read("worldbook", controller.signal);
     expect(started).toEqual(["worldbook"]);
     gates.worldbook.resolve({ versionId: "ver-1", kind: "worldbook", entries: [] });
     const activeResult = await activePromise;
     expect(activeResult.data?.kind).toBe("worldbook");
 
     // Start sequential preload for remaining tabs
-    const preloadPromise = reader.preloadRemaining("worldbook", () => true);
+    const preloadPromise = reader.preloadRemaining("worldbook", () => true, controller.signal);
     await flushMicrotasks();
     // Only regex should have started so far (strictly sequential, not parallel)
     expect(started).toEqual(["worldbook", "regex"]);
@@ -357,7 +358,10 @@ describe("project preview sequential preloading and async external links scan", 
     expect(reader.getLinksSnapshot().summary?.totalLinks).toBe(2);
     expect(seenSummaries.some((summary) => summary?.highestRisk === "high")).toBe(true);
 
+    // Closing and reopening the preview retains completed results.
+    controller.abort();
     // Subsequent reads of preloaded tabs & links hit cache with zero extra requests or scans
+    expect((await reader.read("worldbook")).data?.kind).toBe("worldbook");
     expect((await reader.read("regex")).data?.kind).toBe("regex");
     expect((await reader.read("start")).data?.kind).toBe("start");
     expect((await reader.read("variables")).variables?.versionId).toBe("ver-1");
@@ -365,6 +369,34 @@ describe("project preview sequential preloading and async external links scan", 
     expect(linksResult.summary?.highestRisk).toBe("high");
     expect(started).toEqual(["worldbook", "regex", "start", "variables"]);
     expect(scanCalls).toBe(1);
+  });
+
+  it("restarts a cancelled in-flight preview preload on rapid reopen without discarding the completed tab", async () => {
+    const project = makeProject({ worldbook: 1, regex: 1, start: 0 }, null);
+    const started: string[] = [];
+    const firstRegex = deferred<ProjectPreview>();
+    const deps: PreviewLoaderDeps = {
+      projectPreview: async (_id, kind) => {
+        started.push(kind);
+        if (kind === "regex" && started.filter((value) => value === "regex").length === 1) return firstRegex.promise;
+        return { versionId: "ver-1", kind, entries: [] };
+      },
+      projectVariablePreview: async () => ({ versionId: "ver-1", variableUsage: null }),
+      getSessionGeneration: () => 1,
+      formatUserError: String,
+    };
+    const reader = createPreviewReader(project, 1, deps);
+    const closing = new AbortController();
+    await reader.read("worldbook", closing.signal);
+    const preloading = reader.preloadRemaining("worldbook", () => !closing.signal.aborted, closing.signal);
+    closing.abort();
+    const reopening = new AbortController();
+    await reader.read("worldbook", reopening.signal);
+    await reader.preloadRemaining("worldbook", () => true, reopening.signal);
+    firstRegex.resolve({ kind: "regex", versionId: "ver-1", entries: [{ key: "old", name: "旧", content: "旧" }] });
+    await preloading;
+    expect(started).toEqual(["worldbook", "regex", "regex"]);
+    expect((await reader.read("regex", reopening.signal)).data?.entries).toEqual([]);
   });
 
   it("automatically scans metadata links for 0-entry projects without needing to click the links tab", async () => {
