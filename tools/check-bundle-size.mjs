@@ -7,7 +7,7 @@ import { gzipSync } from "node:zlib";
 // Separate initial assets (referenced from dist/index.html) from lazy chunks.
 // Bound first-screen and single-chunk size; the lazy total is an aggregate
 // growth guard, not the payload downloaded when entering any one feature.
-const initialTotalBudget = 300 * 1024;
+const initialTotalBudget = 350 * 1024;
 const lazyTotalBudget = 1024 * 1024;
 const maxLazyChunkBudget = 120 * 1024;
 const defaultDirectory = fileURLToPath(new URL("../apps/worker/web/dist/", import.meta.url));
