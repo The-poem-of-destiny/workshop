@@ -86,15 +86,11 @@ export function checkDataBoundary(worker = defaultWorker) {
     if (ts.isPropertyAccessExpression(node)) return node.name.text;
     if (ts.isElementAccessExpression(node)) return computedName(node.argumentExpression);
     if (ts.isBindingElement(node)) return staticName(node.propertyName || node.name);
-    if (ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) {
-      const assignment = node.parent.parent;
-      if (
-        ts.isBinaryExpression(assignment) &&
-        assignment.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
-        assignment.left === node.parent
-      ) {
-        return staticName(node.name);
-      }
+    if (
+      (ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) &&
+      ts.isAssignmentTarget(node.parent)
+    ) {
+      return staticName(node.name);
     }
   }
 

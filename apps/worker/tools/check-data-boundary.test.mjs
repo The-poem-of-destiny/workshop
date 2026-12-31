@@ -169,7 +169,7 @@ test("rejects binding access, internal imports, loopbacks outside review, unsafe
     `
     import type { DataEnv } from "../env";
     export function bucket(env: DataEnv, key: "R2" | "PUBLIC_COVERS") { return env[key]; }
-    export function database(env: DataEnv) { let db; ({ DB: db } = env); return db; }
+    export function database(c: { env: DataEnv }) { let db; ({ env: { DB: db } } = c); return db; }
   `,
   );
   put("src/content-service.ts", "declare const state: DurableObjectState; state.exports.Other;");
@@ -205,6 +205,7 @@ test("allows passing DataEnv into operations, type-only contracts and the review
     import { load } from "../data/project-operations";
     interface Context { env: DataEnv; }
     export function query(c: Context) { return load(c.env); }
+    export const labels = { env: { DB: "database" } };
     interface Tree {
       label: string;
       children: Tree[];
