@@ -13,6 +13,6 @@
 | `offline.py staging {advance,watch,verify,status,adopt}` | [`multiday-staging.py`](multiday-staging.py), [`full-d1-import.py`](full-d1-import.py), [`multiday-budget.py`](multiday-budget.py), [`d1-data.py`](d1-data.py) | Plan-bound staging candidate D1 execution, Free-tier write/read budget accounting, durable receipts, and remote snapshot reconciliation |
 | `offline.py preload {advance,verify,status,replicas}` | [`bound_preload.py`](bound_preload.py) | Empty-schema verification, Time Travel bookmark capture, bounded D1 preload, and verified public replica SQL import on an explicit target database |
 | `offline.py delta` | [`d1_delta.py`](d1_delta.py) | Self-verified bounded incremental SQL batches and public-image withdrawal manifest between two validated SQLite snapshots |
-| `offline.py control {status,close,open,smoke,public-images}` | [`full-staging-control.py`](full-staging-control.py) | Authenticated staging maintenance barrier control, reopened read smoke checks, and online public-image backfill |
+| `offline.py control {smoke,public-images}` | [`full-staging-control.py`](full-staging-control.py) | Anonymous staging read smoke checks and authenticated online public-image backfill |
 
 Regression suites (`test-*.py`) live beside these modules and are wired into root `pnpm check`.

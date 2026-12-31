@@ -44,16 +44,17 @@ def main():
     staging.add_argument("--prior-state", type=Path, action="append", default=[])
     staging.add_argument("--max-batches", type=int, default=10)
     staging.add_argument("--confirm-staging", action="store_true")
-    control = commands.add_parser("control", help="control staging admission or check public reads")
-    control.add_argument("mode", choices=("status", "close", "open", "smoke", "public-images"))
-    control.add_argument("--token-file", type=Path, required=True,
-                         help="existing owner-only maintenance token file; never a Cloudflare or legacy token")
-    control.add_argument("--require-drained", action="store_true",
-                         help="for status only: fail unless writes are closed and all Worker tickets are drained")
-    control.add_argument("--preparation", type=Path, help="validated private full-snapshot preparation; required for smoke")
-    control.add_argument("--samples", type=int, default=3, help="representative detail/private/asset checks (1-10)")
-    control.add_argument("--timeout", type=int, default=60, help="per-request timeout in seconds (1-300)")
-    control.add_argument("--project-id", action="append", default=[], help="project to backfill (repeatable; public-images only)")
+    control = commands.add_parser("control", help="check staging reads or backfill public images")
+    modes = control.add_subparsers(dest="mode", required=True)
+    smoke = modes.add_parser("smoke", help="check anonymous staging reads against a snapshot")
+    smoke.add_argument("--preparation", type=Path, required=True, help="validated private full-snapshot preparation")
+    smoke.add_argument("--samples", type=int, default=3, help="representative detail/private/asset checks (1-10)")
+    images = modes.add_parser("public-images", help="backfill staging public images")
+    images.add_argument("--token-file", type=Path, required=True,
+                        help="existing owner-only maintenance token file; never a Cloudflare or legacy token")
+    images.add_argument("--project-id", action="append", required=True, help="project to backfill (repeatable)")
+    for mode in (smoke, images):
+        mode.add_argument("--timeout", type=int, default=60, help="per-request timeout in seconds (1-300)")
     args = parser.parse_args()
     try:
         if args.command == "prepare":

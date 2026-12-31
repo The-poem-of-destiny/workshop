@@ -1,16 +1,17 @@
 # API 缓存设计与路由清单
 
-本文以仓库实现和 [Worker API 参考](worker-api.md)为基线。`P60` 和 `P300` 分别表示默认 60 秒和 300 秒的公开成功响应；`N` 表示 `private, no-store`（入口维护接口等显式返回 `no-store` 的路径单独注明）。TTL 可配置，设为 0 或非法值禁缓存并对外 no-store，详见[运行配置](runtime-configuration.md)。私有资格、会话和计数始终实时检查。
+本文以仓库实现和 [Worker API 参考](worker-api.md)为基线。`P60` 和 `P300` 分别表示默认 60 秒和 300 秒的公开成功响应；`N` 表示 `private, no-store`（特殊路径单独注明）。TTL 可配置，设为 0 或非法值禁缓存并对外 no-store，详见[运行配置](runtime-configuration.md)。私有资格、会话和计数始终实时检查。
 
 ## 请求路径和边界
 
 ```mermaid
 flowchart LR
     B[浏览器缓存] --> G[default 网关与 Cache API]
-    G -->|公开投影或获准的固定内容 fetch| C[CachedReads]
-    G -->|实时业务 RPC 或流式 fetch| D[DataService]
-    O[ContentService DO] -->|业务 RPC| D
-    D -->|已鉴权的不可变字节 fetch| C
+    G -->|公开投影和预览| C[本地缓存模块]
+    G --> D[本地业务操作]
+    O[ContentService DO] -->|审核 RPC| R[ReviewData]
+    R --> S
+    D -->|已鉴权的不可变字节| C
     C --> S[数据实现]
     D --> S
     S --> DB[(D1)]
@@ -19,9 +20,9 @@ flowchart LR
 
 Workers Cache 在所有环境停用；使用 Cache API 的缓存按 PoP 独立，`VERSION_METADATA` 用于部署版本隔离，缺失时绕过 Cache API。静态资源由 Static Assets 绑定交付。具名入口共享 Worker bindings，静态检查是代码约束而非平台权限隔离。
 
-公开 GET／HEAD 由[网关解析器](../../apps/worker/src/cache/public-cache.ts)一次识别路由、校验查询并生成规范化读取描述。`CachedReads` 用规范化路径和查询沿用公开缓存身份；投影按解析后的操作分发，不重新解析 URL。私有或未知路径交给 Hono。
+公开 GET／HEAD 由[网关解析器](../../apps/worker/src/cache/public-cache.ts)一次识别路由、校验查询并生成规范化读取描述。本地缓存模块 用规范化路径和查询沿用公开缓存身份；投影按解析后的操作分发，不重新解析 URL。私有或未知路径交给 Hono。
 
-`CachedReads` 仅在有效 TTL 大于 0 且 `VERSION_METADATA.id` 为非空字符串时读写 Cache API；缓存键包含部署版本、TTL、规范化路径／查询和内部可信读取描述符。成功响应的缓存写入通过 `waitUntil` 完成，不阻塞源端响应；验证命中必须等待这些写入结束，不能把 `Cache-Control` 或返回 200 当成已存储、已命中的证据。
+本地缓存模块 仅在有效 TTL 大于 0 且 `VERSION_METADATA.id` 为非空字符串时读写 Cache API；缓存键包含部署版本、TTL、规范化路径／查询和内部可信读取描述符。成功响应的缓存写入通过 `waitUntil` 完成，不阻塞源端响应；验证命中必须等待这些写入结束，不能把 `Cache-Control` 或返回 200 当成已存储、已命中的证据。
 
 公开投影记录生成时的绝对到期时间，外层只使用剩余期限，缺失、非法或过期则 no-store；内部控制头不返回浏览器。不可变字节按版本或 hash 分区，每次仍需实时门禁。仅公开白名单内的成功结果有资格缓存，错误、部分失败和私有响应不公开缓存。
 
@@ -54,7 +55,7 @@ Workers Cache 在所有环境停用；使用 Cache API 的缓存按 PoP 独立�
 
 ### 本地缓存行为验证与边界
 
-行为回归使用 [cache-api.test.ts](../../apps/worker/test/cache-api.test.ts) 的 Cloudflare 本地 D1／Cache API 运行时，实际调用生产 `CachedReads`，提供非空部署版本和正 TTL，并等待 `waitUntil` 的缓存写入。关键命中判据不是响应头，而是首次读取后改变底层数据库，等价查询仍返回已缓存旧值；改变身份或到期后才返回新值。
+行为回归使用 [cache-api.test.ts](../../apps/worker/test/cache-api.test.ts) 的 Cloudflare 本地 D1／Cache API 运行时，实际调用生产 本地缓存模块，提供非空部署版本和正 TTL，并等待 `waitUntil` 的缓存写入。关键命中判据不是响应头，而是首次读取后改变底层数据库，等价查询仍返回已缓存旧值；改变身份或到期后才返回新值。
 
 分类回归先缓存角色／世界与事件与人类／战士筛选的 `Taxonomy original`，将底层发布版改为 `Taxonomy changed` 后，以重排／重复参数和显式 `includeContained=false` 仍读到 original；切换为 `includeContained=true`（按主类与包含类型做多分类 AND 匹配）必须读到 changed。玩法机制仅在“包含类型”开启时为 1 项，仅主类时为 0 项。相同 harness 还覆盖应用 freshness 到期、部署版本隔离、GET／HEAD 共用完整表示、禁用 TTL 和缺失版本时绕过缓存。
 
@@ -94,7 +95,6 @@ Workers Cache 在所有环境停用；使用 Cache API 的缓存按 PoP 独立�
 
 | 方法与路径 | 用途 |
 | --- | --- |
-| GET、POST `/maintenance` | 入口层维护屏障状态查询与开关（`no-store`） |
 | POST `/maintenance/public-images` | 公开封面、画廊与横幅 R2 副本回填（`no-store`） |
 | POST `/projects` | 创建项目 |
 | GET `/projects/:id/draft` | 获取作者草稿及 rowVersion |
@@ -149,8 +149,8 @@ API 的 `OPTIONS` 是 CORS 预检，不属于公开 GET/HEAD 缓存；允许来�
 
 ## 受保护内容与成本
 
-预览及文件先实时检查会话、角色、项目可见性和当前关联，再以服务器生成的 revision、kind 和 hash 描述符读取内部不可变内容。缓存不包含 token 或当前角色，不得由客户端指定可信 props。隐藏或撤销后服务端不再交付，但无法撤回已交付浏览器的字节。
+预览及文件先实时检查会话、角色、项目可见性和当前关联，再以服务器生成的 revision、kind 和 hash 描述符读取内部不可变内容。缓存不包含 token 或当前角色，不得由客户端指定可信读取描述符。隐藏或撤销后服务端不再交付，但无法撤回已交付浏览器的字节。
 
-统计须分别记录外部请求 E、内部 cached fetch I、非缓存 fetch F、RPC R、D1 实际 rows_read/rows_written 和 R2 操作。安装 N 个唯一项目分为 ceil(N/50) 批。没有线上测量不能声称具体 HIT、费用或节省百分比。
+统计须分别记录外部请求 E、审核 RPC、D1 实际 rows_read/rows_written 和 R2 操作。安装 N 个唯一项目分为 ceil(N/50) 批。没有线上测量不能声称具体 HIT、费用或节省百分比。
 
 Cache API 的机制及限制参见 Cloudflare 官方 [Cache API](https://developers.cloudflare.com/workers/runtime-apis/cache/)；本地回归与线上边缘实测的边界见[上文](#本地缓存行为验证与边界)。

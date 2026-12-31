@@ -33,7 +33,7 @@ Tavern 客户端构建默认打开 `https://workshop.poem-of-destiny.3378469.xyz
 
 脚本使用 `staging` 频道，不用 `stable`。在独立的 SillyTavern 测试配置中确认「工坊设置」显示的实际地址也指向 staging。先检查目录 `GET /api/v1/projects?limit=1` 与脚本均返回 `200`；登录、订阅和安装使用测试账号及测试项目，不修改导入的真实作品。
 
-顶层配置声明 `ASSETS` 静态资源绑定，目录为 `./web/dist`，`run_worker_first` 仅包含 `["/", "/index.html"]`（用于在配置有效 HTTPS `PUBLIC_ASSETS_BASE_URL` 时将对应公开资源源追加进 HTML 的 `Content-Security-Policy` `img-src`；`/assets/*` 带一年 `immutable` 与 `nosniff` 响应头，`/api/*` 与 `/client/*` 无静态文件命中故直接进入 Worker）；`CONTENT_SERVICE` 是 `ContentService` Durable Object，使用 SQLite 类迁移 `v1`；`WRITE_BARRIER` 是 `WriteBarrier` Durable Object，使用 SQLite 类迁移 `v2`，各环境均声明绑定。`PUBLIC_COVERS` 与 `PUBLIC_ASSETS_BASE_URL` 同时配置时启用公开封面、画廊与横幅的独立 R2 副本分发，未配置时回退至 Worker 受控资源路径。D1 迁移目录为 `./migrations`，定时触发为每分钟。具体环境的资源、部署配置和最终绑定应在授权部署时核实，不能仅凭表中仓库值推断线上状态。
+顶层配置声明 `ASSETS` 静态资源绑定，目录为 `./web/dist`，`run_worker_first` 仅包含 `["/", "/index.html"]`（用于在配置有效 HTTPS `PUBLIC_ASSETS_BASE_URL` 时将对应公开资源源追加进 HTML 的 `Content-Security-Policy` `img-src`；`/assets/*` 带一年 `immutable` 与 `nosniff` 响应头，`/api/*` 与 `/client/*` 无静态文件命中故直接进入 Worker）；`CONTENT_SERVICE` 是 `ContentService` Durable Object，使用 SQLite 类迁移 `v1`。`v3` 删除 `v2` 创建的 WriteBarrier 命名空间及停写状态。`PUBLIC_COVERS` 与 `PUBLIC_ASSETS_BASE_URL` 同时配置时启用公开封面、画廊与横幅的独立 R2 副本分发，未配置时回退至 Worker 受控资源路径。D1 迁移目录为 `./migrations`，定时触发为每分钟。具体环境的资源、部署配置和最终绑定应在授权部署时核实，不能仅凭表中仓库值推断线上状态。
 
 ## 变量、secret 与认证
 
@@ -43,7 +43,7 @@ Tavern 客户端构建默认打开 `https://workshop.poem-of-destiny.3378469.xyz
 - `DISCORD_ALLOWED_GUILD_IDS` 是逗号分隔的公会 ID；登录时必须至少属于其中一个，空列表会拒绝。`DISCORD_AUTHOR_GUILD_ID` 是单个自有社区公会 ID（默认 `1417861565679669272`）：登录时依据已获取的 `guilds` 列表同步 `users.in_home_guild`（不增加额外 Discord API 调用或 scope）；配置非空时，`member` 必须属于该公会才具备创作／编辑作品与合集的权限（`reviewer`/`owner` 豁免），且项目 `discordThreadUrl` 仅允许该公会（未配置时回退到 `DISCORD_ALLOWED_GUILD_IDS`）。`DISCORD_GUILD_ROLE_IDS` 格式为 `公会ID:角色ID,角色ID;公会ID:角色ID`，公会及角色 ID 必须为 17 至 20 位数字；同公会条目合并，满足任一指定角色即可。未列角色要求的允许公会只检查成员资格。空角色配置表示不要求角色；非空配置格式无效会在创建 flow 和兑换时失败。顶层、staging 与 production 中 `1417861565679669272` 只检查公会，`1134557553011998840` 要求角色 `1335363403870502912`。OAuth 固定请求 `identify`、`guilds`，配置角色要求时另请求 `guilds.members.read`。
 - `SESSION_HASH_SECRET` 是会话令牌存储哈希的服务端 secret；存在时使用 HMAC-SHA-256，缺失时代码退回普通 SHA-256。配置或轮换 secret 会改变令牌哈希，已有会话可能失效，应事先安排重新登录。不要把缺省行为当作生产安全配置。
 - `TURNSTILE_SITE_KEY`（公开变量，见 `wrangler.jsonc`）与 `TURNSTILE_SECRET_KEY`（服务端 secret，通过 `wrangler secret put` 按环境录入）：两者同时非空时启用 Cloudflare Turnstile 人机校验，保护世界书/正则预览与下载获取接口；任一缺失时自动关闭，不影响本地开发与 E2E。
-- `MAINTENANCE_TOKEN` 是独立的运维 secret，按环境配置；不是用户会话或 Cloudflare API token。缺失时维护接口拒绝访问。维护关闭或协调器不可用时，静态资源、规范公开缓存读取以及经核实的纯读路径（`/api/v1/health`、客户端版本与兼容性查询、客户端脚本分发、伴随脚本版本读取、公开横幅图片）保持可用；所有可能写入的请求（含可能续期会话的鉴权读、可能使 OAuth flow 过期的状态查询、公开图片回填接口与未知路径）、定时任务及内容检查任务均阻断并返回 503 `maintenance`；绕过 Worker 的外部工具不受此绑定保护。排空与重新开放流程见[部署安全手册](../operations/deployment-safety.md#maintenance-barrier)。
+- `MAINTENANCE_TOKEN` 是独立的运维 secret，按环境配置；不是用户会话或 Cloudflare API token。只用于公开图片回填，缺失时拒绝访问。
 - `APP_VERSION` 缺省为 `dev`，用于 health 响应。`LOG_SAMPLE_RATE` 缺省 `0.1`，非有限数或不大于 0 时不采样非 5xx，大于 1 按 1 处理；5xx 始终记录。
 
 OAuth flow 的有效期为 10 分钟，使用 state、PKCE，并设置浏览器绑定 cookie：HTTP 下设置 `cw_oauth_binding`（`SameSite=Lax`），HTTPS 下同时设置 `__Host-cw_oauth_binding`（`SameSite=Lax; Secure`）与分区 cookie `cw_oauth_binding_p`（`Path=/api/v1/auth; HttpOnly; Max-Age=600; SameSite=None; Secure; Partitioned`）；跨站嵌入 HTTPS 流程通过弹窗打开 `GET /api/v1/auth/flows/:id/launch` 并调用 `POST /api/v1/auth/flows/:id/bind` 写入包括 `cw_oauth_binding_p` 在内的绑定 cookie。device 和 embed 的状态查询、回调及兑换检查上述绑定 cookie；browser 模式的状态查询和回调不检查绑定 cookie，不应将该绑定保证推广到 browser。服务端保管 secret、授权码、会话令牌和 cookie，不应将其写入日志、文档或工单。Cloudflare 部署凭据与运行时 OAuth/session secret 是不同凭据；CI 使用专用凭据，不得复制个人 token。上述名称不证明远端 secret 存在或值正确。
@@ -63,7 +63,7 @@ OAuth flow 的有效期为 10 分钟，使用 state、PKCE，并设置浏览器�
 
 ## 公开缓存和私有绕过
 
-同一 Worker 导出 default、`DataService` 和 `CachedReads`，具名入口共享 Worker bindings，不构成平台权限隔离。`Env` 不暴露 DB/R2；数据实现使用 `DataEnv`，网关与 DO 经类型化 `ctx.exports` / `state.exports` 调用。`pnpm --filter @workshop/worker check:data-boundary` 检查生产导入和存储访问边界。
+普通 HTTP 和定时任务在本地调用数据操作。只有 ContentService 通过 `state.exports.ReviewData` 调用审核 RPC。模块边界由代码检查约束，不构成平台权限隔离。`pnpm --filter @workshop/worker check:data-boundary` 检查生产导入和存储访问边界。
 
 所有环境停用 Workers Cache，公开白名单读取和获准的不可变内容使用 Cache API，缓存按 PoP 独立，不是全球共享缓存。`VERSION_METADATA` 用于按部署版本隔离；绑定缺失时绕过 Cache API。内部可变公开投影保存生成时的绝对过期时间，外层只使用剩余期限，避免内外 TTL 叠加；失败、部分成功和私有结果禁止公开缓存。代码响应头和配置不等于线上已经部署或命中。
 

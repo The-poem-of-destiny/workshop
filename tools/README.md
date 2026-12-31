@@ -11,7 +11,7 @@ Development harnesses, repository checks, and data-operation utilities. Command 
 
 ## Data operations
 
-- [Migration tools](migrate/README.md) route offline taxonomy/legacy preparation, public-image replication, bound D1 preload, SQLite delta generation, and staging control; procedures and safety boundaries live in the [legacy data migration runbook](../docs/operations/legacy-data-migration.md).
+- [Migration tools](migrate/README.md) route offline taxonomy/legacy preparation, public-image replication, bound D1 preload, SQLite delta generation, and staging read smoke checks; procedures and safety boundaries live in the [legacy data migration runbook](../docs/operations/legacy-data-migration.md).
 - [Legacy preview fixture](dev/load-legacy-fixture.mts) (configured from [`load-legacy-fixture.config.example.json`](dev/load-legacy-fixture.config.example.json)) loads reviewed published projects into disposable local preview storage; path resolution and review requirements live in [disposable local catalogue preview](../docs/operations/legacy-data-migration.md#disposable-local-catalogue-preview).
 - [Backup verifier](backup/verify.mjs) checks local exported project/revision pointers and mirrored asset hashes/sizes without mutating live state; see the [deployment safety runbook](../docs/operations/deployment-safety.md).
 - [Companion version push](push-companion-version.mjs) registers an immutable companion script version via the owner HTTP API (`WORKSHOP_SESSION_TOKEN`) and verifies its anonymous read; endpoint contract lives in the [Worker API reference](../docs/reference/worker-api.md#审核和管理).

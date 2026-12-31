@@ -1,6 +1,6 @@
 # Worker HTTP API 参考
 
-本文描述 Worker 的外部 HTTP 入口，包括 `apps/worker/src/app.ts` 挂载的路由与入口层维护控制，不包含 ContentService 等 Durable Object 的内部接口。部署、绑定和允许的来源见[运行时配置](runtime-configuration.md)；宿主集成见[宿主协议](host-protocol.md)。请求和响应的复杂字段、枚举与限制以 [`packages/contracts/src`](../../packages/contracts/src/) 中的 Zod schema 为准；业务路由解析以 [`apps/worker/src/http/routes`](../../apps/worker/src/http/routes/) 为准，维护控制以 [`write-barrier.ts`](../../apps/worker/src/write-barrier.ts) 为准。表中省略的成功状态为 200；`id`、`versionId`、`submissionId`、`projectId` 等为路径参数。
+本文描述 Worker 的外部 HTTP 入口，包括 `apps/worker/src/app.ts` 挂载的路由，不包含 ContentService 等 Durable Object 的内部接口。部署、绑定和允许的来源见[运行时配置](runtime-configuration.md)；宿主集成见[宿主协议](host-protocol.md)。请求和响应的复杂字段、枚举与限制以 [`packages/contracts/src`](../../packages/contracts/src/) 中的 Zod schema 为准；业务路由解析以 [`apps/worker/src/http/routes`](../../apps/worker/src/http/routes/) 为准。表中省略的成功状态为 200；`id`、`versionId`、`submissionId`、`projectId` 等为路径参数。
 
 ## 通用约定
 
@@ -11,19 +11,15 @@
 - 项目列表使用不透明 `cursor` 和 `nextCursor`；下一页保留原有排序与筛选条件，传入返回的 cursor。`total` 为完整筛选集数量，不是本页数量。管理列表也返回 `nextCursor`；其参数和响应见 [admin.ts](../../packages/contracts/src/admin.ts)。无更多结果时 cursor 为 null。
 - 公开项目的 `updatedAt` 只随成功发布更新，保存草稿不会改变公开更新时间或更新时间排序；历史数据优先回填当前已发布版本的审批时间。审核重查采用原子状态转换，同一提交的并发重查只有一个成功排队。
 
-应用运行时的 D1/R2 I/O 经同一 Worker 的 `DataService` 和 `CachedReads` 具名入口；公开读取使用内部 fetch，实时业务使用 RPC，文件通过内部 fetch 流式传输。ContentService 保留 Durable Object 内的检查计算，并通过 `state.exports` 请求数据。入口及客户端类型与静态检查约束代码边界，不是 Cloudflare 绑定权限隔离；发布、备份和迁移工具保留受控运维通道。
+网关直接调用本地业务、缓存和文件模块。只有内容审核 Durable Object 通过 ReviewData RPC 访问审核数据。
 
 ## 维护控制
 
-`/api/v1/maintenance` 在入口层处理，只接受独立 `MAINTENANCE_TOKEN` 的 Bearer 凭据，不接受普通用户会话。它不经过业务路由的 CORS 处理；缺失或错误凭据返回无 JSON body 的 401。`POST /api/v1/maintenance/public-images` 同样校验 `MAINTENANCE_TOKEN` Bearer，但挂载在业务路由层且受维护屏障准入约束（须在屏障开放且已配置 `PUBLIC_COVERS` 与 `PUBLIC_ASSETS_BASE_URL` 时调用）。
+仅保留公开图片回填。该接口要求独立的 `MAINTENANCE_TOKEN` Bearer 凭据，不接受普通用户会话。
 
 | 方法和路径 | 输入与结果 |
 | --- | --- |
-| GET `/api/v1/maintenance` | 返回 `closed`、`drained`、`outstanding`（最多 100 张工作票据）与 `outstandingTruncated`；成功响应为 `no-store`。 |
-| POST `/api/v1/maintenance` | JSON `{"action":"close"}` 或 `{"action":"open"}`；返回同样状态。无效 JSON／action 为 400；还有票据时 open 返回 409 `{"error":"not_drained"}`；其他方法为 405。 |
-| POST `/api/v1/maintenance/public-images` | JSON `{"target":"project","projectId":"<1..128字符>"}`；按当前公开资格将指定项目的封面与画廊回填至 `PUBLIC_COVERS`，返回 `{"cover": phase, "gallery": [{"kind", "phase"}]}`。凭据缺失或错误返回空体 401，输入不合法返回空体 400，未配置公开图片桶／域名返回空体 503，维护屏障关闭时返回 503 `maintenance`。 |
-
-关闭准入不等于已排空；独立 GET 必须同时确认 `closed`、`drained` 为 true、`outstanding` 为空且 `outstandingTruncated` 为 false。关闭或无法确认准入时，可能写入的请求（包括可能续期会话的读请求）返回 503 `{"error":{"code":"maintenance","message":"Service temporarily unavailable"}}`，带 `Cache-Control: private, no-store` 和 `Retry-After: 30`。静态资源、规范公开读入口及已核对为纯读的 health、客户端分发等不受停写影响；未知路径不按纯读放行。运维步骤和外部写入者限制见[维护屏障操作规范](../operations/deployment-safety.md#maintenance-barrier)。
+| POST `/api/v1/maintenance/public-images` | JSON `{"target":"project","projectId":"<1..128字符>"}`；按当前公开资格将指定项目的封面与画廊回填至 `PUBLIC_COVERS`，返回 `{"cover": phase, "gallery": [{"kind", "phase"}]}`。凭据缺失或错误返回空体 401，输入不合法返回空体 400，未配置公开图片桶／域名返回空体 503。 |
 
 ## 登录和会话
 
@@ -125,7 +121,7 @@ CURSOR=$(jq -r '.nextCursor // empty' /tmp/workshop-page.json)
 | --- | --- |
 | GET `/` | 当前用户、角色、使用政策确认状态（`policy.currentVersion`、`acceptedVersion`、`acceptedAt`、`accepted`）、创作权限标记 `canAuthor`、未读收件箱计数 `unreadNotificationsCount` 与按类型拆分的 `unreadNotificationsByKind`（上限 100；未签政策或封禁态为 0 / `{}`），见 `meResponseSchema`。未完成政策确认时仍返回 200 供客户端拉起确认流程。 |
 | POST `/policy-acceptance` | JSON `policyAcceptanceInputSchema`（`agreed: true`、`version` 为当前要求版本、`answers` 为 3 道单选题选项 ID）；全部答对记录同意版本与时间并写审计事件 `member.policy_accept`，返回 `policyAcceptanceResponseSchema`（`{ policy }`）；版本不匹配或任一题答错返回 400（`details.incorrectQuestionIds`）。 |
-| GET `/submission-token` | 只读路由（绕过 `WriteBarrier`）；需真实 Discord 会话（拒绝 `cw_sub_*`）、未封禁且已同意当前政策；返回当前账号唯一投稿令牌的元数据（`{ token: { tokenPrefix, expiresAt, createdAt, updatedAt, lastUsedAt, expired } \| null }`），不回显明文。 |
+| GET `/submission-token` | 只读路由；需真实 Discord 会话（拒绝 `cw_sub_*`）、未封禁且已同意当前政策；返回当前账号唯一投稿令牌的元数据（`{ token: { tokenPrefix, expiresAt, createdAt, updatedAt, lastUsedAt, expired } \| null }`），不回显明文。 |
 | PUT `/submission-token` | 需真实 Discord 会话（拒绝 `cw_sub_*`）、未封禁、已同意当前政策，且满足自有 Discord 社区成员资格（配置 `DISCORD_AUTHOR_GUILD_ID` 时）；JSON `{ expiresInDays?: 1..90 }`（默认 30）；原子生成或刷新本账号唯一投稿令牌（旧令牌立即作废），仅本次响应返回明文 `token` 与 `status`。 |
 | DELETE `/submission-token` | 需真实 Discord 会话（拒绝 `cw_sub_*`）且未封禁（允许未签新政策用户吊销旧令牌）；立即删除当前账号的投稿令牌，返回 204。 |
 | GET `/collections` | 当前作者名下全部合集列表（含项目 ID 顺序与公开项目数）。 |
@@ -133,8 +129,8 @@ CURSOR=$(jq -r '.nextCursor // empty' /tmp/workshop-page.json)
 | GET `/projects/:id/submissions` | 项目投稿历史，无权或不存在 404。 |
 | GET `/subscriptions` | 当前仍订阅且可公开访问的项目 `{items}`。 |
 | GET `/recommendations` | 当前用户生效中的编辑推荐列表 `{limit,items}`（`reviewer` `limit=5`，`owner` `limit=null`，按 `expiresAt` 升序；普通成员返回空列表）。 |
-| GET `/notifications` | 只读路由（绕过 `WriteBarrier`）；查询当前用户已生效的站内收件箱消息（`created_at <= now`），参数 `limit`（1–50，默认 20）、`cursor`（畸形返回 400）、`unreadOnly`（`1`/`true`）、`kinds`（逗号分隔的有效消息类型，非法值返回 400），返回 `{items,nextCursor,unreadCount,unreadByKind}`（`unreadCount` 与 `unreadByKind` 均在上限 100 的最新未读集合上统计）。 |
-| GET `/notifications/unread` | 只读路由（绕过 `WriteBarrier`）；返回 `{unreadCount,unreadByKind}`（上限 100），供前端长间隔刷新未读提示点。 |
+| GET `/notifications` | 只读路由；查询当前用户已生效的站内收件箱消息（`created_at <= now`），参数 `limit`（1–50，默认 20）、`cursor`（畸形返回 400）、`unreadOnly`（`1`/`true`）、`kinds`（逗号分隔的有效消息类型，非法值返回 400），返回 `{items,nextCursor,unreadCount,unreadByKind}`（`unreadCount` 与 `unreadByKind` 均在上限 100 的最新未读集合上统计）。 |
+| GET `/notifications/unread` | 只读路由；返回 `{unreadCount,unreadByKind}`（上限 100），供前端长间隔刷新未读提示点。 |
 | POST `/notifications/read` | `notificationsReadRequestSchema`（`{all:true,before?:ISO,kinds?:NotificationKind[]}` 或 `{ids:string[]}`，最多 50 条）；`before` 规范化并与当前时间取小，不提前已读未来预构建通知；传入 `kinds` 时仅标读对应类型；返回 `{updated,unreadCount,unreadByKind}`。 |
 | GET `/state` | `ids` 为逗号分隔项目 ID，最多 50 个；仅返回可公开访问的项目，含本人互动状态和同次读取的项目总数 `counts.likes`、`counts.subscriptions`（旧版响应可能没有 `counts`），不返回评分或体验文字。`subscribed` 为当前订阅状态，已归档项目返回 `archivedAt`；`recommendationEligible` 为 `!archivedAt && !isAuthor && (isStaff || subscribed)`；`recommendation` 为本人对当前发布版的 `{projectVersionId,comment,expiresAt?}` 或 `null`，取消订阅后仍返回已有记录供撤回。不会返回他人的推荐草稿。 |
 | PUT、DELETE `/likes/:id` | 添加或取消点赞，204。 |
@@ -216,7 +212,7 @@ curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "If-Match: $VERSION" -H '
 
 - **投稿专用令牌（`cw_sub_*`）**：每账号同时最多保留 1 个有效令牌（默认 30 天、最长 90 天，仅存 HMAC-SHA256 哈希；不自动续期）。通过 `Authorization: Bearer cw_sub_...` 调用时，网关 `/api/*` 中间件与底层会话查询双重执行严格白名单：仅放行 `GET /api/v1/me`、`GET /api/v1/me/projects`、`GET /api/v1/me/projects/:id/submissions`、`POST /api/v1/projects`、`GET /api/v1/projects/:id/draft`、`PATCH /api/v1/projects/:id`、`POST /api/v1/projects/:id/versions`、版本文件与画廊读写删、草稿条目删除、`POST /api/v1/projects/:id/versions/:versionId/submit` 及 `POST /api/v1/projects/:id/submissions/:submissionId/withdraw`；其余所有接口（含删除项目/草稿、改可见性/归档、合集、互动、下载、审核与管理、管理令牌自身）一律返回 403 `forbidden`（`details.reason="submission_token_scope"`）。
 - 投稿令牌鉴权始终将有效角色降级为普通 `member`（即使由 `reviewer`/`owner` 签发，也不能访问或修改他人作品；同时保留管理员投稿本人作品的社区资格），且实时校验封禁状态、最新政策同意与自有社区成员资格。
-- **AI Agent 公开只读自更新入口**（均绕过 `WriteBarrier`、`Cache-Control: no-store`、CORS `*`，严禁携带令牌访问）：
+- **AI Agent 公开只读自更新入口**（`Cache-Control: no-store`、CORS `*`，严禁携带令牌访问）：
 
 | 方法和路径（`/api/v1/agent/submission` 下） | 说明 |
 | --- | --- |
@@ -303,7 +299,7 @@ D1 与 R2 不跨服务原子：单次 SELECT 无引用不防止删除瞬间重�
 | GET `/assets/*` | ASSETS 绑定提供的前端静态文件，成功为一年 immutable；未配置或不存在 404。 |
 | GET `/api/v1/public-assets/*` | 仅当前公开发布的 cover/gallery；成功默认最多 60 秒，`stale-if-error=0`，CORS `*`；TTL 可配置，设为 0 或非法值时 no-store。权限不满足或对象缺失 404。 |
 | GET `/api/v1/assets/*` | 公开图片也可读取；私有 cover 对作者、owner 及符合待审条件的 reviewer/owner 可见，私有 gallery 对作者或 owner 可见。成功 `private, no-store`、`Vary: Authorization`，无权或不存在 404。 |
-| GET `/`、`/index.html` | `wrangler.jsonc` `run_worker_first` 显式包含 `"/"` 与 `"/index.html"`；Worker 从 `ASSETS` 获取 HTML 并在配置有效 HTTPS `PUBLIC_ASSETS_BASE_URL` 时将该源追加进 CSP `img-src`。维护屏障关闭时网关仍作为纯读返回首页 HTML，前端根据首页 API 的 `503 maintenance` 显示维护提示。 |
+| GET `/`、`/index.html` | `wrangler.jsonc` `run_worker_first` 显式包含 `"/"` 与 `"/index.html"`；Worker 从 `ASSETS` 获取 HTML 并在配置有效 HTTPS `PUBLIC_ASSETS_BASE_URL` 时将该源追加进 CSP `img-src`。 |
 
 打开嵌入页面与本地安装门禁分离，见 [SillyTavern 宿主协议](host-protocol.md)。服务端 `/projects/:id/acquisitions` 独立校验当前频道、版本及构建令牌，不兼容或未通过客户端构建校验时拒绝且不记获取次数。
 

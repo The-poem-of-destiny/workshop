@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Control staging admission and check migrated public reads without business writes."""
+"""Check migrated public reads or backfill public images on staging."""
 from __future__ import annotations
 
 from collections import Counter
@@ -14,9 +14,8 @@ from urllib.parse import quote, urlencode
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 ORIGIN = "https://workshop-staging.poem-of-destiny.3378469.xyz"
-MAINTENANCE = "/api/v1/maintenance"
+PUBLIC_IMAGES = "/api/v1/maintenance/public-images"
 MAX_JSON_BYTES = 16 * 1024 * 1024
-MAX_OUTSTANDING_TICKETS = 100
 
 
 class ControlError(Exception):
@@ -67,21 +66,16 @@ class Staging:
         self.opener = build_opener(NoRedirect())
         self.counts = Counter()
 
-    def request(self, path, *, action=None, operator=False, payload=None, limit=MAX_JSON_BYTES):
-        require(path.startswith("/api/v1/") and not path.startswith("//")
-                and "#" not in path, "invalid_request_path")
-        images = MAINTENANCE + "/public-images"
-        require(not operator or path in (MAINTENANCE, images), "invalid_operator_target")
-        require(payload is None or (operator and path == images and action is None), "invalid_payload_target")
-        require(action is None or (operator and action in ("close", "open")), "invalid_action")
+    def request(self, path, *, payload=None, limit=MAX_JSON_BYTES):
+        require(path.startswith("/api/v1/") and "#" not in path, "invalid_request_path")
         headers = {"accept": "application/json", "user-agent": "workshop-staging-control/1.0"}
-        if operator:
+        data = None
+        if payload is not None:
+            require(path == PUBLIC_IMAGES and self.token, "invalid_operator_target")
             headers["authorization"] = "Bearer " + self.token
             headers["cache-control"] = "no-cache"
-        data = None
-        if action is not None or payload is not None:
             headers["content-type"] = "application/json"
-            data = json.dumps(payload if action is None else {"action": action}).encode("ascii")
+            data = json.dumps(payload).encode("ascii")
         request = Request(ORIGIN + path, data=data, headers=headers,
                           method="POST" if data is not None else "GET")
         try:
@@ -98,15 +92,16 @@ class Staging:
         except (URLError, TimeoutError, OSError):
             raise ControlError("staging_response_failed") from None
         require(len(body) <= limit, "response_exceeds_expected_size")
-        if operator and (content_length := headers.get("content-length")) is not None:
+        if payload is not None and (content_length := headers.get("content-length")) is not None:
             require(re.fullmatch(r"[0-9]+", content_length) is not None and int(content_length) == len(body),
                     "incomplete_maintenance_response")
         self.counts["requests"] += 1
         self.counts["http_" + str(status)] += 1
         return status, headers, body
 
-    def json(self, path, *, expected=200, code=None, action=None, operator=False, payload=None):
-        status, headers, body = self.request(path, action=action, operator=operator, payload=payload)
+    def json(self, path, *, expected=200, code=None, payload=None):
+        operator = payload is not None
+        status, headers, body = self.request(path, payload=payload)
         require(status == expected, "unexpected_http_status_" + str(status)
                 + "_request_" + str(self.counts["requests"]))
         content_type = headers.get("content-type", "").lower()
@@ -128,29 +123,6 @@ class Staging:
                     "unexpected_rejection_code")
             require("no-store" in headers.get("cache-control", ""), "rejection_must_not_be_cached")
         return payload
-
-    def maintenance(self, action=None):
-        result = self.json(MAINTENANCE, operator=True, action=action)
-        require(type(result.get("closed")) is bool and type(result.get("drained")) is bool
-                and isinstance(result.get("outstanding"), list)
-                and type(result.get("outstandingTruncated")) is bool, "invalid_maintenance_status")
-        outstanding = len(result["outstanding"])
-        require(outstanding <= MAX_OUTSTANDING_TICKETS
-                and result["outstandingTruncated"] == (outstanding == MAX_OUTSTANDING_TICKETS)
-                and result["drained"] == (result["closed"] and outstanding == 0),
-                "inconsistent_maintenance_status")
-        ids = set()
-        for ticket in result["outstanding"]:
-            require(isinstance(ticket, dict) and all(isinstance(ticket.get(key), str) and ticket[key]
-                    for key in ("id", "kind", "startedAt")) and ticket["id"] not in ids,
-                    "invalid_maintenance_ticket")
-            ids.add(ticket["id"])
-        if action == "close":
-            require(result["closed"], "maintenance_close_not_confirmed")
-        if action == "open":
-            require(not result["closed"] and outstanding == 0, "maintenance_open_not_confirmed")
-        return {"closed": result["closed"], "drained": result["drained"],
-                "outstanding_count": outstanding, "outstanding_truncated": result["outstandingTruncated"]}
 
 
 def public(project):
@@ -212,8 +184,6 @@ def smoke(client, preparation, samples):
     versions = {row["id"]: row for row in tables["project_versions"]}
     objects = {row["targetKey"]: row for row in preparation["objects"]}
     require(projects and private, "missing_public_or_private_smoke_candidates")
-    before = client.maintenance()
-    require(not before["closed"], "smoke_requires_explicitly_reopened_staging")
 
     health = client.json("/api/v1/health")
     require(health.get("ok") is True and health.get("service") == "workshop"
@@ -333,9 +303,6 @@ def smoke(client, preparation, samples):
         require(headers.get("access-control-allow-origin") == "*", "public_asset_cors_mismatch")
         verified_bytes += len(body)
 
-    # These are GET-only rejection checks; no ticket, login, draft, or counter is created.
-    status, _, _ = client.request(MAINTENANCE)
-    require(status == 401, "maintenance_missing_auth_not_rejected")
     for path in ("/api/v1/me", "/api/v1/me/projects", "/api/v1/admin/submissions",
                  "/api/v1/projects/" + segment(indexed[0]["id"]) + "/preview/worldbook",
                  "/api/v1/projects/" + segment(indexed[0]["id"]) + "/preview/regex",
@@ -354,14 +321,11 @@ def smoke(client, preparation, samples):
     for asset in private_covers[:samples] + content[:samples]:
         for prefix in ("/api/v1/public-assets/", "/api/v1/assets/"):
             client.json(prefix + quote(asset["r2_key"], safe="/"), expected=404, code="not_found")
-    after = client.maintenance()
-    require(not after["closed"], "maintenance_changed_during_smoke")
     return {"status": "passed", "mode": "smoke", "counts": dict(client.counts),
             "public_projects": len(projects), "private_project_checks": min(samples, len(private)),
             "detail_projects": len(selected), "incomplete_public_indexes": len(incomplete),
             "asset_objects_verified": len(covers), "asset_bytes_verified": verified_bytes,
             "omission_records": len(preparation.get("omissions", [])),
-            "maintenance": after,
             "gaps": ["authenticated_workflows_not_exercised", "content_download_bytes_require_real_login",
                      "role_permissions_not_exercised", "no_business_writes_attempted",
                      "scheduled_rebuilds_not_triggered", "local_worker_runtime_not_exercised"]}
@@ -369,28 +333,20 @@ def smoke(client, preparation, samples):
 
 def run(args):
     try:
-        require(1 <= args.samples <= 10 and 1 <= args.timeout <= 300, "invalid_numeric_option")
-        require(args.mode != "smoke" or args.preparation is not None, "smoke_requires_preparation")
-        require(not args.require_drained or args.mode == "status", "require_drained_needs_status")
-        client = Staging(read_token(args.token_file), args.timeout)
+        require(1 <= args.timeout <= 300, "invalid_numeric_option")
         if args.mode == "smoke":
+            require(1 <= args.samples <= 10, "invalid_numeric_option")
             with args.preparation.open(encoding="utf-8") as source:
                 preparation = json.load(source)
-            result = smoke(client, preparation, args.samples)
-        elif args.mode == "public-images":
-            targets = [{"target": "project", "projectId": project_id} for project_id in args.project_id]
-            require(bool(targets), "public_images_requires_target")
+            result = smoke(Staging(None, args.timeout), preparation, args.samples)
+        else:
+            client = Staging(read_token(args.token_file), args.timeout)
             results = []
-            for target in targets:
-                phases = client.json(MAINTENANCE + "/public-images", operator=True, payload=target)
+            for project_id in args.project_id:
+                target = {"target": "project", "projectId": project_id}
+                phases = client.json(PUBLIC_IMAGES, payload=target)
                 results.append({"target": target, "phases": phases})
             result = {"mode": args.mode, "results": results, "counts": dict(client.counts)}
-        else:
-            maintenance = client.maintenance(None if args.mode == "status" else args.mode)
-            if args.require_drained:
-                require(maintenance["closed"] and maintenance["drained"] and maintenance["outstanding_count"] == 0
-                        and not maintenance["outstanding_truncated"], "maintenance_not_drained")
-            result = {"mode": args.mode, "status": "passed", "maintenance": maintenance, "counts": dict(client.counts)}
         print(json.dumps(result, sort_keys=True))
         return 0
     except ControlError as error:
