@@ -1,26 +1,31 @@
-const TURNSTILE_SCRIPT_SRC = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
-const TOKEN_TTL_MS = 240_000;
-const SCRIPT_TIMEOUT_MS = 10_000;
+import { ApiError, getSessionGeneration, subscribeSessionChange } from "./api-client";
 
-export interface TurnstileConfig {
+const TURNSTILE_SCRIPT_SRC = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+const SCRIPT_TIMEOUT_MS = 45_000;
+
+interface TurnstileConfig {
   enabled: boolean;
   siteKey: string | null;
 }
 
-export interface TurnstileRenderOptions {
+interface TurnstileRenderOptions {
   sitekey: string;
-  theme?: "light" | "dark" | "auto";
-  language?: string;
-  callback?: (token: string) => void;
-  "error-callback"?: (code?: string) => void;
-  "expired-callback"?: () => void;
-  "before-interactive-callback"?: () => void;
+  theme: "dark";
+  language: string;
+  size: "flexible" | "compact";
+  callback: (token: string) => void;
+  "error-callback": (code: string) => void;
+  "expired-callback": () => void;
+  "timeout-callback": () => void;
+  "unsupported-callback": () => void;
+  "before-interactive-callback": () => void;
+  "after-interactive-callback": () => void;
 }
 
 export interface TurnstileApi {
+  ready?: (callback: () => void) => void;
   render: (container: HTMLElement, options: TurnstileRenderOptions) => string;
   remove: (widgetId: string) => void;
-  reset: (widgetId?: string) => void;
 }
 
 declare global {
@@ -29,12 +34,12 @@ declare global {
   }
 }
 
-let configPromise: Promise<TurnstileConfig> | null = null;
-let scriptPromise: Promise<TurnstileApi> | null = null;
-let cachedToken: { value: string; expiresAt: number } | null = null;
-let prefetchActive = false;
+let configLoad: { promise: Promise<TurnstileConfig>; controller: AbortController } | null = null;
+let scriptLoad: { promise: Promise<TurnstileApi>; controller: AbortController } | null = null;
+let scriptReady = false;
+let scriptInjected = false;
 
-type InteractiveRequester = (siteKey: string, signal?: AbortSignal) => Promise<string>;
+type InteractiveRequester = (signal: AbortSignal) => Promise<string>;
 let interactiveRequester: InteractiveRequester | null = null;
 
 export function registerTurnstileInteractiveRequester(requester: InteractiveRequester | null): void {
@@ -42,172 +47,205 @@ export function registerTurnstileInteractiveRequester(requester: InteractiveRequ
 }
 
 export function loadTurnstileConfig(): Promise<TurnstileConfig> {
-  if (!configPromise) {
-    configPromise = fetch("/api/v1/turnstile/config", { credentials: "omit", headers: { accept: "application/json" } })
+  if (!configLoad) {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 15_000);
+    const promise = fetch("/api/v1/turnstile/config", {
+      credentials: "omit",
+      cache: "no-store",
+      headers: { accept: "application/json" },
+      signal: controller.signal,
+    })
       .then(async (res) => {
-        if (!res.ok) {
-          configPromise = null;
-          return { enabled: false, siteKey: null };
-        }
+        if (!res.ok) throw new Error();
         const data = (await res.json()) as { enabled?: unknown; siteKey?: unknown };
-        return {
-          enabled: data.enabled === true && typeof data.siteKey === "string" && data.siteKey.length > 0,
-          siteKey: typeof data.siteKey === "string" && data.siteKey.length > 0 ? data.siteKey : null,
-        };
+        if (data.enabled === false) return { enabled: false, siteKey: null };
+        if (data.enabled !== true || typeof data.siteKey !== "string" || !data.siteKey) throw new Error();
+        return { enabled: true, siteKey: data.siteKey };
       })
       .catch(() => {
-        configPromise = null;
-        return { enabled: false, siteKey: null };
+        throw new Error("暂时无法获取安全验证配置，请重试。");
+      })
+      .finally(() => {
+        window.clearTimeout(timer);
+        if (configLoad?.controller === controller) configLoad = null;
       });
+    configLoad = { promise, controller };
   }
-  return configPromise;
+  return configLoad.promise;
 }
 
-export function loadTurnstileScript(): Promise<TurnstileApi> {
-  if (typeof window === "undefined") {
-    return Promise.reject(new Error("当前环境无法加载人机验证组件。"));
-  }
-  if (window.turnstile) return Promise.resolve(window.turnstile);
-  if (scriptPromise) return scriptPromise;
-
-  scriptPromise = new Promise<TurnstileApi>((resolve, reject) => {
-    const existing = document.querySelector<HTMLScriptElement>(`script[src="${TURNSTILE_SCRIPT_SRC}"]`);
-    const timer = window.setTimeout(() => {
-      scriptPromise = null;
-      reject(new Error("人机验证组件加载超时，请检查代理或临时关闭广告拦截后重试。"));
-    }, SCRIPT_TIMEOUT_MS);
-
-    const onReady = () => {
-      window.clearTimeout(timer);
-      if (window.turnstile) {
-        resolve(window.turnstile);
-      } else {
-        scriptPromise = null;
-        reject(new Error("人机验证组件未能初始化，请检查网络或广告拦截规则后重试。"));
-      }
-    };
-
-    const onError = () => {
-      window.clearTimeout(timer);
-      scriptPromise = null;
-      reject(new Error("人机验证组件加载失败，请检查代理或放行 challenges.cloudflare.com 后重试。"));
-    };
-
-    if (existing) {
-      existing.addEventListener("load", onReady, { once: true });
-      existing.addEventListener("error", onError, { once: true });
-      return;
-    }
-
+function injectScript(signal: AbortSignal): Promise<TurnstileApi> {
+  return new Promise((resolve, reject) => {
     const script = document.createElement("script");
     script.src = TURNSTILE_SCRIPT_SRC;
     script.async = true;
-    script.defer = true;
-    script.addEventListener("load", onReady, { once: true });
+    let settled = false;
+    const finish = (api?: TurnstileApi, error?: Error) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      signal.removeEventListener("abort", onAbort);
+      script.removeEventListener("load", onLoad);
+      script.removeEventListener("error", onError);
+      if (api) resolve(api);
+      else {
+        script.remove();
+        reject(error);
+      }
+    };
+    const onAbort = () => finish(undefined, new Error("已重新加载验证组件。"));
+    const onError = () => finish(undefined, new Error("暂时无法连接验证服务，请重试。"));
+    const onLoad = () => {
+      const api = window.turnstile;
+      if (!api) return onError();
+      try {
+        if (api.ready) api.ready(() => finish(api));
+        else finish(api);
+      } catch {
+        onError();
+      }
+    };
+    const timer = window.setTimeout(onError, SCRIPT_TIMEOUT_MS);
+    if (signal.aborted) return onAbort();
+    signal.addEventListener("abort", onAbort, { once: true });
+    script.addEventListener("load", onLoad, { once: true });
     script.addEventListener("error", onError, { once: true });
     document.head.appendChild(script);
   });
-
-  return scriptPromise;
 }
 
-function consumeCachedToken(): string | null {
-  if (!cachedToken) return null;
-  const current = cachedToken;
-  cachedToken = null;
-  return current.expiresAt > Date.now() ? current.value : null;
+export function loadTurnstileScript(): Promise<TurnstileApi> {
+  if (scriptLoad) return scriptLoad.promise;
+  if (!scriptInjected && window.turnstile) return Promise.resolve(window.turnstile);
+  scriptInjected = true;
+
+  const controller = new AbortController();
+  const promise = injectScript(controller.signal)
+    .catch((error) => {
+      if (controller.signal.aborted) throw error;
+      return injectScript(controller.signal);
+    })
+    .then((api) => {
+      if (scriptLoad?.controller === controller) scriptReady = true;
+      return api;
+    })
+    .catch((error) => {
+      if (scriptLoad?.controller === controller) scriptLoad = null;
+      throw error;
+    });
+  scriptLoad = { promise, controller };
+  return promise;
 }
 
-export function clearCachedTurnstileToken(): void {
-  cachedToken = null;
+export function restartTurnstileLoad(): void {
+  configLoad?.controller.abort();
+  configLoad = null;
+  // A loaded API is reusable; only a pending or failed script needs another network load.
+  if (scriptReady) return;
+  scriptLoad?.controller.abort();
+  scriptLoad = null;
 }
 
-export async function prefetchTurnstileToken(): Promise<void> {
-  if (typeof window === "undefined" || prefetchActive) return;
-  if (cachedToken && cachedToken.expiresAt > Date.now() + 30_000) return;
+export async function prefetchTurnstileScript(): Promise<void> {
+  try {
+    const config = await loadTurnstileConfig();
+    if (config.enabled) await loadTurnstileScript();
+  } catch {
+    // Prewarming must never block reading the detail page.
+  }
+}
 
-  const config = await loadTurnstileConfig();
-  if (!config.enabled || !config.siteKey) return;
+function requiresTurnstile(error: unknown): boolean {
+  return error instanceof ApiError && error.code === "turnstile_required";
+}
 
-  prefetchActive = true;
-  let host: HTMLDivElement | null = null;
-  let widgetId: string | null = null;
-  let apiRef: TurnstileApi | null = null;
-  let timeoutId = 0;
+// The leader alone submits a fresh token. Concurrent requests wait for that
+// submission and then use their own ordinary server-authorized request.
+let verification: { generation: number; done: Promise<void> } | null = null;
+let verificationRevision = 0;
 
-  const cleanup = () => {
-    window.clearTimeout(timeoutId);
-    if (apiRef && widgetId) {
+function waitForVerification(done: Promise<void>, signal?: AbortSignal): Promise<void> {
+  if (!signal) return done;
+  return new Promise((resolve, reject) => {
+    const abort = () => reject(signal.reason);
+    if (signal.aborted) return abort();
+    signal.addEventListener("abort", abort, { once: true });
+    void done.then(resolve, reject).finally(() => signal.removeEventListener("abort", abort));
+  });
+}
+
+export async function withTurnstileHeader<T>(
+  run: (headers: Record<string, string>) => Promise<T>,
+  signal?: AbortSignal,
+): Promise<T> {
+  const generation = getSessionGeneration();
+  const revision = verificationRevision;
+  const checkCurrent = () => {
+    signal?.throwIfAborted();
+    if (generation !== getSessionGeneration()) throw new Error("登录状态已变化，请重新操作。");
+  };
+  checkCurrent();
+  try {
+    return await run({});
+  } catch (error) {
+    if (!requiresTurnstile(error)) throw error;
+  }
+  checkCurrent();
+  // A sibling may have established the pass while this request was in flight.
+  if (revision !== verificationRevision) {
+    try {
+      return await run({});
+    } catch (error) {
+      if (!requiresTurnstile(error)) throw error;
+    }
+    checkCurrent();
+  }
+
+  if (verification?.generation === generation) {
+    await waitForVerification(verification.done, signal);
+    checkCurrent();
+    return run({});
+  }
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  signal?.addEventListener("abort", abort, { once: true });
+  const unsubscribe = subscribeSessionChange(abort);
+  const verifiedRequest = async () => {
+    if (!interactiveRequester) throw new Error("安全验证界面尚未就绪，请重试。");
+    for (let attempt = 0; ; attempt++) {
+      checkCurrent();
+      const token = await interactiveRequester(controller.signal);
+      checkCurrent();
       try {
-        apiRef.remove(widgetId);
-      } catch {
-        /* ignore */
+        return await run({ "x-turnstile-token": token });
+      } catch (error) {
+        if (attempt >= 1 || !requiresTurnstile(error)) throw error;
       }
     }
-    if (host?.parentNode) host.parentNode.removeChild(host);
-    prefetchActive = false;
   };
-
+  const result = verifiedRequest();
+  const done = result.then(
+    () => {
+      verificationRevision++;
+    },
+    (error) => {
+      // Business rejections can occur after the server accepted the challenge;
+      // let followers consult the server rather than copying the leader's error.
+      if (error instanceof ApiError && !requiresTurnstile(error) && error.status < 500) {
+        verificationRevision++;
+        return;
+      }
+      throw error;
+    },
+  );
+  void done.catch(() => {});
+  verification = { generation, done };
   try {
-    const turnstile = await loadTurnstileScript();
-    apiRef = turnstile;
-    host = document.createElement("div");
-    host.setAttribute("aria-hidden", "true");
-    host.style.position = "fixed";
-    host.style.left = "-9999px";
-    host.style.top = "-9999px";
-    host.style.width = "1px";
-    host.style.height = "1px";
-    host.style.overflow = "hidden";
-    host.style.opacity = "0";
-    host.style.pointerEvents = "none";
-    document.body.appendChild(host);
-
-    timeoutId = window.setTimeout(cleanup, 12_000);
-    widgetId = turnstile.render(host, {
-      sitekey: config.siteKey,
-      theme: "dark",
-      language: "zh-CN",
-      callback: (value) => {
-        cachedToken = { value, expiresAt: Date.now() + TOKEN_TTL_MS };
-        cleanup();
-      },
-      "before-interactive-callback": () => {
-        // Cloudflare 需要用户手动点选时，静默结束预取，等用户真正触发操作时再弹窗
-        cleanup();
-      },
-      "error-callback": () => {
-        cleanup();
-      },
-      "expired-callback": () => {
-        cleanup();
-      },
-    });
-  } catch {
-    cleanup();
+    return await result;
+  } finally {
+    signal?.removeEventListener("abort", abort);
+    unsubscribe();
+    if (verification?.done === done) verification = null;
   }
-}
-
-export async function acquireTurnstileToken(forceInteractive = false, signal?: AbortSignal): Promise<string | null> {
-  signal?.throwIfAborted();
-  const config = await loadTurnstileConfig();
-  signal?.throwIfAborted();
-  if (!config.enabled || !config.siteKey) return null;
-
-  if (!forceInteractive) {
-    const prefetched = consumeCachedToken();
-    if (prefetched) {
-      void prefetchTurnstileToken();
-      return prefetched;
-    }
-  } else {
-    clearCachedTurnstileToken();
-  }
-
-  if (!interactiveRequester) {
-    throw new Error("人机验证组件尚未就绪，请刷新页面后重试。");
-  }
-  const token = await interactiveRequester(config.siteKey, signal);
-  void prefetchTurnstileToken();
-  return token;
 }

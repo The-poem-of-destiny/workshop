@@ -83,7 +83,7 @@ import {
   withErrorPrefix,
 } from "./lib/api-client";
 import { newId } from "./lib/newId";
-import { acquireTurnstileToken } from "./lib/turnstile";
+import { withTurnstileHeader } from "./lib/turnstile";
 
 export type {
   AdminAuditEvent,
@@ -150,32 +150,6 @@ export type AcquisitionPayload = AcquisitionResponse;
 export type AdminSubmissionListItem = AdminSubmissionListResponse["items"][number];
 
 const encode = encodeURIComponent;
-
-async function withTurnstileHeader<T>(
-  run: (turnstileHeaders: Record<string, string>) => Promise<T>,
-  signal?: AbortSignal,
-): Promise<T> {
-  try {
-    return await run({});
-  } catch (error) {
-    if (!(error instanceof ApiError && error.code === "turnstile_required")) throw error;
-    const silentToken = await acquireTurnstileToken(false, signal);
-    signal?.throwIfAborted();
-    if (silentToken) {
-      try {
-        return await run({ "x-turnstile-token": silentToken });
-      } catch (retryError) {
-        if (!(retryError instanceof ApiError && retryError.code === "turnstile_required")) throw retryError;
-      }
-    }
-    const interactiveToken = await acquireTurnstileToken(true, signal);
-    signal?.throwIfAborted();
-    if (interactiveToken) {
-      return await run({ "x-turnstile-token": interactiveToken });
-    }
-    throw error;
-  }
-}
 
 // A confirmed write needs a network read, without bypassing the Worker's shared cache.
 async function readPublicSnapshot<T>(
@@ -272,15 +246,20 @@ export const api = {
     return raw;
   },
   project: (id: string) => requestJson<ProjectDetail>(`/api/v1/projects/${encode(id)}`, {}, true),
-  projectVariablePreview: (id: string) =>
-    withTurnstileHeader((headers) =>
-      requestJson<ProjectVariablePreview>(`/api/v1/projects/${encode(id)}/preview/variables`, { headers }),
+  projectVariablePreview: (id: string, signal?: AbortSignal) =>
+    withTurnstileHeader(
+      (headers) =>
+        requestJson<ProjectVariablePreview>(`/api/v1/projects/${encode(id)}/preview/variables`, { headers, signal }),
+      signal,
     ),
-  projectPreview: (id: string, kind: ProjectPreviewKind) =>
-    withTurnstileHeader((turnstileHeaders) =>
-      requestJson<ProjectPreview>(`/api/v1/projects/${encode(id)}/preview/${encode(kind)}`, {
-        headers: turnstileHeaders,
-      }),
+  projectPreview: (id: string, kind: ProjectPreviewKind, signal?: AbortSignal) =>
+    withTurnstileHeader(
+      (turnstileHeaders) =>
+        requestJson<ProjectPreview>(`/api/v1/projects/${encode(id)}/preview/${encode(kind)}`, {
+          headers: turnstileHeaders,
+          signal,
+        }),
+      signal,
     ),
   projectGallery: (id: string) => requestJson<ProjectGalleryResponse>(`/api/v1/projects/${encode(id)}/gallery`),
   galleryImage: requestBlob,

@@ -70,7 +70,17 @@ export async function verifyTurnstileRequest(
     }
     const payload: unknown = await response.json();
     if (!payload || typeof payload !== "object") return { ok: false, reason: "unavailable" };
-    if ((payload as { success?: unknown }).success !== true) return { ok: false, reason: "invalid" };
+    const result = payload as { success?: unknown; "error-codes"?: unknown };
+    if (result.success !== true) {
+      const errors = result["error-codes"];
+      const unavailable =
+        typeof result.success !== "boolean" ||
+        (Array.isArray(errors) &&
+          errors.some((code) =>
+            ["internal-error", "missing-input-secret", "invalid-input-secret", "bad-request"].includes(code),
+          ));
+      return { ok: false, reason: unavailable ? "unavailable" : "invalid" };
+    }
     if (sessionTokenStr && client) {
       try {
         await client.identityGrantTurnstilePass(sessionTokenStr);

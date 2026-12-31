@@ -22,7 +22,12 @@ async function requireProtectedProjectAccess(
       return { ok: false, response: jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE) };
     }
     const verified = await verifyTurnstileRequest(c, token);
-    if (!verified.ok) return { ok: false, response: jsonError(c, "turnstile_required", TURNSTILE_REQUIRED_MESSAGE) };
+    if (!verified.ok) {
+      if (verified.reason === "unavailable") {
+        return { ok: false, response: jsonError(c, "turnstile_unavailable", "安全验证服务暂不可用，请稍后重试。") };
+      }
+      return { ok: false, response: jsonError(c, "turnstile_required", TURNSTILE_REQUIRED_MESSAGE) };
+    }
   }
   return { ok: true, token };
 }

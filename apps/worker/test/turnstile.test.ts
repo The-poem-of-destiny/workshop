@@ -358,6 +358,21 @@ describe("Turnstile auth ordering across preview, acquisitions, and downloads", 
     expect(siteverify).toHaveBeenCalledTimes(0);
     expect((await readSessionPass(sessionHash))?.last_seen_at).toBe(staleLastSeen);
   });
+
+  it("returns service unavailable without granting access when Siteverify cannot process the challenge", async () => {
+    const sessionHash = await seedUserWithSession({ userId: "u-service", token: "service-session-tok" });
+    const clientHeaders = await seedPublishedProject("u-service");
+    stubSiteverify(() => Response.json({ success: false, "error-codes": ["internal-error"] }));
+    for (const route of protectedRequests(clientHeaders, {
+      authorization: "Bearer service-session-tok",
+      "x-turnstile-token": "synthetic-token",
+    })) {
+      const response = await route.request();
+      expect(response.status, route.label).toBe(503);
+      expect(await response.json(), route.label).toMatchObject({ error: { code: "turnstile_unavailable" } });
+    }
+    expect(await readSessionPass(sessionHash)).toMatchObject({ turnstile_pass_remaining: 0 });
+  });
 });
 
 describe("Real D1 Turnstile pass lifecycle", () => {

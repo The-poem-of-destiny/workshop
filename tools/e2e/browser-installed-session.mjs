@@ -432,6 +432,69 @@ export async function runInstalledDialogScrollCheck({ api, base, browser, observ
 }
 
 export async function runInstalledCopyCheck({ base, browser, observePage, check, screenshot }, project) {
+  await check(
+    "a failed challenge script can be reloaded inside the mobile host without reopening the workshop",
+    async () => {
+      const page = await browser.newPage({ viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true });
+      try {
+        await observePage(page);
+        await page.addInitScript((token) => localStorage.setItem("cw_session_token", token), tokens.member);
+        await page.route(`${base}/verification-recovery`, (route) =>
+          route.fulfill({ contentType: "text/html; charset=utf-8", body: embeddedHost(base, "other") }),
+        );
+        await page.route("**/api/v1/turnstile/config", (route) =>
+          route.fulfill({ json: { enabled: true, siteKey: "local-fixture" } }),
+        );
+        let connected = false;
+        await page.route("https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit", (route) =>
+          connected
+            ? route.fulfill({
+                contentType: "application/javascript",
+                body: `window.turnstile = {
+                render(container, options) {
+                  const button = document.createElement("button");
+                  button.textContent = "模拟安全验证";
+                  button.dataset.fixture = "";
+                  button.onclick = () => options.callback("local-fixture-token");
+                  container.replaceChildren(button);
+                  return "test-widget";
+                },
+                remove() { document.querySelector("button[data-fixture]")?.remove(); }
+              };`,
+              })
+            : route.abort("failed"),
+        );
+        let accepted = false;
+        await page.route(`**/api/v1/projects/${project.id}/preview/**`, (route) => {
+          if (route.request().headers()["x-turnstile-token"] === "local-fixture-token") accepted = true;
+          return accepted
+            ? route.continue()
+            : route.fulfill({ status: 403, json: { error: { code: "turnstile_required", message: "验证" } } });
+        });
+        await page.goto(`${base}/verification-recovery`);
+        const site = page.frameLocator("iframe");
+        await site.getByRole("button", { name: /账号菜单/ }).waitFor();
+        await site
+          .getByRole("region", { name: "作品目录" })
+          .getByRole("button", { name: project.title, exact: true })
+          .click();
+        await site.getByRole("button", { name: "打开内容预览窗口" }).click();
+        const challenge = site.getByRole("dialog", { name: "安全验证" });
+        const retry = challenge.getByRole("button", { name: "重试", exact: true });
+        await retry.waitFor();
+        await screenshot(page, "turnstile-recovery-mobile");
+        connected = true;
+        await retry.click();
+        await challenge.getByRole("button", { name: "模拟安全验证" }).click();
+        await challenge.waitFor({ state: "detached" });
+        await site.locator(".preview-modal").getByRole("listbox").getByRole("option").first().waitFor();
+        assert(accepted, "the original preview completed through a fresh validation");
+      } finally {
+        await closePage(page);
+      }
+    },
+  );
+
   await check("disconnecting the host dismisses the active installation challenge", async () => {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
     try {

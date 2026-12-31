@@ -134,6 +134,7 @@ function fallbackByStatusOrCode(status: number, code: string | null): string {
   if (code === "payload_too_large" || status === 413) return "上传文件超过大小限制。";
   if (code === "unsupported_media_type" || status === 415) return "文件格式不支持。";
   if (code === "unauthorized" || status === 401) return "登录已失效，请重新登录。";
+  if (code === "turnstile_unavailable") return "安全验证服务暂不可用，请稍后重试。";
   if (code === "turnstile_required") return "请先完成人机验证后再继续。";
   if (code === "account_banned") return "您的账号已被封禁，仅可查看并删除自己已创建的项目或退出登录。";
   if (code === "forbidden" || status === 403) return "当前账号无权执行此操作。";

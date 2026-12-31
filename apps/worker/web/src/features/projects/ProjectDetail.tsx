@@ -35,7 +35,7 @@ import {
 } from "../../components/ui/dialog";
 import { LoadErrorPanel } from "../../components/ui/error-state";
 import { Markdown } from "../../lib/markdown";
-import { prefetchTurnstileToken } from "../../lib/turnstile";
+import { prefetchTurnstileScript } from "../../lib/turnstile";
 import { ManualContentProjectEntry } from "../installed/ManualContent";
 import {
   canInstallToNewLocation,
@@ -426,7 +426,7 @@ export function ProjectDetail({
 
   useEffect(() => {
     if (loggedIn) {
-      void prefetchTurnstileToken();
+      void prefetchTurnstileScript();
     }
   }, [loggedIn]);
 

@@ -36,6 +36,7 @@ export const errorCodeSchema = z.enum([
   "maintenance",
   "upgrade_required",
   "turnstile_required",
+  "turnstile_unavailable",
   "internal",
 ]);
 
@@ -65,6 +66,7 @@ export const ERROR_STATUS: Record<ErrorCode, number> = {
   maintenance: 503,
   upgrade_required: 426,
   turnstile_required: 403,
+  turnstile_unavailable: 503,
   internal: 500,
 };
 
