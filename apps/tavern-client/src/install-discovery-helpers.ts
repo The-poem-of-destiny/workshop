@@ -12,6 +12,7 @@ import {
   copy,
   differences,
   type Group,
+  identity,
   isBookHistory,
   MANIFEST,
   type RecordSet,
@@ -24,7 +25,7 @@ import {
   startDifferences,
 } from "./install-model.js";
 import { inspectExternalPackContainer, isPlainRecord } from "./pack-host.js";
-import { isIndex, stripEntryIdentity } from "./workshop-yaml.js";
+import { isIndex, stripCanonicalEntryContent } from "./workshop-yaml.js";
 
 export function startInstanceId(projectId: string, character: string) {
   return `unrecorded:start:${encodeURIComponent(projectId)}:${encodeURIComponent(character)}`;
@@ -503,16 +504,66 @@ export function createTimeSlicer(options?: DiscoverOptions): () => Promise<void>
   };
 }
 
-export function createRowTokenEstimator(): (row: Row) => WorldbookRowTokenContribution {
-  const cache = new Map<Row, WorldbookRowTokenContribution>();
-  return (row: Row): WorldbookRowTokenContribution => {
+export function readTokenIdentity(row: Row) {
+  try {
+    return identity(row);
+  } catch {
+    // Unreadable metadata can't match an annotation, but still contributes static tokens.
+    return null;
+  }
+}
+
+function tokenContent(row: Row) {
+  return typeof row.content === "string" ? stripCanonicalEntryContent(row.content) : "";
+}
+
+export function estimateRowTokens(row: Row) {
+  const content = tokenContent(row);
+  return { ...estimateWorldbookRowTokenContribution(row, content), contentHash: fnv1aHex(content) };
+}
+
+export function createRowTokenEstimator() {
+  const cache = new Map<Row, ReturnType<typeof estimateRowTokens>>();
+  return (row: Row) => {
     let contribution = cache.get(row);
     if (!contribution) {
-      const content = typeof row.content === "string" ? stripEntryIdentity(row.content) : "";
-      contribution = estimateWorldbookRowTokenContribution(row, content);
+      contribution = estimateRowTokens(row);
       cache.set(row, contribution);
     }
     return contribution;
+  };
+}
+
+export function scannedInstance(
+  { instance, book, comparison }: Group,
+  entryKeys: ReadonlyMap<Row, string>,
+  getRowContribution: typeof estimateRowTokens,
+) {
+  if (!book.length) return instance;
+  const originals = new Map<string, Row | null>();
+  for (const row of comparison?.baseline.book ?? []) {
+    const id = readTokenIdentity(row);
+    if (id?.projectId === instance.projectId && id.version === instance.version)
+      originals.set(id.key, originals.has(id.key) ? null : row);
+  }
+  const tokenEntries = book.map((row) => {
+    const entryKey = entryKeys.get(row)!;
+    const original = originals.get(entryKey);
+    const { bucket, tokens, isPureDynamic, contentHash } = getRowContribution(row);
+    return {
+      entryKey,
+      enabled: bucket !== "disabled",
+      staticTokens: tokens,
+      isPureDynamic,
+      contentHash,
+      contentMatches: !!original && (original.content === row.content || tokenContent(original) === tokenContent(row)),
+    };
+  });
+  // A migration can persist group.instance. Keep live row data on the scan response alone.
+  return {
+    ...instance,
+    tokenEntries,
+    worldbookUnchanged: comparison?.changes.every((change) => change.kind !== "worldbook"),
   };
 }
 

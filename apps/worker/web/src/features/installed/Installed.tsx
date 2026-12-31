@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { DiagnosticDetails } from "../../components/ui/diagnostic-details";
+import { formatTokenCount } from "../../lib/token-format";
 import { AmbiguousRepairDialog, AmbiguousRepairSection, ScanWriteReceipt } from "./AmbiguousRepairSection";
 import { BatchTaskDialog, useBatchTask } from "./BatchResults";
 import type { BatchOperationProgress, BatchOperationSummary } from "./batchQueue";
@@ -21,7 +22,6 @@ import { InstalledRow } from "./InstalledRow";
 import { InstalledTokenOverview } from "./InstalledTokenOverview";
 import {
   countInstalledFilters,
-  formatTokenCount,
   type InstalledFilterKey,
   type InstalledItem,
   type InstalledSortKey,

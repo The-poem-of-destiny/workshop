@@ -2,14 +2,13 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 import { api, getSessionGeneration, type ProjectSummary, subscribeSessionChange } from "../../api";
 import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
 import {
-  hasUsableAuthorTokenEstimate,
   readAuthorTokenEstimateCache,
   resolveInstanceAuthorTokenEstimate,
   writeCachedAuthorTokenEstimates,
 } from "./authorTokenEstimateCache";
 import type { InstalledItem } from "./Installed";
 import type { HostContext } from "./useHostConnection";
-import { hasPublishedUpdate, isInstalledVersionCurrent } from "./version-match";
+import { hasPublishedUpdate } from "./version-match";
 
 const EMPTY_INSTANCES: InstalledItem["instance"][] = [];
 
@@ -91,35 +90,13 @@ export function useInstalledProjects(context: InstalledProjectsOptions, enabled:
     });
   }, [instances, installedProjects, installedFailed]);
   useEffect(() => {
-    const updates: Array<{
-      projectId: string;
-      version: string;
-      estimate: InstalledItem["authorTokenEstimate"];
-    }> = [];
-    for (const instance of instances) {
-      if (hasUsableAuthorTokenEstimate(instance.authorTokenEstimate)) {
-        updates.push({
-          projectId: instance.projectId,
-          version: instance.version,
-          estimate: instance.authorTokenEstimate,
-        });
-        continue;
-      }
-      const project = installedProjects[instance.projectId];
-      if (
-        project &&
-        isInstalledVersionCurrent(instance, project) &&
-        hasUsableAuthorTokenEstimate(project.authorTokenEstimate)
-      ) {
-        updates.push({
-          projectId: instance.projectId,
-          version: instance.version,
-          estimate: project.authorTokenEstimate,
-        });
-      }
-    }
+    const updates = installedItems.flatMap(({ instance, project, authorTokenEstimate }) =>
+      project?.publishedVersionId === instance.version && project.authorTokenEstimate !== undefined
+        ? [{ projectId: instance.projectId, version: instance.version, estimate: authorTokenEstimate }]
+        : [],
+    );
     writeCachedAuthorTokenEstimates(updates);
-  }, [instances, installedProjects]);
+  }, [installedItems]);
   const installedPending = installedItems.some((item) => item.project === undefined && !item.failed);
   const installedUpdateCount =
     installedPending || Object.keys(installedFailed).length > 0

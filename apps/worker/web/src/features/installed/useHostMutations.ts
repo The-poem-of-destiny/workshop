@@ -1,5 +1,5 @@
 import type { InstallInstance, InstallIntent } from "@workshop/contracts";
-import type { ConflictProjectRequirements } from "@workshop/domain";
+import { type ConflictProjectRequirements, projectAuthorTokenEstimateSummary } from "@workshop/domain";
 import { useEffect, useRef, useState } from "react";
 import {
   ApiError,
@@ -95,7 +95,7 @@ async function fetchProjectFiles(
       description: project.description ?? null,
       author: { id: project.author.id, name: project.author.name },
       versionLabel: project.versionLabel ?? null,
-      authorTokenEstimate,
+      authorTokenEstimate: projectAuthorTokenEstimateSummary(authorTokenEstimate),
       ...(payload.project.conflicts?.length ? { conflicts: payload.project.conflicts } : {}),
     },
     files,

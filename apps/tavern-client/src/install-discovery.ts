@@ -24,6 +24,7 @@ import {
   rankDuplicateBookGroup,
   regexRowDisplayName,
   type Suspect,
+  scannedInstance,
   summarizeScanTokens,
   YIELD_CHECK_STRIDE,
 } from "./install-discovery-helpers.js";
@@ -777,6 +778,7 @@ function inspectWorldbookEntry(
   index: number,
   add: ReturnType<typeof instanceAssembler>,
   suspect: Suspect,
+  entryKeys: Map<Row, string>,
 ) {
   const rowLabel = bookRowDisplayName(row, index);
   const displayBook = bookDisplayName(name);
@@ -797,7 +799,10 @@ function inspectWorldbookEntry(
       });
       if (ownership.kind === "cross_project_conflict") return;
     }
-    if (id) add(row, id, { worldbook: name, character: null }, "book");
+    if (id) {
+      entryKeys.set(row, id.key);
+      add(row, id, { worldbook: name, character: null }, "book");
+    }
   } catch (error) {
     const ownership = classifyWorldbookRow(row);
     const attributedProjectId = ownership.kind === "owned" ? ownership.projectId : undefined;
@@ -890,6 +895,7 @@ export async function discover(
   const { books, character, records } = snapshot;
   const maybeYield = createTimeSlicer(options);
   const getRowContribution = createRowTokenEstimator();
+  const entryKeys = new Map<Row, string>();
   const ambiguous: InstallAmbiguousItem[] = [];
   const groups = new Map<string, Group>();
   const ambiguousBooks = new Set<string>();
@@ -939,7 +945,7 @@ export async function discover(
     }
     for (const [index, row] of rows.entries()) {
       if (isIndex(row) || String(row.content ?? "").startsWith(MANIFEST)) continue;
-      inspectWorldbookEntry(name, row, index, add, suspect);
+      inspectWorldbookEntry(name, row, index, add, suspect, entryKeys);
       if ((index + 1) % YIELD_CHECK_STRIDE === 0) await maybeYield();
     }
     await maybeYield();
@@ -964,8 +970,10 @@ export async function discover(
   );
   const validGroups = [...groups.values()].filter((g) => !g.invalid);
   const comparisonCache = options?.comparisonCache;
+  const instances: InstallScan["instances"] = [];
   for (const group of validGroups) {
     compareGroup(group, snapshot, comparisons?.get(group.instance.instanceId), comparisonCache);
+    instances.push(scannedInstance(group, entryKeys, getRowContribution));
     await maybeYield();
   }
   const tokenSummary = await summarizeScanTokens(books, validGroups, getRowContribution, maybeYield);
@@ -979,7 +987,7 @@ export async function discover(
     legacyRegexRecords: regexAssigned.legacyRegexRecords,
     repairTargets,
     scan: {
-      instances: validGroups.map((g) => g.instance),
+      instances,
       scope: {
         worldbooks: snapshot.names,
         character,

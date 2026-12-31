@@ -1,10 +1,11 @@
-import type { AuthorTokenEstimateContract, InstallInstance, TokenRangeContract } from "@workshop/contracts";
+import type { AuthorTokenEstimateContract, InstallInstance } from "@workshop/contracts";
 import { parseAuthorTokenEstimate, projectAuthorTokenEstimateSummary } from "@workshop/domain";
-import type { ProjectSummary } from "../../api";
+import type { ProjectBatchResponse } from "../../api";
 import { isInstalledVersionCurrent } from "./version-match";
 
 const CACHE_STORAGE_KEY = "cw_author_token_estimates_v1";
 const MAX_CACHE_ENTRIES = 500;
+const MAX_CACHE_CHARS = 500_000;
 
 interface StoredCachePayload {
   schemaVersion: 1;
@@ -15,30 +16,6 @@ export type AuthorTokenEstimateCacheMap = Record<string, AuthorTokenEstimateCont
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
-}
-
-// Installed-list stats and localStorage cache only consume top-level `constant`/`peak` summary
-// ranges; validate with the authoritative parser first and explicitly drop per-entry `entries`.
-function normalizeAuthorTokenEstimate(value: unknown): AuthorTokenEstimateContract | null {
-  return projectAuthorTokenEstimateSummary(parseAuthorTokenEstimate(value));
-}
-
-function sameRange(a?: TokenRangeContract, b?: TokenRangeContract): boolean {
-  if (!a && !b) return true;
-  if (!a || !b) return false;
-  return a.min === b.min && a.max === b.max;
-}
-
-function sameAuthorEstimate(a?: AuthorTokenEstimateContract, b?: AuthorTokenEstimateContract): boolean {
-  if (!a && !b) return true;
-  if (!a || !b) return false;
-  return sameRange(a.constant, b.constant) && sameRange(a.peak, b.peak);
-}
-
-export function hasUsableAuthorTokenEstimate(
-  estimate: AuthorTokenEstimateContract | null | undefined,
-): estimate is AuthorTokenEstimateContract {
-  return Boolean(estimate && (estimate.constant || estimate.peak));
 }
 
 function cacheKey(projectId: string, version: string): string {
@@ -55,7 +32,7 @@ export function readAuthorTokenEstimateCache(storage?: Pick<Storage, "getItem"> 
     if (!isRecord(parsed) || parsed.schemaVersion !== 1 || !isRecord(parsed.items)) return {};
     const result: AuthorTokenEstimateCacheMap = {};
     for (const [key, value] of Object.entries(parsed.items)) {
-      const normalized = normalizeAuthorTokenEstimate(value);
+      const normalized = parseAuthorTokenEstimate(value);
       if (normalized) result[key] = normalized;
     }
     return result;
@@ -68,12 +45,14 @@ function writeCacheStore(items: AuthorTokenEstimateCacheMap, storage?: Pick<Stor
   try {
     const target = storage ?? (typeof localStorage !== "undefined" ? localStorage : null);
     if (!target) return;
-    const entries = Object.entries(items);
-    const bounded =
-      entries.length > MAX_CACHE_ENTRIES
-        ? Object.fromEntries(entries.slice(entries.length - MAX_CACHE_ENTRIES))
-        : items;
-    const payload: StoredCachePayload = { schemaVersion: 1, items: bounded };
+    const bounded = Object.entries(items).slice(-MAX_CACHE_ENTRIES);
+    let remaining = MAX_CACHE_CHARS;
+    for (let i = bounded.length - 1; i >= 0; i--) {
+      const size = JSON.stringify(bounded[i]).length;
+      if (size > remaining) bounded.splice(i, 1);
+      else remaining -= size;
+    }
+    const payload: StoredCachePayload = { schemaVersion: 1, items: Object.fromEntries(bounded) };
     target.setItem(CACHE_STORAGE_KEY, JSON.stringify(payload));
   } catch {
     // Ignore storage errors in restricted contexts.
@@ -104,9 +83,9 @@ export function writeCachedAuthorTokenEstimates(
   for (const { projectId, version, estimate } of updates) {
     if (!projectId || !version || version === "unknown") continue;
     const key = cacheKey(projectId, version);
-    const normalized = normalizeAuthorTokenEstimate(estimate);
+    const normalized = parseAuthorTokenEstimate(estimate);
     if (normalized) {
-      if (sameAuthorEstimate(store[key], normalized)) continue;
+      if (JSON.stringify(store[key]) === JSON.stringify(normalized)) continue;
       // Re-insert so recently written versions stay newest under bounded eviction.
       delete store[key];
       store[key] = normalized;
@@ -134,29 +113,28 @@ function isStorageReader(
   return Boolean(value && typeof (value as Pick<Storage, "getItem">).getItem === "function");
 }
 
-/**
- * Resolves the author-provided token estimate for a specific installed version:
- * 1. Host-persisted estimate on the installed instance record (exact version).
- * 2. Local browser cache keyed by (projectId, installedVersion).
- * 3. Online project summary ONLY when the installed version matches the current published version.
- */
 export function resolveInstanceAuthorTokenEstimate(
   instance: InstallInstance,
-  project: ProjectSummary | null | undefined,
+  project: ProjectBatchResponse["items"][number] | null | undefined,
   storageOrCache?: Pick<Storage, "getItem"> | AuthorTokenEstimateCacheMap | null,
 ): AuthorTokenEstimateContract | null {
-  const fromHost = normalizeAuthorTokenEstimate(instance.authorTokenEstimate);
-  if (fromHost) return fromHost;
+  // A published version may receive annotations after installation. Labels alone cannot identify its entries.
   const cached =
     storageOrCache && !isStorageReader(storageOrCache)
       ? instance.projectId && instance.version && instance.version !== "unknown"
         ? (storageOrCache[cacheKey(instance.projectId, instance.version)] ?? null)
         : null
       : readCachedAuthorTokenEstimate(instance.projectId, instance.version, storageOrCache);
-  if (cached) return cached;
-  if (project && isInstalledVersionCurrent(instance, project)) {
-    const fromProject = normalizeAuthorTokenEstimate(project.authorTokenEstimate);
-    if (fromProject) return fromProject;
+  const local = cached ?? parseAuthorTokenEstimate(instance.authorTokenEstimate);
+  if (
+    project?.id === instance.projectId &&
+    project.authorTokenEstimate !== undefined &&
+    isInstalledVersionCurrent(instance, project)
+  ) {
+    const online = parseAuthorTokenEstimate(project.authorTokenEstimate);
+    if (project.publishedVersionId !== instance.version) return local ?? projectAuthorTokenEstimateSummary(online);
+    if (project.tokenEntriesOmitted && cached?.entries) return { schemaVersion: 1, ...online, entries: cached.entries };
+    return online;
   }
-  return null;
+  return local;
 }

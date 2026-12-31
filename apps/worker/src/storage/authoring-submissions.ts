@@ -1,5 +1,6 @@
 import bundleManifest from "@workshop/content/bundle-manifest";
 import {
+  authorTokenEstimateSchema,
   projectEntryIndexDocumentSchema,
   regexKeysSchema,
   type Session,
@@ -9,7 +10,9 @@ import {
 } from "@workshop/contracts";
 import {
   extractProjectEntries,
+  invalidTokenPeakField,
   matchRegexKeys,
+  mergeWorldbookEntryTokenEstimates,
   type ProjectEntryKind,
   type RegexRuleFingerprint,
   regexIdentityName,
@@ -17,11 +20,32 @@ import {
   validateProjectContentPresence,
 } from "@workshop/domain";
 import type { PrevalidatedContent } from "../data/contracts.js";
-import { getWorkingVersion } from "./authoring-model.js";
+import { getWorkingVersion, parseAuthorTokenEstimateForSummary, type WorkingVersionRow } from "./authoring-model.js";
 import { sha256Hex } from "./authoring-versions.js";
 import { parseStoredJson } from "./stored-json.js";
 
 const REVIEW_CHECKER_VERSION = bundleManifest.revision;
+
+// Entries supplied after upload have no totals. Use the already validated book without another R2 read.
+function completeAuthorEstimate(current: WorkingVersionRow, rows: PrevalidatedContent["tokenEntries"]) {
+  const stored = current.version_author_token_estimate;
+  if (!stored || !rows?.length || !current.working_version_id) return stored;
+  const author = parseAuthorTokenEstimateForSummary(stored, {
+    table: "project_versions",
+    column: "author_token_estimate",
+    rowId: current.working_version_id,
+    versionId: current.working_version_id,
+  });
+  if (!author?.entries || (author.constant && author.peak)) return stored;
+  const merged = mergeWorldbookEntryTokenEstimates(rows, author.entries);
+  if (!merged.annotatedCount) return stored;
+  const completed = authorTokenEstimateSchema.safeParse({
+    ...author,
+    constant: author.constant ?? (merged.constantDynamic ? undefined : merged.constant),
+    peak: author.peak ?? (merged.peakDynamic ? undefined : merged.peak),
+  });
+  return completed.success && !invalidTokenPeakField(completed.data, author) ? JSON.stringify(completed.data) : stored;
+}
 
 export type SubmitVersionResult =
   | {
@@ -271,7 +295,7 @@ export async function submitVersion(
       .bind(checkStatus, clientGate, input.checkerVersion ?? null, REVIEW_CHECKER_VERSION, submissionId),
     db
       .prepare(`UPDATE project_versions
-        SET manifest_hash = ?, worldbook_count = ?, regex_count = ?, start_count = ?, entry_index = ?, regex_keys = ?, token_estimate = ?
+        SET manifest_hash = ?, worldbook_count = ?, regex_count = ?, start_count = ?, entry_index = ?, regex_keys = ?, token_estimate = ?, author_token_estimate = ?
         WHERE id = ? AND EXISTS (SELECT 1 FROM submissions WHERE id = ? AND status = 'superseded')`)
       .bind(
         manifestHash,
@@ -281,6 +305,7 @@ export async function submitVersion(
         index,
         regexKeys,
         tokenEstimate,
+        completeAuthorEstimate(current, prevalidated.tokenEntries),
         versionId,
         submissionId,
       ),

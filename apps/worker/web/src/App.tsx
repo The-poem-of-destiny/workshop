@@ -883,7 +883,7 @@ function WorkshopApp() {
             onOpenWorldbookEntries={openWorldbookEntriesForItem}
             onOpenUnmanagedGroup={openUnmanagedGroup}
             onSearchWorkshop={(query) => browseWith(() => catalogue.setSearch(query))}
-            onHostMutated={host.markHostMutated}
+            onHostMutated={host.refreshManagedInstalls}
             isMobile={isMobile}
             installBlock={host.installBlock}
             installedLoading={installedLoading}

@@ -86,6 +86,7 @@ describe("worldbook-tree parsing, multi-book tree building and diagnostics", () 
         enabled: true,
         strategyType: "constant",
         tokenEstimate: 300,
+        tokenOverride: { constant: { min: 320, max: 400 }, peak: { min: 480, max: 500 } },
       }),
       makeEntry({
         bookName: "额外扩展书",
@@ -102,6 +103,7 @@ describe("worldbook-tree parsing, multi-book tree building and diagnostics", () 
         enabled: false,
         strategyType: "constant",
         tokenEstimate: 50,
+        tokenOverride: { peak: { min: 30, max: 80 } },
       }),
       makeEntry({
         bookName: "命定之诗",
@@ -126,9 +128,12 @@ describe("worldbook-tree parsing, multi-book tree building and diagnostics", () 
     expect(merged.stats).toEqual({
       totalEntries: 3,
       enabledEntries: 2,
-      constantTokens: 300,
-      conditionalTokens: 200,
-      disabledTokens: 50,
+      annotatedEntries: 2,
+      constantTokens: { min: 320, max: 400, dynamic: false },
+      conditionalTokens: { min: 200, max: 200, dynamic: false },
+      disabledTokens: { min: 30, max: 80, dynamic: false },
+      normalTokens: { min: 520, max: 600, dynamic: false },
+      peakTokens: { min: 710, max: 780, dynamic: false },
       books: ["命定之诗", "额外扩展书"],
     });
     expect(merged.roots.map((n) => n.label)).toEqual(["DLC", "未分组"]);
@@ -141,7 +146,7 @@ describe("worldbook-tree parsing, multi-book tree building and diagnostics", () 
     const perBook = buildWorldbookTree(entries, { mode: "per_book", hideInternal: true, hideControl: true });
     expect(perBook.roots.map((n) => n.label)).toEqual(["命定之诗", "额外扩展书"]);
     expect(perBook.roots[0]?.bookName).toBe("命定之诗");
-    expect(perBook.roots[1]?.stats.disabledTokens).toBe(50);
+    expect(perBook.roots[1]?.stats.disabledTokens).toMatchObject({ min: 30, max: 80 });
   });
 
   it("detects multi-core conflicts and indented child entries attached to disabled parents", () => {

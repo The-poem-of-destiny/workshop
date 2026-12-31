@@ -3,7 +3,8 @@ import { clsx } from "clsx";
 import { FolderTree, Layers, Search, X } from "lucide-react";
 import { Button } from "../../components/ui/button";
 import {
-  formatTokenCountShort,
+  formatWorldbookTokenRange,
+  formatWorldbookTokenTotals,
   ORIGIN_LABELS,
   type WorldbookOriginFilter,
   type WorldbookStatusFilter,
@@ -184,12 +185,13 @@ export function WorldbookFilterBar({
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2 text-xs text-muted tabular-nums">
         <span>
-          匹配 {stats.totalEntries} 条（已启用 {stats.enabledEntries} 条）
+          匹配 {stats.totalEntries} 条 · 已启用 {stats.enabledEntries} 条 · 采用作者标注 {stats.annotatedEntries} 条
         </span>
+        <strong className="text-ink">Token · {formatWorldbookTokenTotals(stats)}</strong>
         <span>
-          常驻蓝灯约 <strong className="text-ink">{formatTokenCountShort(stats.constantTokens)}</strong> · 关键词绿灯约{" "}
-          <strong className="text-ink">{formatTokenCountShort(stats.conditionalTokens)}</strong> · 未启用约{" "}
-          {formatTokenCountShort(stats.disabledTokens)} token
+          常驻蓝灯 {formatWorldbookTokenRange(stats.constantTokens)} · 关键词绿灯{" "}
+          {formatWorldbookTokenRange(stats.conditionalTokens)} · 未启用最高{" "}
+          {formatWorldbookTokenRange(stats.disabledTokens)}
         </span>
       </div>
     </section>

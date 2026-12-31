@@ -1,13 +1,6 @@
 import { Cpu, UserRound } from "lucide-react";
-import {
-  estimateActiveTokens,
-  estimateTotalCount,
-  formatPercent,
-  formatTokenCount,
-  formatTokenRange,
-  type InstalledOverviewStats,
-  rangeMidpoint,
-} from "./installedStats";
+import { formatTokenCount, formatTokenRange } from "../../lib/token-format";
+import { estimateTotalCount, formatPercent, type InstalledOverviewStats, rangeMidpoint } from "./installedStats";
 
 export function TokenEstimateSourceBadge({ source, label }: { source: "author" | "system"; label?: string }) {
   const isAuthor = source === "author";
@@ -21,7 +14,7 @@ export function TokenEstimateSourceBadge({ source, label }: { source: "author" |
       }
     >
       <Icon aria-hidden="true" className="size-3.5 shrink-0" />
-      {label ?? (isAuthor ? "人工估算" : "系统估算")}
+      {label ?? (isAuthor ? "作者标注" : "系统估算")}
     </span>
   );
 }
@@ -56,6 +49,8 @@ export function InstalledTokenOverview({
     hasSourceSplit,
     authorCount,
     systemCount,
+    normalDynamic,
+    peakDynamic,
     installedNormal,
     installedPeak,
     otherActive,
@@ -67,80 +62,43 @@ export function InstalledTokenOverview({
   const hasAuthor = authorCount > 0;
   const totalEntryCount = estimateTotalCount(total);
 
-  const activeTotalVal = hasAuthor ? rangeMidpoint(totalNormal) : estimateActiveTokens(total);
-  const activeInstalledVal = hasAuthor ? rangeMidpoint(installedNormal) : estimateActiveTokens(installed);
-  const activeOtherVal = hasAuthor ? otherActive : estimateActiveTokens(other);
+  const activeTotalVal = rangeMidpoint(totalNormal);
+  const activeInstalledVal = rangeMidpoint(installedNormal);
+  const activeOtherVal = otherActive;
   const installedPct = formatPercent(activeInstalledVal, activeTotalVal);
   const otherPct = activeTotalVal > 0 ? Math.max(0, 100 - installedPct) : 0;
 
-  const badgeLabel = hasAuthor
-    ? systemCount === 0 && otherTotal === 0
-      ? "人工估算"
-      : systemCount > 0
-        ? `含人工估算（${authorCount} 项人工 · ${systemCount} 项系统）`
-        : `含人工估算（${authorCount} 项人工 · 基础世界书系统估算）`
-    : "系统估算";
-
-  const tiles: MetricTileProps[] = hasAuthor
-    ? [
-        {
-          label: "常态占用（已启用）",
-          value: `${formatTokenRange(totalNormal)} token`,
-          sub: `已启用 ${formatTokenCount(total.constantCount + total.conditionalCount)} 条（已优先采用人工估算）`,
-          breakdown: hasSourceSplit
-            ? `工坊模组 ${formatTokenRange(installedNormal)} · 基础及其他约 ${formatTokenCount(otherActive)}`
-            : undefined,
-        },
-        {
-          label: "最高占用估算",
-          value: `${formatTokenRange(totalPeak)} token`,
-          sub: "含全部条目及动态脚本峰值范围",
-          breakdown: hasSourceSplit
-            ? `工坊模组 ${formatTokenRange(installedPeak)} · 基础及其他约 ${formatTokenCount(otherTotal)}`
-            : undefined,
-        },
-        {
-          label: "已关闭条目",
-          value: `${formatTokenCount(total.disabledCount)} 条`,
-          sub: "当前不计入常态占用",
-          breakdown:
-            hasSourceSplit && total.disabledCount > 0
-              ? `工坊模组 ${formatTokenCount(installed.disabledCount)} 条 · 基础及其他 ${formatTokenCount(other.disabledCount)} 条`
-              : undefined,
-        },
-      ]
-    : [
-        {
-          label: "常驻占用（蓝灯启用）",
-          value: `约 ${formatTokenCount(total.constantTokens)} token`,
-          sub: `${formatTokenCount(total.constantCount)} 条每轮固定发送`,
-          breakdown: hasSourceSplit
-            ? `工坊模组约 ${formatTokenCount(installed.constantTokens)} · 基础及其他约 ${formatTokenCount(other.constantTokens)}`
-            : undefined,
-        },
-        {
-          label: "按需触发（绿灯启用）",
-          value: `约 ${formatTokenCount(total.conditionalTokens)} token`,
-          sub: `${formatTokenCount(total.conditionalCount)} 条命中关键词时发送`,
-          breakdown: hasSourceSplit
-            ? `工坊模组约 ${formatTokenCount(installed.conditionalTokens)} · 基础及其他约 ${formatTokenCount(other.conditionalTokens)}`
-            : undefined,
-        },
-        {
-          label: "已关闭条目",
-          value: `${formatTokenCount(total.disabledCount)} 条`,
-          sub: `约 ${formatTokenCount(total.disabledTokens)} token（当前不计入上下文）`,
-          breakdown:
-            hasSourceSplit && total.disabledCount > 0
-              ? `工坊模组 ${formatTokenCount(installed.disabledCount)} 条 · 基础及其他 ${formatTokenCount(other.disabledCount)} 条`
-              : undefined,
-        },
-      ];
-
-  const totalActiveText = hasAuthor ? formatTokenRange(totalNormal) : `约 ${formatTokenCount(activeTotalVal)}`;
-  const installedActiveText = hasAuthor
-    ? formatTokenRange(installedNormal)
-    : `约 ${formatTokenCount(activeInstalledVal)}`;
+  const badgeLabel = hasAuthor ? `优先作者标注（${authorCount} 项含标注 · ${systemCount} 项系统估算）` : "系统估算";
+  const otherDynamic = other.hasEjs && !otherActive;
+  const totalActiveText = formatTokenRange(totalNormal, normalDynamic || otherDynamic);
+  const installedActiveText = formatTokenRange(installedNormal, normalDynamic);
+  const tiles: MetricTileProps[] = [
+    {
+      label: "常态占用（已启用）",
+      value: `${totalActiveText} token`,
+      sub: `已启用 ${formatTokenCount(total.constantCount + total.conditionalCount)} 条（常驻 ${total.constantCount} 条 · 按需 ${total.conditionalCount} 条）`,
+      breakdown: hasSourceSplit
+        ? `工坊模组 ${installedActiveText} · 基础及其他${otherDynamic ? "随运行变化" : `约 ${formatTokenCount(otherActive)}`}`
+        : undefined,
+    },
+    {
+      label: "最高占用估算",
+      value: `${formatTokenRange(totalPeak, peakDynamic || otherDynamic)} token`,
+      sub: "按全部条目开启估算",
+      breakdown: hasSourceSplit
+        ? `工坊模组 ${formatTokenRange(installedPeak, peakDynamic)} · 基础及其他${otherDynamic ? "随运行变化" : `约 ${formatTokenCount(otherTotal)}`}`
+        : undefined,
+    },
+    {
+      label: "已关闭条目",
+      value: `${formatTokenCount(total.disabledCount)} 条`,
+      sub: "当前不计入常态占用",
+      breakdown:
+        hasSourceSplit && total.disabledCount > 0
+          ? `工坊模组 ${formatTokenCount(installed.disabledCount)} 条 · 基础及其他 ${formatTokenCount(other.disabledCount)} 条`
+          : undefined,
+    },
+  ];
 
   return (
     <section
@@ -164,7 +122,7 @@ export function InstalledTokenOverview({
         ))}
       </div>
 
-      {hasSourceSplit && activeTotalVal > 0 ? (
+      {hasSourceSplit && activeTotalVal > 0 && !normalDynamic && !otherDynamic ? (
         <div className="flex flex-col gap-1.5">
           <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
             <span>已启用条目构成（共 {totalActiveText} token）</span>
@@ -197,7 +155,7 @@ export function InstalledTokenOverview({
 
       <p className="m-0 text-xs text-dim">
         {hasAuthor
-          ? "标注「人工估算」的模组优先采用本地保存的对应版本作者估算，未标注模组及基础世界书采用本地系统估算；开局设定与正则不计入世界书占用。"
+          ? "优先采用已装版本的作者标注。更改开关或内容后按条目重算，缺少标注或正文有改动的条目用系统估算。正则与开局设定不计入占用。"
           : "按通用分词规则在本地估算，不同模型分词略有差异；含动态脚本的条目以实际发送内容为准，开局设定与正则不计入世界书占用。"}
       </p>
     </section>

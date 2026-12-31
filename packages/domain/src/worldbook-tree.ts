@@ -5,6 +5,11 @@ import {
   matchesWorldbookRelationTarget,
   resolveSourcedRelations,
 } from "./destined-meta.js";
+import {
+  type EntryTokenOverride,
+  type EntryTokenRangeInput,
+  resolveWorldbookEntryTokenRanges,
+} from "./token-estimate.js";
 
 export type WorldbookEntryStrategyType = "constant" | "selective" | "vectorized";
 export type WorldbookEntryOriginKind = "base" | "builtin_dlc" | "workshop" | "custom";
@@ -23,6 +28,8 @@ export interface WorldbookTreeEntryInput {
   depth?: number | null;
   order: number;
   tokenEstimate: number;
+  isPureDynamic?: boolean;
+  tokenOverride?: EntryTokenOverride;
   workshopProjectId?: string | null;
   destinedMeta?: DestinedMeta | null;
   destinedMetaError?: string | null;
@@ -47,12 +54,19 @@ export interface WorldbookTreeOptions {
   hideControl?: boolean;
 }
 
+export interface WorldbookTreeTokenRange extends EntryTokenRangeInput {
+  dynamic: boolean;
+}
+
 export interface WorldbookTreeStats {
   totalEntries: number;
   enabledEntries: number;
-  constantTokens: number;
-  conditionalTokens: number;
-  disabledTokens: number;
+  annotatedEntries: number;
+  constantTokens: WorldbookTreeTokenRange;
+  conditionalTokens: WorldbookTreeTokenRange;
+  disabledTokens: WorldbookTreeTokenRange;
+  normalTokens: WorldbookTreeTokenRange;
+  peakTokens: WorldbookTreeTokenRange;
   books: string[];
 }
 
@@ -132,25 +146,37 @@ function createEmptyStats(): WorldbookTreeStats {
   return {
     totalEntries: 0,
     enabledEntries: 0,
-    constantTokens: 0,
-    conditionalTokens: 0,
-    disabledTokens: 0,
+    annotatedEntries: 0,
+    constantTokens: { min: 0, max: 0, dynamic: false },
+    conditionalTokens: { min: 0, max: 0, dynamic: false },
+    disabledTokens: { min: 0, max: 0, dynamic: false },
+    normalTokens: { min: 0, max: 0, dynamic: false },
+    peakTokens: { min: 0, max: 0, dynamic: false },
     books: [],
   };
 }
 
-function addEntryToStats(stats: WorldbookTreeStats, entry: WorldbookTreeEntryInput): void {
+function addTokens(target: WorldbookTreeTokenRange, range: EntryTokenRangeInput, dynamic: boolean) {
+  target.min += range.min;
+  target.max += range.max;
+  target.dynamic ||= dynamic;
+}
+
+function addEntryToStats(
+  stats: WorldbookTreeStats,
+  entry: WorldbookTreeEntryInput,
+  tokens: ReturnType<typeof resolveWorldbookEntryTokenRanges>,
+): void {
   stats.totalEntries += 1;
-  const tokens = Number.isFinite(entry.tokenEstimate) && entry.tokenEstimate > 0 ? entry.tokenEstimate : 0;
+  if (entry.tokenOverride) stats.annotatedEntries += 1;
+  addTokens(stats.peakTokens, tokens.peak, tokens.peakDynamic);
   if (entry.enabled) {
     stats.enabledEntries += 1;
-    if (entry.strategyType === "constant") {
-      stats.constantTokens += tokens;
-    } else {
-      stats.conditionalTokens += tokens;
-    }
+    addTokens(stats.normalTokens, tokens.constant, tokens.constantDynamic);
+    const bucket = entry.strategyType === "constant" ? stats.constantTokens : stats.conditionalTokens;
+    addTokens(bucket, tokens.constant, tokens.constantDynamic);
   } else {
-    stats.disabledTokens += tokens;
+    addTokens(stats.disabledTokens, tokens.peak, tokens.peakDynamic);
   }
   if (!stats.books.includes(entry.bookName)) {
     stats.books.push(entry.bookName);
@@ -272,7 +298,9 @@ export function buildWorldbookTree(
       continue;
     }
 
-    addEntryToStats(totalStats, entry);
+    const staticTokens = Number.isFinite(entry.tokenEstimate) && entry.tokenEstimate > 0 ? entry.tokenEstimate : 0;
+    const tokens = resolveWorldbookEntryTokenRanges(staticTokens, entry.tokenOverride, entry.isPureDynamic);
+    addEntryToStats(totalStats, entry, tokens);
 
     const basePath = parsed.segments.length > 0 ? parsed.segments : [UNGROUPED_LABEL];
     const fullPath = options.mode === "per_book" ? [entry.bookName, ...basePath] : basePath;
@@ -301,7 +329,7 @@ export function buildWorldbookTree(
         currentChildrenList.push(node);
         childrenMaps.set(node, new Map<string, WorldbookTreeNode>());
       }
-      addEntryToStats(node.stats, entry);
+      addEntryToStats(node.stats, entry, tokens);
       currentNode = node;
       currentLevelMap = childrenMaps.get(node)!;
       currentChildrenList = node.children;

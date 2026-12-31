@@ -170,6 +170,20 @@ function isInstallTokenSummary(value: unknown): value is InstallTokenSummary {
   );
 }
 
+function isTokenEntry(value: unknown): boolean {
+  return (
+    isRecord(value) &&
+    typeof value.entryKey === "string" &&
+    value.entryKey.length > 0 &&
+    typeof value.enabled === "boolean" &&
+    isNonNegativeInt(value.staticTokens) &&
+    typeof value.isPureDynamic === "boolean" &&
+    typeof value.contentMatches === "boolean" &&
+    typeof value.contentHash === "string" &&
+    value.contentHash.length > 0
+  );
+}
+
 function isInstallInstance(value: unknown): value is InstallInstance {
   return (
     isRecord(value) &&
@@ -184,6 +198,11 @@ function isInstallInstance(value: unknown): value is InstallInstance {
     (value.startCount === undefined || isNonNegativeInt(value.startCount)) &&
     (value.enabledRegexCount === undefined || isNonNegativeInt(value.enabledRegexCount)) &&
     (value.tokenEstimate === undefined || isWorldbookTokenEstimate(value.tokenEstimate)) &&
+    (value.worldbookUnchanged === undefined || typeof value.worldbookUnchanged === "boolean") &&
+    (value.tokenEntries === undefined ||
+      (Array.isArray(value.tokenEntries) &&
+        value.tokenEntries.length === value.entryCount &&
+        value.tokenEntries.every(isTokenEntry))) &&
     (value.authorTokenEstimate === undefined ||
       value.authorTokenEstimate === null ||
       parseAuthorTokenEstimate(value.authorTokenEstimate) !== null)

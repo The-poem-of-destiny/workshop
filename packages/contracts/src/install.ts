@@ -70,6 +70,16 @@ export type InstallInstance = {
   startCount: number;
   enabledRegexCount?: number;
   tokenEstimate?: WorldbookTokenEstimateContract;
+  worldbookUnchanged?: boolean;
+  /** Live scan only. Match against the installed version's baseline without sharing entry bodies. */
+  tokenEntries?: Array<{
+    entryKey: string;
+    enabled: boolean;
+    staticTokens: number;
+    isPureDynamic: boolean;
+    contentMatches: boolean;
+    contentHash: string;
+  }>;
   authorTokenEstimate?: AuthorTokenEstimateContract | null;
 };
 export type InstallAmbiguousRepairKind =

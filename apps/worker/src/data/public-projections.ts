@@ -21,7 +21,9 @@ function error(status: number, code: string, message: string, details?: unknown)
 }
 
 async function projectBatch(ids: string[], env: DataEnv): Promise<Response> {
-  const found = await getPublishedProjectsByIds(env.DB, ids, env.PUBLIC_ASSETS_BASE_URL);
+  const found = await getPublishedProjectsByIds(env.DB, ids, env.PUBLIC_ASSETS_BASE_URL, {
+    entryEstimateBytes: 512 * 1024,
+  });
   const items = ids.flatMap((id) => {
     const project = found.get(id);
     return project ? [project] : [];

@@ -1,12 +1,7 @@
 import type { ProjectPreviewKind } from "@workshop/contracts";
 import { acquisitionResponseSchema, regexKeysSchema, storedRequirementsSchema } from "@workshop/contracts";
 import { deleteAdminRecommendation, updateAdminRecommendation } from "../storage/admin-recommendations.js";
-import {
-  parseAuthorTokenEstimate,
-  parseIncludedTypes,
-  parseTags,
-  summarizeAuthorTokenEstimate,
-} from "../storage/authoring-model.js";
+import { parseAuthorTokenEstimate, parseIncludedTypes, parseTags } from "../storage/authoring-model.js";
 import { getProjectEntryIndex, resolveProjectPreviewTarget } from "../storage/content-index.js";
 import {
   getClientChannel,
@@ -199,14 +194,12 @@ export async function projectAcquisition(
         manifestHash: release.manifestHash,
         updatedAt: project.updated_at,
         tags: parseTags(project.tags),
-        authorTokenEstimate: summarizeAuthorTokenEstimate(
-          parseAuthorTokenEstimate(project.author_token_estimate, {
-            table: "project_versions",
-            column: "author_token_estimate",
-            rowId: release.versionId,
-            versionId: release.versionId,
-          }),
-        ),
+        authorTokenEstimate: parseAuthorTokenEstimate(project.author_token_estimate, {
+          table: "project_versions",
+          column: "author_token_estimate",
+          rowId: release.versionId,
+          versionId: release.versionId,
+        }),
         ...(conflicts ? { conflicts } : {}),
       },
       release: {

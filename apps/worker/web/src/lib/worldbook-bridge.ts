@@ -189,8 +189,11 @@ function isWorldbookManagerEntrySummary(value: unknown): value is WorldbookManag
     isOptionalNullableFiniteNumber(value.cooldown) &&
     isOptionalNullableFiniteNumber(value.delay) &&
     isNonNegativeInt(value.tokenEstimate) &&
+    (value.isPureDynamic === undefined || typeof value.isPureDynamic === "boolean") &&
+    (value.contentHash === undefined || (typeof value.contentHash === "string" && value.contentHash.length > 0)) &&
     isOptionalNullableString(value.workshopProjectId) &&
     isOptionalNullableString(value.workshopVersionId) &&
+    isOptionalNullableString(value.workshopEntryKey) &&
     (value.destinedMeta === undefined || value.destinedMeta === null || isDestinedMeta(value.destinedMeta)) &&
     isOptionalNullableString(value.destinedMetaError) &&
     (value.isInternal === undefined || typeof value.isInternal === "boolean") &&

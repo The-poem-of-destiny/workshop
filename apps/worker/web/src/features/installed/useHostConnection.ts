@@ -118,6 +118,12 @@ function mergeHostContext(previous: HostContext | null, next: HostContext): Host
   return next;
 }
 
+function applyScan(context: HostContext | null, scan: InstallScan | null, previous?: InstallScan): HostContext | null {
+  if (!context || (previous && context.installationScan !== previous)) return context;
+  const sameCharacter = !previous || previous.scope.character === scan?.scope.character;
+  return { ...context, installationScan: sameCharacter ? scan : null };
+}
+
 function useHostBridges(hostOrigin: string | null, getInstallBlock: () => string | null) {
   const [bridge, setBridge] = useState<InstallBridge | null>(null);
   const [worldbookBridge, setWorldbookBridge] = useState<WorldbookBridge | null>(null);
@@ -157,11 +163,16 @@ function useInstallationScan({
 }) {
   const [scanning, setScanning] = useState(false);
   const scanRevision = useRef(0);
+  const active = useRef<{ repeat: boolean } | null>(null);
   const invalidateScan = useCallback(() => {
+    active.current = null;
+    setScanning(false);
     scanRevision.current += 1;
   }, []);
-  async function scanInstalls(worldbooks?: string[], automatic = false): Promise<void> {
-    if (!bridge || scanning) return;
+  async function scanInstalls(worldbooks?: string[], automatic = false, previousScan?: InstallScan): Promise<void> {
+    if (!bridge || active.current) return;
+    const request = { repeat: false };
+    active.current = request;
     const started = context;
     const revision = ++scanRevision.current;
     setScanning(true);
@@ -170,6 +181,7 @@ function useInstallationScan({
     }
     try {
       const scan = await bridge.scan(worldbooks);
+      if (request.repeat) return;
       setContext((previous) =>
         previous?.connected &&
         revision === scanRevision.current &&
@@ -178,17 +190,28 @@ function useInstallationScan({
         (!automatic ||
           (!previous.installationScan &&
             JSON.stringify(resolveEffectiveWorldbooks(previous.worldbooks)) === JSON.stringify(worldbooks)))
-          ? { ...previous, installationScan: scan }
+          ? applyScan(previous, scan, previousScan)
           : previous,
       );
     } catch (reason) {
+      if (request.repeat || revision !== scanRevision.current) return;
+      if (previousScan) setContext((previous) => applyScan(previous, null, previousScan));
       if (!automatic) {
         const formatted = formatUserErrorDetail(reason);
         setError(`扫描失败：${formatted.message}`, formatted.detail);
       }
     } finally {
-      setScanning(false);
+      if (active.current === request) {
+        active.current = null;
+        if (request.repeat) void scanInstalls(worldbooks, automatic, previousScan);
+        else setScanning(false);
+      }
     }
+  }
+  function refreshAfterSave(scan?: InstallScan | null) {
+    // A save during a scan needs one fresh read of the same scope, including an explicit empty selection.
+    if (active.current) active.current.repeat = true;
+    else if (scan) void scanInstalls(scan.scope.worldbooks, false, scan);
   }
   function rescanInstalls(worldbooks?: string[]): Promise<void> {
     return scanInstalls(worldbooks);
@@ -202,7 +225,7 @@ function useInstallationScan({
   useEffect(() => {
     if (bridge && context?.connected) scanOnConnect();
   }, [bridge, context?.connected]);
-  return { scanning, rescanInstalls, invalidateScan };
+  return { scanning, rescanInstalls, invalidateScan, refreshAfterSave };
 }
 
 type HostConnectionOptions = Feedback & {
@@ -236,7 +259,7 @@ export function useHostConnection({
   const [repairing, setRepairing] = useState(false);
   const [repairReceipt, setRepairReceipt] = useState<AmbiguousRepairReceipt | null>(null);
   const { bridge, worldbookBridge } = useHostBridges(hostOrigin, getInstallBlock);
-  const { scanning, rescanInstalls, invalidateScan } = useInstallationScan({
+  const { scanning, rescanInstalls, invalidateScan, refreshAfterSave } = useInstallationScan({
     bridge,
     context,
     setContext,
@@ -481,6 +504,10 @@ export function useHostConnection({
     worldbookBridge,
     worldbookManagerSupported,
     markHostMutated,
+    refreshManagedInstalls() {
+      requestHostContext();
+      refreshAfterSave(latestHostContext.current?.installationScan);
+    },
     scanning,
     converting,
     conversionReceipt,

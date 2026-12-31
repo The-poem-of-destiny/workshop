@@ -1,13 +1,13 @@
 import { env, SELF } from "cloudflare:test";
 import { authorTokenEstimateSchema } from "@workshop/contracts";
-import { CURRENT_POLICY_VERSION, estimateWorldbookTokens, TOKEN_PEAK_BOUND_ERROR } from "@workshop/domain";
+import { CURRENT_POLICY_VERSION, summarizeWorldbookTokens, TOKEN_PEAK_BOUND_ERROR } from "@workshop/domain";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { DataEnv } from "../src/data/storage-guard";
 import { reviewAdminSubmission } from "../src/storage/admin";
 import { createProject, listAuthorProjects } from "../src/storage/authoring";
 import { submitVersion } from "../src/storage/authoring-submissions";
 import { patchProject } from "../src/storage/authoring-versions";
-import { getPublishedProject } from "../src/storage/projects";
+import { getPublishedProject, getPublishedProjectsByIds } from "../src/storage/projects";
 import { applySchema } from "./support/schema";
 
 const bindings = env as unknown as DataEnv;
@@ -189,9 +189,17 @@ describe("project token estimates", () => {
     const publicDetail = await SELF.fetch(`https://workshop.test/api/v1/projects/${created.project.id}`);
     expect(publicDetail.status).toBe(200);
     await expect(publicDetail.json()).resolves.toMatchObject({ authorTokenEstimate: legacy });
+    const batch = await SELF.fetch(`https://workshop.test/api/v1/projects/batch?ids=${created.project.id}`);
+    await expect(batch.json()).resolves.toMatchObject({ items: [{ authorTokenEstimate: legacy }] });
+    const limited = await getPublishedProjectsByIds(bindings.DB, [created.project.id], undefined, {
+      entryEstimateBytes: 1,
+    });
+    const summary = limited.get(created.project.id);
+    expect(summary).toMatchObject({ tokenEntriesOmitted: true });
+    expect(summary?.authorTokenEstimate).toEqual({ schemaVersion: 1, constant, peak });
   });
 
-  it("persists system tokenEstimate on submission and authorTokenEstimate on create/patch/detail", async () => {
+  it.each([undefined, 850])("fills valid totals on submit with author peak %s", async (peak) => {
     const created = await createProject(bindings.DB, authorSession, {
       title: "Token 测试项目",
       summary: null,
@@ -207,11 +215,15 @@ describe("project token estimates", () => {
       },
     });
 
+    const annotations = {
+      "object:0": { constant: { min: 800, max: 1200 } },
+      "object:1": { peak: { min: 1700, max: 1700 } },
+    };
     const patched = await patchProject(bindings.DB, authorSession, created.project.id, created.rowVersion, {
       authorTokenEstimate: {
         schemaVersion: 1,
-        constant: { min: 800, max: 1200 },
-        peak: { min: 2500, max: 2500 },
+        ...(peak && { peak: { min: peak, max: peak } }),
+        entries: annotations,
       },
     });
     expect(patched).not.toBeNull();
@@ -246,7 +258,7 @@ describe("project token estimates", () => {
       )
       .run();
 
-    const computedEstimate = estimateWorldbookTokens(rawWorldbook);
+    const { estimate: computedEstimate, entries: tokenEntries } = summarizeWorldbookTokens(rawWorldbook);
     const submitted = await submitVersion(
       bindings.DB,
       authorSession,
@@ -265,6 +277,7 @@ describe("project token estimates", () => {
           { kind: "worldbook", entryKey: "object:1", name: "绿灯动态", contentLength: 23 },
         ],
         tokenEstimate: computedEstimate,
+        tokenEntries,
       },
       bindings.R2,
     );
@@ -276,8 +289,13 @@ describe("project token estimates", () => {
     expect(myEntry?.tokenEstimate).toEqual(computedEstimate);
     expect(myEntry?.authorTokenEstimate).toEqual({
       schemaVersion: 1,
-      constant: { min: 800, max: 1200 },
-      peak: { min: 2500, max: 2500 },
+      entries: annotations,
+      ...(peak
+        ? { peak: { min: peak, max: peak } }
+        : {
+            constant: { min: 800 + computedEstimate.conditionalTokens, max: 1200 + computedEstimate.conditionalTokens },
+            peak: { min: 2500, max: 2900 },
+          }),
     });
 
     const reviewed = await reviewAdminSubmission(bindings.DB, submitted.submissionId, reviewerSession.userId, {
@@ -290,10 +308,6 @@ describe("project token estimates", () => {
 
     const detail = await getPublishedProject(bindings.DB, created.project.id);
     expect(detail?.tokenEstimate).toEqual(computedEstimate);
-    expect(detail?.authorTokenEstimate).toEqual({
-      schemaVersion: 1,
-      constant: { min: 800, max: 1200 },
-      peak: { min: 2500, max: 2500 },
-    });
+    expect(detail?.authorTokenEstimate).toEqual(myEntry?.authorTokenEstimate);
   });
 });

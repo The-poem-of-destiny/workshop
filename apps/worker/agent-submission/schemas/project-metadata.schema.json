@@ -256,7 +256,7 @@
           "$ref": "#/$defs/TokenRange"
         },
         "entries": {
-          "description": "键是上传世界书的 entryKey，不是显示名称：对象型用 object:<原键>，数组型通常用 uid:<UID>，无稳定标识才用 index:<从 0 起的序号>。只填有实测的条目。合计常态时仅累加默认启用条目，依次采用 constant、静态值；合计最高时累加全部条目，依次采用 peak、constant、静态值。若在上传后通过 PATCH 写入 entries，系统不会替这次 PATCH 合计作者总量；要在详情展示总量，请同时写入合计后的 constant 和/或 peak。",
+          "description": "键是上传世界书的 entryKey，不是显示名称：对象型用 object:<原键>，数组型通常用 uid:<UID>，无稳定标识才用 index:<从 0 起的序号>。只填有实测的条目。合计常态时仅累加默认启用条目，依次采用 constant、静态值；合计最高时累加全部条目，依次采用 peak、constant、静态值。上传后通过 PATCH 写入 entries 时不立即合计。提交审核时，系统会尝试补齐缺失的总量，保留已有总量。缺少纯动态条目的估算时，对应合计可能留空。",
           "type": "object",
           "maxProperties": 2000,
           "propertyNames": { "minLength": 1, "maxLength": 200 },

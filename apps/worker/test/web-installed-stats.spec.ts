@@ -229,7 +229,7 @@ describe("installed token stats helpers", () => {
       instance: { tokenEstimate: makeEstimate({ constantTokens: 300, conditionalTokens: 100 }) },
     });
     expect(
-      computeInstanceShare(a, {
+      computeInstanceShare(resolveEffectiveTokenEstimate(a), {
         installedNormal: { min: 1000, max: 1000 },
         installedPeak: { min: 1000, max: 1000 },
       }),
@@ -239,7 +239,7 @@ describe("installed token stats helpers", () => {
       instance: { tokenEstimate: makeEstimate({ disabledTokens: 250, disabledCount: 1 }) },
     });
     expect(
-      computeInstanceShare(allOff, {
+      computeInstanceShare(resolveEffectiveTokenEstimate(allOff), {
         installedNormal: { min: 0, max: 0 },
         installedPeak: { min: 500, max: 500 },
       }),
@@ -320,8 +320,8 @@ describe("installed token stats helpers", () => {
       "proj-clean-heavy",
     ]);
     expect(sortInstalledItems(items, "constant-desc").map((i) => i.instance.projectId)).toEqual([
-      "proj-clean-heavy",
       "proj-update-light",
+      "proj-clean-heavy",
       "proj-legacy-disabled",
     ]);
     expect(sortInstalledItems(items, "total-desc").map((i) => i.instance.projectId)).toEqual([
@@ -391,6 +391,98 @@ describe("installed token stats helpers", () => {
     expect(resolveInstanceAuthorTokenEstimate(currentInstall.instance, currentInstall.project, storage)).toEqual(
       v2Estimate,
     );
+    const annotated = { ...v2Estimate, entries: { "uid:5": { constant: { min: 0, max: 0 } } } };
+    const refreshed = makeItem("a", {
+      instance: { authorTokenEstimate: v1Estimate },
+      publishedVersionId: "v1",
+      projectAuthorEstimate: annotated,
+    });
+    expect(resolveInstanceAuthorTokenEstimate(refreshed.instance, refreshed.project, storage)).toEqual(annotated);
+    writeCachedAuthorTokenEstimate("proj-a", "v1", annotated, storage);
+    expect(resolveInstanceAuthorTokenEstimate(refreshed.instance, null, storage)).toEqual(annotated);
+    const omitted = { ...refreshed.project!, tokenEntriesOmitted: true as const, authorTokenEstimate: v2Estimate };
+    expect(resolveInstanceAuthorTokenEstimate(refreshed.instance, omitted, storage)).toEqual(annotated);
+    const sameLabel = { ...omitted, publishedVersionId: "other-release", versionLabel: "1" };
+    expect(resolveInstanceAuthorTokenEstimate(refreshed.instance, sameLabel, storage)).toEqual(annotated);
+  });
+
+  it("recalculates edited installs from matching entries and counts only enabled worldbook rows", () => {
+    const row = {
+      entryKey: "a",
+      contentHash: "abc12345",
+      enabled: true,
+      staticTokens: 5,
+      isPureDynamic: false,
+      contentMatches: true,
+    };
+    const item = makeItem("edited", {
+      instance: {
+        state: "localChanged",
+        regexCount: 1,
+        tokenEstimate: makeEstimate({ conditionalCount: 1, conditionalTokens: 5, disabledTokens: 5, disabledCount: 1 }),
+        tokenEntries: [
+          { ...row, enabled: false },
+          { ...row, entryKey: "b", contentMatches: false },
+        ],
+      },
+      authorTokenEstimate: {
+        schemaVersion: 1,
+        constant: { min: 600, max: 900 },
+        entries: { a: { constant: { min: 300, max: 350 } }, b: { constant: { min: 300, max: 550 } } },
+      },
+    });
+    expect(resolveEffectiveTokenEstimate(item)).toMatchObject({
+      normal: { min: 5, max: 5 },
+      peak: { min: 305, max: 355 },
+      source: "author",
+    });
+    delete item.instance.tokenEntries;
+    expect(resolveEffectiveTokenEstimate(item)).toMatchObject({ source: "system", normal: { min: 5, max: 5 } });
+    item.instance.worldbookUnchanged = true;
+    expect(resolveEffectiveTokenEstimate(item)?.normal).toEqual({ min: 600, max: 900 });
+    item.instance.state = "clean";
+    item.instance.tokenEstimate = makeEstimate({ disabledCount: 2, disabledTokens: 10 });
+    expect(resolveEffectiveTokenEstimate(item)?.normal).toEqual({ min: 0, max: 0 });
+  });
+
+  it("uses the system normal for a peak-only annotation and does not give dynamic content a zero share", () => {
+    const item = makeItem("partial", {
+      instance: { tokenEstimate: makeEstimate({ conditionalTokens: 300, conditionalCount: 1 }) },
+      authorTokenEstimate: { schemaVersion: 1, peak: { min: 900, max: 900 } },
+    });
+    const totals = { installedNormal: { min: 600, max: 600 }, installedPeak: { min: 900, max: 900 } };
+    expect(computeInstanceShare(resolveEffectiveTokenEstimate(item), totals)).toEqual({ basis: "active", percent: 50 });
+    item.instance.tokenEstimate = makeEstimate({ conditionalCount: 1, hasEjs: true, ejsEntryCount: 1 });
+    expect(computeInstanceShare(resolveEffectiveTokenEstimate(item), totals)).toBeNull();
+    delete item.instance.tokenEstimate;
+    expect(resolveEffectiveTokenEstimate(item)?.normal).toBeUndefined();
+    item.instance.tokenEntries = [
+      { entryKey: "a", enabled: true, staticTokens: 0, isPureDynamic: true, contentMatches: true, contentHash: "abc" },
+    ];
+    item.authorTokenEstimate = {
+      schemaVersion: 1,
+      constant: { min: 0, max: 0 },
+      entries: { a: { peak: { min: 900, max: 900 } } },
+    };
+    expect(resolveEffectiveTokenEstimate(item)?.normalDynamic).toBe(true);
+
+    item.instance.tokenEntries.push({
+      entryKey: "b",
+      enabled: true,
+      staticTokens: 5,
+      isPureDynamic: false,
+      contentMatches: true,
+      contentHash: "def",
+    });
+    item.authorTokenEstimate = {
+      schemaVersion: 1,
+      constant: { min: 300, max: 300 },
+      peak: { min: 900, max: 900 },
+      entries: { b: { constant: { min: 80, max: 80 } } },
+    };
+    const effective = resolveEffectiveTokenEstimate(item);
+    expect(effective).toMatchObject({ merged: false, normalDynamic: false, peakDynamic: false });
+    expect(computeInstanceShare(effective, totals)).toEqual({ basis: "active", percent: 50 });
   });
 
   it("prefers author estimates over system estimates in effective stats, overview totals, and sorting", () => {

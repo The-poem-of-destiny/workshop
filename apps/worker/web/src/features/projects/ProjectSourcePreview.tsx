@@ -364,7 +364,11 @@ function MemberPreview({ project, projectType, projectTitle, versionLabel, autho
                   index={selectedPreviewIndex}
                   total={orderedEntries.length}
                   tokenEstimate={selectedTokenEstimate}
-                  authorOverride={selectedPreview ? authorTokenEstimate?.entries?.[selectedPreview.key] : undefined}
+                  authorOverride={
+                    previewKind === "worldbook" && selectedPreview
+                      ? authorTokenEstimate?.entries?.[selectedPreview.key]
+                      : undefined
+                  }
                   formatContext={formatContext}
                   behaviorOpen={behaviorOpen}
                   onToggleBehavior={() => setBehaviorOpen((prev) => !prev)}
