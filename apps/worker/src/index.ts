@@ -104,7 +104,11 @@ export default {
       return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
     }
     const gatewayRead = handleGatewayRead(request, incoming, env, ctx, telemetry);
-    return gatewayRead ?? app.fetch(request, env, ctx);
+    if (gatewayRead) return gatewayRead;
+    // Even GET handlers can persist changes (OAuth). Let writes and cleanup finish after disconnect.
+    const work = Promise.resolve(app.fetch(request, env, ctx));
+    ctx.waitUntil(work);
+    return work;
   },
   scheduled(event, env, ctx) {
     ctx.waitUntil(runScheduled(env, event.scheduledTime));

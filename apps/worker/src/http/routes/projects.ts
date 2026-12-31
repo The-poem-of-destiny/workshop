@@ -55,7 +55,7 @@ projectsRoutes.get("/:id/preview/:kind", async (c) => {
       projectPreviewSchema.parse({ versionId: result.target.versionId, kind: result.target.kind, entries: [] }),
     );
   const requestId = getContextRequestId(c);
-  const response = await fetchProjectPreview(c.env, c.executionCtx, result.target, requestId);
+  const response = await fetchProjectPreview(c.env, c.executionCtx, result.target);
   if (response.status === 404) return jsonError(c, "not_found", "Project preview not found");
   if (!response.ok) {
     logEvent("error", "project_preview_upstream_failed", {

@@ -34,7 +34,6 @@ export async function fetchProjectPreview(
   env: DataEnv,
   ctx: Pick<ExecutionContext, "waitUntil">,
   target: ProjectPreviewTarget,
-  _requestId?: string,
 ): Promise<Response> {
   if (!target.r2Key || !target.sha256) return noStore(404, "Project preview not found");
   if (

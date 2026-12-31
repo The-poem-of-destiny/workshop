@@ -1,6 +1,7 @@
 import { env } from "cloudflare:test";
 import { CURRENT_POLICY_VERSION } from "@workshop/domain";
 import { beforeAll, expect, it } from "vitest";
+import { app } from "../src/app";
 import { authorUpdateVisibility } from "../src/data/authoring-operations";
 import {
   copyCoverReplica,
@@ -53,7 +54,20 @@ it("exposes only the published cover and removes its replica before going privat
   ]);
   await env.R2.put("private/source", "cover", { httpMetadata: { contentType: "image/png" } });
   const bindings = { DB, R2: env.R2, PUBLIC_COVERS: env.R2 };
-  await replicatePublicCover(bindings, "p-cover");
+  const backfill = (authorization?: string) =>
+    app.request(
+      "/api/v1/maintenance/public-images",
+      {
+        method: "POST",
+        headers: authorization ? { authorization } : {},
+        body: JSON.stringify({ target: "project", projectId: "p-cover" }),
+      },
+      { ...env, ...bindings, PUBLIC_ASSETS_BASE_URL: "https://images.example.test", MAINTENANCE_TOKEN: "operator" },
+    );
+  expect((await backfill()).status).toBe(401);
+  expect((await backfill("Bearer invalid")).status).toBe(401);
+  expect(await DB.prepare("SELECT phase FROM public_cover_replicas WHERE project_id = 'p-cover'").first()).toBeNull();
+  expect((await backfill("Bearer operator")).status).toBe(200);
   const url = new URL((await getPublishedProject(DB, "p-cover", "https://images.example.test"))!.coverUrl!);
   const key = url.pathname.slice(1);
   expect(url.host).toBe("images.example.test");

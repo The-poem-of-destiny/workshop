@@ -149,6 +149,7 @@ test("rejects binding access, internal imports, loopbacks outside review, unsafe
     import type { DataEnv } from "../env";
     import "../storage/projects";
     import "../data/auth-guard";
+    export { reserveCoverReplica } from "../data/public-images";
     export function useEnv(e: DataEnv) {
       const { PUBLIC_COVERS: covers } = e;
       const key = "R2";
@@ -161,15 +162,18 @@ test("rejects binding access, internal imports, loopbacks outside review, unsafe
 
   put("src/storage/projects.ts", "export {};");
   put("src/data/auth-guard.ts", "export {};");
+  put("src/data/public-images.ts", "export function reserveCoverReplica() {}");
+  put("src/data/loop.ts", 'import { exports as workerExports } from "cloudflare:workers";');
   put("src/content-service.ts", "declare const state: DurableObjectState; state.exports.Other;");
   put("src/index.ts", "declare const ctx: ExecutionContext; ctx.exports.ReviewData;");
   const joined = checkDataBoundary(root).join("\n");
   assert.match(joined, /data contracts must not contain storage binding types/);
   assert.match(joined, /storage implementation is not accessible/);
   assert.match(joined, /data implementation is not accessible/);
+  assert.match(joined, /data implementation is not accessible: .*public-images/);
   for (const binding of ["DB", "R2", "PUBLIC_COVERS"]) assert.match(joined, new RegExp(`binding access '${binding}'`));
   assert.match(joined, /casts to any or storage-bearing types are not permitted outside the data region/);
-  for (const file of ["http/route", "content-service", "index"]) {
+  for (const file of ["http/route", "content-service", "index", "data/loop"]) {
     assert.match(joined, new RegExp(`src/${file}\\.ts:.*loopback 'exports' access is restricted`));
   }
 });

@@ -1,6 +1,7 @@
 import type { DataEnv } from "../env";
 import { getSessionByToken } from "../storage/sessions.js";
 import { ACCOUNT_BANNED_MESSAGE } from "./auth-guard.js";
+import { replicatePublicCover, replicatePublicGallery } from "./public-images.js";
 import { fetchImmutableObject } from "./read-cache.js";
 
 async function privateImageHash(
@@ -109,4 +110,19 @@ async function readImage(
       ...(publicOnly ? { "access-control-allow-origin": "*" } : { vary: "Authorization" }),
     },
   });
+}
+
+export async function backfillPublicImages(env: DataEnv, projectId: string) {
+  if (!env.PUBLIC_COVERS || !env.PUBLIC_ASSETS_BASE_URL) return null;
+  await replicatePublicCover(env, projectId);
+  await replicatePublicGallery(env, projectId);
+  const cover = await env.DB.prepare("SELECT phase FROM public_cover_replicas WHERE project_id = ?")
+    .bind(projectId)
+    .first<string>("phase");
+  const gallery = await env.DB.prepare(
+    "SELECT kind, phase FROM public_gallery_replicas WHERE project_id = ? ORDER BY kind",
+  )
+    .bind(projectId)
+    .all<{ kind: string; phase: string }>();
+  return { cover, gallery: gallery.results };
 }

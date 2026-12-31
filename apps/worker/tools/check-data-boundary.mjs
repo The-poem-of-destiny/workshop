@@ -10,7 +10,7 @@ const sdkName = (name) => /^(?:D1|R2)[A-Z]/.test(name);
 const STORAGE_BINDINGS = new Set(["DB", "R2", "PUBLIC_COVERS"]);
 
 const dataOperation =
-  /^(?:[\w-]+-operations|cached-reads|public-images|distribution-streams|distribution-images|authoring-files|scheduler)\.ts$/;
+  /^(?:[\w-]+-operations|cached-reads|distribution-streams|distribution-images|authoring-files|scheduler)\.ts$/;
 
 export function checkDataBoundary(worker = defaultWorker) {
   const workerRoot = normalize(worker);
@@ -299,6 +299,23 @@ export function checkDataBoundary(worker = defaultWorker) {
     function visit(node) {
       if (isDataEnv(node)) return;
       if (workerSource) {
+        if (
+          (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
+          node.moduleSpecifier &&
+          ts.isStringLiteralLike(node.moduleSpecifier) &&
+          node.moduleSpecifier.text === "cloudflare:workers"
+        ) {
+          const clause = ts.isImportDeclaration(node) ? node.importClause : node;
+          const names = ts.isImportDeclaration(node) ? node.importClause?.namedBindings : node.exportClause;
+          if (
+            !clause?.isTypeOnly &&
+            names &&
+            (ts.isNamedImports(names) || ts.isNamedExports(names)) &&
+            names.elements.some((item) => !item.isTypeOnly && (item.propertyName ?? item.name).text === "exports")
+          ) {
+            report(node, "loopback 'exports' access is restricted to content-service");
+          }
+        }
         const key = ts.isPropertyAccessExpression(node)
           ? node.name.text
           : ts.isElementAccessExpression(node)

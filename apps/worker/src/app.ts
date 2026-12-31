@@ -1,8 +1,7 @@
 import { healthResponseSchema } from "@workshop/contracts";
 import { Hono } from "hono";
-import { distributionImage } from "./data/distribution-images";
+import { backfillPublicImages, distributionImage } from "./data/distribution-images";
 import { healthBindings } from "./data/distribution-operations";
-import { backfillPublicImages } from "./data/public-images";
 import type { DataEnv, Env } from "./env";
 import { jsonError, sessionToken, shouldSampleRequest } from "./http/helpers";
 import { adminRoutes } from "./http/routes/admin";
