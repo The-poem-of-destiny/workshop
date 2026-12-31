@@ -50,7 +50,10 @@ it.each(["cancelled", "unavailable"] as const)(
   "a late sibling request does not reopen a %s challenge but a new operation can retry",
   async (failure) => {
     let recover = false;
-    const delayed = Promise.withResolvers<Response>();
+    let resolveDelayed!: (response: Response) => void;
+    const delayed = new Promise<Response>((resolve) => {
+      resolveDelayed = resolve;
+    });
     const challenge = vi.fn(async () => {
       if (!recover && failure === "cancelled") throw new TurnstileCancelledError();
       return "synthetic-token";
@@ -61,7 +64,7 @@ it.each(["cancelled", "unavailable"] as const)(
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string, init: RequestInit) => {
-        if (!recover && url.endsWith("/regex")) return delayed.promise;
+        if (!recover && url.endsWith("/regex")) return delayed;
         if (!new Headers(init.headers).has("x-turnstile-token")) return denied();
         return recover
           ? Response.json({ kind: "worldbook", versionId: "test-version", entries: [] })
@@ -71,7 +74,7 @@ it.each(["cancelled", "unavailable"] as const)(
     const primary = api.projectPreview("fixture", "worldbook");
     const sibling = api.projectPreview("fixture", "regex");
     await expect(primary).rejects.toThrow();
-    delayed.resolve(denied());
+    resolveDelayed(denied());
     await expect(sibling).rejects.toThrow();
     expect(challenge).toHaveBeenCalledTimes(1);
     recover = true;
