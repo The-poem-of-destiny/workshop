@@ -68,7 +68,14 @@ export function checkDataBoundary(worker = defaultWorker) {
   function computedName(node) {
     if (ts.isStringLiteralLike(node)) return node.text;
     const type = checker.getTypeAtLocation(node);
-    return type.isStringLiteral() ? type.value : undefined;
+    if (type.isStringLiteral()) return type.value;
+    if (type.isUnion()) {
+      for (const member of type.types) {
+        if (member.isStringLiteral() && (member.value === "exports" || STORAGE_BINDINGS.has(member.value))) {
+          return member.value;
+        }
+      }
+    }
   }
 
   function staticName(node) {

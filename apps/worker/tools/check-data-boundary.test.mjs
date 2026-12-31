@@ -164,6 +164,13 @@ test("rejects binding access, internal imports, loopbacks outside review, unsafe
   put("src/data/auth-guard.ts", "export {};");
   put("src/data/public-images.ts", "export function reserveCoverReplica() {}");
   put("src/data/loop.ts", 'import { exports as workerExports } from "cloudflare:workers";');
+  put(
+    "src/http/bucket.ts",
+    `
+    import type { DataEnv } from "../env";
+    export function bucket(env: DataEnv, key: "R2" | "PUBLIC_COVERS") { return env[key]; }
+  `,
+  );
   put("src/content-service.ts", "declare const state: DurableObjectState; state.exports.Other;");
   put("src/index.ts", "declare const ctx: ExecutionContext; ctx.exports.ReviewData;");
   const joined = checkDataBoundary(root).join("\n");
@@ -171,6 +178,7 @@ test("rejects binding access, internal imports, loopbacks outside review, unsafe
   assert.match(joined, /storage implementation is not accessible/);
   assert.match(joined, /data implementation is not accessible .*auth-guard/);
   assert.match(joined, /data implementation is not accessible .*public-images/);
+  assert.match(joined, /src\/http\/bucket\.ts:.*binding access '(R2|PUBLIC_COVERS)'/);
   for (const binding of ["DB", "R2", "PUBLIC_COVERS"]) assert.match(joined, new RegExp(`binding access '${binding}'`));
   assert.match(joined, /casts to any or storage-bearing types are not permitted outside the data region/);
   for (const file of ["http/route", "content-service", "index", "data/loop"]) {
