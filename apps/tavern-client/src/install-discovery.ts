@@ -301,9 +301,12 @@ function selectRuleIdentity(
   snapshot: Snapshot,
   groups: Map<string, Group>,
 ) {
+  const record = mapped?.instanceId ? snapshot.records[mapped.instanceId] : undefined;
+  // Old book → card transitions could leave a card-only pair under a former
+  // book ID. The exact card rule claim still joins that opening to its rules.
   if (
     native &&
-    (!mapped?.instanceId || (!snapshot.records[mapped.instanceId]?.pending && !groups.has(mapped.instanceId)))
+    (!record || (!record.pending && record.instance.location.worldbook && !groups.has(record.instance.instanceId)))
   )
     return native;
   return mapped ?? native ?? regexIdentity(row);
@@ -1003,9 +1006,10 @@ export async function discover(
   );
   const validGroups = [...groups.values()].filter((g) => !g.invalid);
   const comparisonCache = options?.comparisonCache;
+  const legacy = comparisonCache?.legacyLookup?.();
   const instances: InstallScan["instances"] = [];
   for (const group of validGroups) {
-    compareGroup(group, snapshot, comparisons?.get(group.instance.instanceId), comparisonCache);
+    compareGroup(group, snapshot, comparisons?.get(group.instance.instanceId), comparisonCache, legacy);
     instances.push(scannedInstance(group, entryKeys, getRowContribution));
     await maybeYield();
   }

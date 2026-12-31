@@ -225,7 +225,9 @@ export function planRuleIds(
   const prefix = paired ? "cw2s" : "cw2";
 
   const candidateCopyId =
-    options.forceFreshCopy || (omittedKeysAnomaly && !old?.regexCopy)
+    // A pre-upgrade card-only claim binds the old copy to its former
+    // components. Detach on replacement so it cannot reattach a removed slot.
+    options.forceFreshCopy || (record && !record.instance.location.worldbook) || (omittedKeysAnomaly && !old?.regexCopy)
       ? undefined
       : (options.reusableCopyId ?? old?.regexCopy);
 

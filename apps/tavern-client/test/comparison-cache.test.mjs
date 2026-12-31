@@ -310,6 +310,66 @@ test("losing browser storage between preview and confirmation never invalidates 
   assert.equal(h.state.recordWrites, 0);
 });
 
+test("an upgrade can read the previous version and author estimate without rewriting cached content", async () => {
+  const h = makeHarness();
+  const { instanceId } = await deliver(h.manager, {
+    action: "install",
+    project: { id: "legacy", version: "v1" },
+    targetWorldbook: "A",
+    files: { worldbook: JSON.stringify({ entries: [{ uid: 1, name: "旧版", content: "正文" }] }) },
+  });
+  h.state.books.A = entries(h.state.books.A); // pre-fingerprint book
+  const estimate = { schemaVersion: 1, constant: { min: 500, max: 800 }, peak: { min: 900, max: 1200 } };
+  const item = {
+    instanceId,
+    projectId: "legacy",
+    version: "v1",
+    worldbook: "A",
+    character: null,
+    baseline: { book: h.state.books.A, regex: [], start: null },
+    authorTokenEstimate: estimate,
+  };
+  const legacy = "cw_install_baselines_v1:script-cache-test";
+  h.storage.map.set(legacy, JSON.stringify({ version: 1, entries: { [instanceId]: item } }));
+  const { manager } = makeHarness({ sharedState: h.state, storage: h.storage });
+  const [installed] = (await manager.scan()).instances;
+  assert.equal(installed.state, "clean");
+  assert.deepEqual(installed.authorTokenEstimate, estimate);
+  item.version = "different";
+  h.storage.map.set(legacy, JSON.stringify({ version: 1, entries: { [instanceId]: item } }));
+  assert.equal((await manager.scan()).instances[0].authorTokenEstimate, undefined);
+  assert.equal(h.storage.writes, 0);
+});
+
+test("a pre-upgrade book → rules plus opening remains one card installation until explicitly replaced", async () => {
+  const h = makeHarness();
+  const project = { id: "pair", version: "v1", regexKeys: ["a".repeat(32)] };
+  const regex = JSON.stringify([{ id: "r1", scriptName: "规则", findRegex: "foo", replaceString: "bar" }]);
+  const first = await deliver(h.manager, { action: "install", project, files: { regex, start: startPackJson() } });
+  const instanceId = "unrecorded:pair:book:A";
+  h.state.regex[0].id = h.state.regex[0].id.replace("cw2s_", "cw2_");
+  h.state.records[instanceId] = {
+    instance: { ...first.scan.instances[0], instanceId },
+    baseline: { book: [], regex: clone(h.state.regex), start: clone(h.state.packs.start.external["cw:pair"]) },
+  };
+  const { manager } = makeHarness({ sharedState: h.state });
+  const before = (await manager.scan()).instances;
+  assert.deepEqual(
+    before.map((i) => [i.version, i.regexCount, i.startCount]),
+    [["v1", 1, 2]],
+  );
+  const next = await deliver(manager, {
+    action: "update",
+    instanceId,
+    project: { ...project, version: "v2" },
+    files: { regex },
+  });
+  assert.deepEqual(
+    next.scan.instances.map((i) => [i.version, i.regexCount, i.startCount]),
+    [["v2", 1, 0]],
+  );
+});
+
 test("stable() serializes cross-realm RegExp identically to same-realm RegExp", () => {
   const foreign = vm.runInNewContext("/dragon/gi");
   assert.equal(foreign instanceof RegExp, false);

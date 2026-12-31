@@ -156,7 +156,11 @@ export type InstallFingerprint = {
   authorTokenEstimate?: InstallInstance["authorTokenEstimate"];
 };
 export type SessionComparison = { version: string; regex: string; start: string };
+export type LegacyComparisonLookup = (
+  instance: InstallInstance,
+) => { version: string; fingerprint: InstallFingerprint } | undefined;
 export interface ComparisonCache {
+  legacyLookup?(): LegacyComparisonLookup;
   get(instanceId: string): SessionComparison | undefined;
   set(instanceId: string, comparison: SessionComparison): void;
   delete(instanceId: string): void;

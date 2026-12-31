@@ -18,6 +18,7 @@ import {
   type InstallFingerprint,
   identity,
   isBookHistory,
+  type LegacyComparisonLookup,
   MANIFEST,
   type RecordSet,
   type RepairTarget,
@@ -438,21 +439,51 @@ export function readFingerprint(value: unknown): InstallFingerprint | undefined 
   };
 }
 
+function legacyComparison(group: Group, snapshot: Snapshot, legacy?: LegacyComparisonLookup) {
+  const { instance, book, regex, start } = group;
+  const record = snapshot.records[instance.instanceId];
+  const baseline = recordedBaseline(record, instance.version);
+  if (baseline)
+    return installFingerprint(baseline, record?.instance.authorTokenEstimate, record?.instance.location.character);
+  if (record && !isBookHistory(record)) return;
+  const previous = legacy?.(instance);
+  if (previous) {
+    const prior = previous.fingerprint;
+    if (book.length) return prior;
+    if (Boolean(prior.regex) === Boolean(regex.length) && Boolean(prior.start) === Boolean(start)) {
+      instance.version = previous.version;
+      return prior;
+    }
+  }
+  // Pre-upgrade transitions to a lone opening could have retained a book
+  // ID. Its snapshot can explain a live matching slot, never create one.
+  if (book.length || regex.length || !start) return;
+  const matches = Object.values(snapshot.records).filter(
+    (r) =>
+      !r.pending &&
+      !r.instance.location.worldbook &&
+      r.instance.location.character === snapshot.character &&
+      r.instance.projectId === instance.projectId &&
+      !r.baseline.regex.length &&
+      stable(r.baseline.start) === stable(start),
+  );
+  if (matches.length !== 1) return;
+  const original = matches[0]!;
+  instance.version = original.instance.version;
+  return installFingerprint(original.baseline, original.instance.authorTokenEstimate, snapshot.character);
+}
+
 export function compareGroup(
   group: Group,
   snapshot: Snapshot,
   session: SessionComparison | undefined,
   comparisonCache: ComparisonCache | undefined,
+  legacy?: LegacyComparisonLookup,
 ) {
   const { instance, book, regex, start } = group;
   const record = snapshot.records[instance.instanceId];
-  const baseline = recordedBaseline(record, instance.version);
-  if (!group.comparison && baseline)
-    group.comparison = installFingerprint(
-      baseline,
-      record?.instance.authorTokenEstimate,
-      record?.instance.location.character,
-    );
+  const hint = !book.length ? (session ?? comparisonCache?.get(instance.instanceId)) : undefined;
+  if (!group.comparison && !hint) group.comparison = legacyComparison(group, snapshot, legacy);
   const original = group.comparison;
   instance.state = "baselineUnknown";
   delete instance.authorTokenEstimate;
@@ -466,7 +497,6 @@ export function compareGroup(
     else if (!crossCharacter && !missingCard)
       instance.state = current.regex === original.regex && current.start === original.start ? "clean" : "localChanged";
   } else if (!book.length && (regex.length || start)) {
-    const hint = session ?? comparisonCache?.get(instance.instanceId);
     if (hint && Boolean(hint.start) === Boolean(start) && Boolean(hint.regex) === Boolean(regex.length)) {
       const current = cardFingerprint(regex, start);
       instance.version = hint.version;
