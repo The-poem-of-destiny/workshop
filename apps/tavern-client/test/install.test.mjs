@@ -1695,6 +1695,27 @@ test("reinstalling the same release supersedes a pre-upgrade interrupted record 
   assert.equal(scan.ambiguous.length, 0);
 });
 
+test("a pending card-only record offers recovery before a reinstall touches the same slot", async () => {
+  const h = harness();
+  const release = linkedRelease();
+  delete release.files.worldbook;
+  delete release.targetWorldbook;
+  const { instanceId, scan } = await deliver(h.manager, release);
+  h.state.records[instanceId] = {
+    instance: clone(scan.instances[0]),
+    pending: true,
+    baseline: { book: [], regex: clone(h.state.regex), start: clone(h.state.packs.start.external["cw:tale"]) },
+  };
+  const before = h.state.writes;
+  for (const previousBook of [null, "A"]) {
+    h.state.records[instanceId].instance.location.worldbook = previousBook;
+    const { manager } = harness(undefined, h.state);
+    await assert.rejects(manager.preview(release), /待核对内容/);
+    assert.equal(h.state.writes, before);
+    assert.ok((await manager.scan()).ambiguous.some((item) => item.repair?.kind === "recover-record"));
+  }
+});
+
 test("a moved legacy UUID stays with the destination in a scoped scan, even after deleting the empty source", async () => {
   for (const deleted of [false, true]) {
     const h = harness();

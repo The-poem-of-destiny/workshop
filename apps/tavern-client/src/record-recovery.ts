@@ -58,7 +58,7 @@ export function reportMatchingRecord(
     ...(worldbook ? { book: worldbook } : {}),
     projectId,
     targetName: where + " · " + projectId,
-    guidance: "如要保留现有内容，可只恢复安装记录，无需重装；也可直接重新安装或更新以覆盖清理。",
+    guidance: "现有内容与上次安装一致。可只恢复安装记录，无需重装；之后可正常更新。",
     repair: {
       descriptor: {
         id: "recover-record:" + id,

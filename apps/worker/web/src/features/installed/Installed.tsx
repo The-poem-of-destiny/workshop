@@ -302,7 +302,7 @@ function InstalledScopeSummary({
             onOpenRepair={onOpenRepairDialog}
           />
           <p className="mt-2 mb-0 text-sm leading-[1.55] text-muted">
-            属于某个作品的异常或残留，可直接前往该作品详情点击「修复并重新安装」或更新来自动清理并覆盖；此处保留用于手动修复（如重置开局存储区、恢复中断记录或清理已下架模组）。
+            旧版安装中断时，可在这里恢复记录或预览并清理残留。其他作品异常也可前往详情页「修复并重新安装」。
           </p>
           {onReinstall ? (
             <Button type="button" variant="secondary" onClick={onReinstall} disabled={mutating}>
