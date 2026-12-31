@@ -12,11 +12,6 @@
 
 </div>
 
-## 核对工坊地址
-
-- 工坊域名：[workshop.poem-of-destiny.3378469.xyz](https://workshop.poem-of-destiny.3378469.xyz/)
-- GitHub 仓库：[The-poem-of-destiny/workshop](https://github.com/The-poem-of-destiny/workshop)
-
 ---
 
 ## 开发与贡献
