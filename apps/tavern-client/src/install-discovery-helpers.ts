@@ -502,11 +502,12 @@ export function includeRecordedGroups(snapshot: Snapshot, groups: Map<string, Gr
 // A current book identifies its own installation. Stale registry snapshots
 // (including script variables reappearing after storage was cleared) must
 // not reattach a removed card component, or supersede a new copy.
-export function activeLegacyRecords(
+export async function activeLegacyRecords(
   records: Snapshot["records"],
   books: Snapshot["books"],
   regex: Row[],
   character: string | null,
+  readSource: (name: string) => Promise<Row[] | undefined>,
 ) {
   if (!Object.keys(records).length) return records;
   const live = new Set(regex.map((row) => row.id));
@@ -534,7 +535,7 @@ export function activeLegacyRecords(
         else if (
           record.instance.location.worldbook === name &&
           !record.move &&
-          (!record.pending || record.instance.version !== item.version_id) &&
+          (item.self_contained || !record.pending || record.instance.version !== item.version_id) &&
           (!record.instance.location.character || record.instance.location.character === character) &&
           !record.baseline.regex.some((r) => r.id && live.has(r.id) && !ruleIdentity(r.id, ""))
         )
@@ -542,7 +543,7 @@ export function activeLegacyRecords(
       }
     }
   }
-  return applyMoves(records, books, moved);
+  return applyMoves(records, readSource, moved);
 }
 
 function currentBookClaims(rows: Row[]) {
@@ -563,12 +564,17 @@ function currentBookClaims(rows: Row[]) {
   return claims.filter((item) => versions.has(stable([item.project_id, item.version_id])));
 }
 
-function applyMoves(records: Snapshot["records"], books: Snapshot["books"], moved: Map<string, string | null>) {
+async function applyMoves(
+  records: Snapshot["records"],
+  readSource: (name: string) => Promise<Row[] | undefined>,
+  moved: Map<string, string | null>,
+) {
   for (const [id, destination] of moved) {
     const record = records[id];
     const source = record?.instance.location.worldbook;
-    if (!destination || !source || !record || !books.has(source)) continue;
-    const previous = books.get(source)!;
+    if (!destination || !source || !record) continue;
+    const previous = await readSource(source);
+    if (!previous) continue;
     if (
       previous.some((row) => {
         try {

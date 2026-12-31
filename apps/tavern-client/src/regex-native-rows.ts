@@ -73,6 +73,7 @@ export function scopedRegexInputs(
   snapshot: Pick<Snapshot, "regex" | "regexSubstitutions">,
   desired: Row[],
   incoming: Row[],
+  priorRuleIds?: ReadonlyMap<string, string>,
 ) {
   const attachMode = (row: Row) => {
     const mode = row.id ? snapshot.regexSubstitutions?.[row.id] : undefined;
@@ -82,7 +83,12 @@ export function scopedRegexInputs(
   };
   // Keep explicit author mode independent of modes attached only for comparing
   // the reviewed values: the latter must not become new save requirements.
+  const renames: [string, string][] = [];
+  for (const [next, prior] of priorRuleIds ?? []) {
+    if (!desired.some((row) => row.id === prior)) renames.push([prior, next]);
+  }
   const options = {
+    renames,
     substituteIds: incoming.flatMap((row) =>
       row.id && (typeof row.substitute_regex === "number" || typeof row.substituteRegex === "number") ? [row.id] : [],
     ),

@@ -1680,6 +1680,38 @@ test("migration preserves character regex order and keeps local edits visible in
   assert.deepEqual(h.state.regex, [regexBefore[1]]);
 });
 
+test("reinstalling the same release supersedes a pre-upgrade interrupted record after reopening", async () => {
+  const h = harness();
+  const id = seedRecordedInstall(h, "A");
+  h.state.records[id].pending = true;
+  h.state.failPendingSave = true;
+  const preview = await h.manager.preview(mixedInstall("A"));
+  assert.ok(preview.anomalies.some((item) => item.kind === "interrupted_record"));
+  await h.manager.confirm(preview.previewId);
+  const scan = await harness(undefined, h.state).manager.scan();
+  assert.equal(scan.instances.length, 1);
+  assert.equal(scan.instances[0].state, "clean");
+  assert.equal(scan.instances[0].regexCount, 1);
+  assert.equal(scan.ambiguous.length, 0);
+});
+
+test("a moved legacy UUID stays with the destination in a scoped scan, even after deleting the empty source", async () => {
+  for (const deleted of [false, true]) {
+    const h = harness();
+    const instanceId = seedRecordedInstall(h, "A");
+    await deliver(h.manager, { action: "migrate", instanceId, targetWorldbook: "B" });
+    if (deleted) delete h.state.books.A;
+    const { manager } = harness(undefined, h.state);
+    const { instances } = await manager.scan(["B"]);
+    assert.deepEqual(
+      instances.map((i) => [i.location.worldbook, i.regexCount]),
+      [["B", 1]],
+    );
+    await deliver(manager, { action: "uninstall", instanceId: instances[0].instanceId });
+    assert.deepEqual(h.state.regex, []);
+  }
+});
+
 // Recreate the old client's pending receipt, not an unreachable write failure in the current client.
 function oldMove(h, id) {
   const record = h.state.records[id];
@@ -3412,6 +3444,13 @@ test("reusing a card component is informational but changing a shared rule or op
   assert.equal(state.characterWrites, writes);
 
   const update = { action: "update", instanceId, project: { ...release.project, version: "2" } };
+  for (const filesOnly of [
+    { regex: files("2").regex },
+    { start: startPackJson("v2") },
+    { regex: files("2").regex, start: startPackJson("v2") },
+  ]) {
+    await assert.rejects(manager.preview({ ...update, files: filesOnly }), /「B」仍共用/);
+  }
   for (const change of [{ regex: files("2").regex }, { start: startPackJson("v2") }]) {
     const preview = await manager.preview({ ...update, files: { ...release.files, ...change } });
     assert.ok(
@@ -3518,6 +3557,9 @@ test("clearing an interrupted update removes only the selected book, keeping sha
     state.books.B = clone(mode === "indexless" ? entries(state.books.A) : state.books.A);
     await deliver(manager, { action: "migrate", instanceId, targetWorldbook: "C", createWorldbook: true });
     const instance = (await manager.scan(["C"])).instances.find((i) => i.location.worldbook === "C");
+    // Old interrupted writes predate the self-contained completion marker.
+    const index = state.books.C.find((row) => namespace(row, "workshop_index"));
+    index.content = index.content.replace(/\s+self_contained: true/, "");
     state.records[instance.instanceId] = {
       instance: clone(instance),
       pending: true,

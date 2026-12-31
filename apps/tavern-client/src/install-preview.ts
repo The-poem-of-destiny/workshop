@@ -753,6 +753,26 @@ function collectBeforeBookRows(
   return [...new Map(rows.map((row) => [stable(row), row])).values()];
 }
 
+function verifyStandaloneDestination(
+  found: Discovery,
+  old: Group | null | undefined,
+  projectId: string,
+  regex: Row[],
+  start: Group["start"],
+) {
+  // A standalone rule copy or opening has no book marker of its own. If a
+  // surviving book would absorb it on the next scan, don't remove the source.
+  const copyId = ruleIdentity(regex[0]?.id, "")?.regexCopy;
+  for (const peer of found.groups.values()) {
+    if (peer === old || peer.instance.projectId !== projectId || peer.invalid) continue;
+    const shared = copyId ? peer.regexCopy === copyId : start && peer.startSlot === start.id;
+    if (shared) {
+      const name = peer.instance.location.worldbook ?? "另一份安装";
+      throw new Error("新版不含世界书，但「" + name + "」仍共用该角色组件。请先核对另一份安装，再更新。");
+    }
+  }
+}
+
 function resultingInstanceId(
   intent: InstallIntent,
   old: Group | null | undefined,
@@ -833,6 +853,7 @@ export async function preparePlan(
   if (intent.action !== "migrate") book = linkBook(book, regex, start);
   // The receipt names the reviewed source. Always look up the resulting copy
   // by the resources this release actually installs, not its old shape.
+  if (!book.length && intent.action === "update") verifyStandaloneDestination(found, old, projectId, regex, start);
   const destinationId = resultingInstanceId(intent, old, snapshot, projectId, target.worldbook, book, regex);
   const instanceId = old?.instance.instanceId ?? destinationId;
   const fingerprint =

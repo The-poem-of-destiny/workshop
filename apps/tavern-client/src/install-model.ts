@@ -210,7 +210,12 @@ export function isRow(value: unknown): value is Row {
 }
 // A manager toggle and an author-specified macro mode are explicit requirements,
 // including when the reviewed visible value already looks correct.
-export type ScopedRegexOptions = { enabledIds?: readonly string[]; substituteIds?: readonly string[] };
+export type ScopedRegexOptions = {
+  enabledIds?: readonly string[];
+  substituteIds?: readonly string[];
+  /** Reviewed one-to-one rule identity changes, from old ID to new ID. */
+  renames?: readonly [string, string][];
+};
 
 export type ScopedConflictDisable = (
   name: string,
@@ -234,7 +239,7 @@ export interface InstallHost {
   verifyBookProjectSave?(name: string, projectId: string, expected: Row[]): Promise<boolean | undefined>;
   regex(): Row[];
   regexSubstitutions?(character: string): Record<string, number> | undefined;
-  preflightRegex?(before: Row[], after: Row[]): Promise<void>;
+  preflightRegex?(before: Row[], after: Row[], options?: ScopedRegexOptions): Promise<void>;
   preflightScopedRegex?(before: Row[], after: Row[], options?: ScopedRegexOptions): Promise<string | null>;
   applyScopedRegex?(
     before: Row[],
@@ -257,7 +262,7 @@ export interface InstallHost {
   updateBook(name: string, update: (rows: Row[]) => Row[]): Promise<unknown>;
   disableBookEntries?(name: string, select: (rows: Row[]) => ReadonlySet<number>): Promise<void>;
   disableScopedBookConflicts?: ScopedConflictDisable;
-  updateRegex(update: (rows: Row[]) => Row[]): Promise<unknown>;
+  updateRegex(update: (rows: Row[]) => Row[], options?: ScopedRegexOptions): Promise<unknown>;
   preflightStart?(before: unknown, after: unknown, options?: { allowReset?: boolean }): Promise<string | undefined>;
   verifyStoredOpening?(projectId: string, expected: unknown): Promise<void>;
   updatePack?(

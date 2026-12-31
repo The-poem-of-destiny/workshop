@@ -342,16 +342,18 @@ async function preflightChanges(
     await verifyBookPreflight(host, name, plan, unchanged, before);
   }
   let scopedRegexReview: (ReturnType<typeof scopedRegexInputs> & { token: string }) | null = null;
+  let regexOptions: ReturnType<typeof scopedRegexInputs>["options"] | undefined;
   if (!plan.keepRegex && intent.action !== "migrate" && (effectiveCleanup.regexRows.length || regex.length)) {
     const desired = mergeRules(fresh.regex, effectiveCleanup.regexRows, regex, plan.priorRuleIds);
+    const scope = scopedRegexInputs(fresh, desired, regex, plan.priorRuleIds);
+    regexOptions = scope.options;
     if (host.preflightScopedRegex && host.applyScopedRegex) {
-      const scope = scopedRegexInputs(fresh, desired, regex);
       const token = await host.preflightScopedRegex(scope.before, scope.after, scope.options);
       if (token !== null) scopedRegexReview = copy({ ...scope, token });
     }
-    if (scopedRegexReview === null) await host.preflightRegex?.(fresh.regex, desired);
+    if (scopedRegexReview === null) await host.preflightRegex?.(fresh.regex, desired, regexOptions);
   }
-  return { touched, moving, scopedReviews, reviewedOpening, scopedRegexReview };
+  return { touched, moving, scopedReviews, reviewedOpening, scopedRegexReview, regexOptions };
 }
 
 // A normal update intentionally preserves the player's enabled bit for a reused
@@ -561,7 +563,7 @@ export async function applyPlan(
   try {
     checkOperation();
     // An unchanged cache is not proof of a prior successful disk write.
-    const { moving, touched, scopedReviews, reviewedOpening, scopedRegexReview } = await preflightChanges(
+    const { moving, touched, scopedReviews, reviewedOpening, scopedRegexReview, regexOptions } = await preflightChanges(
       host,
       plan,
       fresh,
@@ -680,7 +682,7 @@ export async function applyPlan(
           if (stable(rows) !== stable(fresh.regex)) rejectComparison("当前角色卡的正则已变化，请重新检查");
           verifyRuleScope(host, effectiveCleanup.regexRows, regex);
           return propose(desiredRegex);
-        }),
+        }, regexOptions),
       );
       if (stable(host.regex().map(projectRegex)) !== stable(desiredRegex.map(projectRegex)))
         throw new Error("状态未知：正则写入后重读不一致，请重新扫描");

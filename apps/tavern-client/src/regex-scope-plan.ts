@@ -187,6 +187,28 @@ export function planNativeRegexScope(
   options: ScopedRegexOptions = {},
   strict = false,
 ) {
+  // Treat an ownership ID migration as an edit in place. A delete + insert
+  // would silently discard native settings outside the Helper projection.
+  const renames = new Map(options.renames);
+  if (renames.size) {
+    const remap = (rows: Row[]) =>
+      rows.map((row) => (renames.has(keyOf(row)) ? { ...row, id: renames.get(keyOf(row)) } : row));
+    for (const [oldId, newId] of renames) {
+      if (
+        !oldId ||
+        !newId ||
+        after.some((row) => row.id === oldId) ||
+        after.filter((row) => row.id === newId).length !== 1 ||
+        [before, current, saved].some(
+          (rows) => rows.some((row) => row.id === newId) || rows.filter((row) => row.id === oldId).length !== 1,
+        )
+      )
+        throw ambiguity();
+    }
+    before = remap(before);
+    current = remap(current);
+    saved = remap(saved);
+  }
   const prior = groups(before),
     desired = groups(after),
     live = groups(current),
@@ -224,7 +246,7 @@ export function planNativeRegexScope(
     });
     return { next, changes, needsWrite: !same(next, saved) };
   }
-  if (!modified.size) return { next: saved, changes, needsWrite: false };
+  if (!modified.size && !renames.size) return { next: saved, changes, needsWrite: false };
   const next = saved.flatMap((row) => {
     const replacement = modified.get(keyOf(row));
     return replacement ?? [row];
@@ -244,6 +266,7 @@ export function planNativeRegexScope(
   // Already fulfilled selected values are a read-only verified receipt. An
   // unrelated dirty row is not a reason to rewrite the array merely to re-sync it.
   const needsWrite =
+    renames.size > 0 ||
     !same(next, saved) ||
     [...modified].some(([id, rows]) => {
       const existing = live.get(id) ?? [];

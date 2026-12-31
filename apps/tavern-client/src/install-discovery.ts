@@ -117,6 +117,22 @@ export async function capture(
   } catch (error) {
     failures.push({ location: `角色:${character} / 开局设定`, reason: String(error) });
   }
+  // A move of a legacy UUID leaves its old book in the read-only record.
+  // Verify that exact source without adding unrelated books to the player's scan.
+  const extra = new Map<string, Row[] | undefined>();
+  const records = await activeLegacyRecords(copy(host.records()), books, regex, character, async (source) => {
+    if (!allNames.includes(source)) return [];
+    if (names.includes(source)) return books.get(source);
+    if (!extra.has(source)) {
+      try {
+        extra.set(source, await host.book(source));
+      } catch (error) {
+        extra.set(source, undefined);
+        failures.push({ location: source, reason: String(error) });
+      }
+    }
+    return extra.get(source);
+  });
   if (character !== host.character()) throw new Error("扫描期间角色已改变，请重新扫描");
   const regexRewriteWarning = character && !regexFailed ? (host.regexRewriteWarning?.(character, regex) ?? null) : null;
   return {
@@ -128,7 +144,7 @@ export async function capture(
     packs,
     failures,
     bindings: copy(host.bindings()),
-    records: activeLegacyRecords(copy(host.records()), books, regex, character),
+    records,
     regexRewriteWarning,
     regexSubstitutions: character && !regexFailed ? host.regexSubstitutions?.(character) : undefined,
     globalRegexIds: character ? globalRuleIds(host) : [],

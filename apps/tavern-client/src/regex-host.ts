@@ -138,12 +138,18 @@ export function legacyPromptWarning(context: ReturnType<RegexPersistence["contex
 
 // A legacy helper reserializes every remaining rule. Compare against the
 // original projection, so intended edits and removal of a rule remain possible.
-function protectRetainedOptions(context: ReturnType<RegexPersistence["context"]>, before: Row[], after: Row[]) {
+function protectRetainedOptions(
+  context: ReturnType<RegexPersistence["context"]>,
+  before: Row[],
+  after: Row[],
+  options?: ScopedRegexOptions,
+) {
   const raw = context?.characters?.[Number(context.characterId)]?.data?.extensions?.regex_scripts;
   if (raw === undefined) return;
   const conflict = new CharacterWriteConflict("当前酒馆保存正则会丢失已有规则的高级设置。请升级酒馆后重试。");
   if (!Array.isArray(raw) || raw.length !== before.length) throw conflict;
   const retained = new Set(after.map((rule) => rule.id));
+  for (const [prior] of options?.renames ?? []) retained.add(prior);
   for (const [i, source] of raw.entries()) {
     const row = before[i]!;
     if (!record(source) || source.id !== row.id) throw conflict;
@@ -196,7 +202,7 @@ export function characterRegexHost(
         ),
       );
     },
-    async preflightRegex(before: Row[], after: Row[]): Promise<void> {
+    async preflightRegex(before: Row[], after: Row[], options?: ScopedRegexOptions): Promise<void> {
       const expected = stable(before);
       const verify = (current: Row[]) => {
         if (stable(current) !== expected) throw Error("当前角色卡的正则已变化，请重新检查");
@@ -208,7 +214,7 @@ export function characterRegexHost(
       verify(read());
       if (expected !== stable(after)) {
         checkFallback(context);
-        protectRetainedOptions(context, before, after);
+        protectRetainedOptions(context, before, after, options);
       }
     },
     async preflightScopedRegex(before: Row[], after: Row[], options?: ScopedRegexOptions) {
@@ -235,7 +241,7 @@ export function characterRegexHost(
       await runScopedRules(io, ctx, before, after, reviewed, checkContext, options);
       return true;
     },
-    updateRegex: (updater: (rows: Row[]) => Row[]) => {
+    updateRegex: (updater: (rows: Row[]) => Row[], options?: ScopedRegexOptions) => {
       const context = io?.context();
       if (io && context?.writeExtensionFieldBulk && context.getRequestHeaders)
         return runNativeRules(io, context, read, updater, "write");
@@ -245,7 +251,7 @@ export function characterRegexHost(
           const next = updater(cloneValue(rows));
           const current = io?.context();
           checkFallback(current);
-          protectRetainedOptions(current, rows, next);
+          protectRetainedOptions(current, rows, next, options);
           return next;
         },
         { type: "character" },

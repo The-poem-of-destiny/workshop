@@ -633,25 +633,50 @@ test("duplicate target-owned regex IDs clean up end-to-end via native persistenc
   assert.match(hMixed.state.regex[2].id, /^cw2_mod-mix_[0-9a-f]{32}_c{32}$/);
 });
 
+const packJson = JSON.stringify({
+  format: "destiny-start-content",
+  schemaVersion: 1,
+  id: "raw-start",
+  name: "新开局",
+  officialContentVersion: "1.0.0",
+  openings: [
+    {
+      id: "o1",
+      name: "开场1",
+      text: { value: "你好", mode: "required" },
+      character: { race: { value: "人类", mode: "recommended" } },
+      selections: [],
+    },
+  ],
+  contents: [],
+});
+
+test("adding an opening to existing rules preserves the native macro mode, custom fields and extra placements", async () => {
+  const { state, manager } = makeHarness({ nativeRegex: true });
+  const project = { id: "rule-pair", title: "配套", version: "1", regexKeys: ["a".repeat(32)] };
+  const first = await manager.preview({ action: "install", project, files: { regex: rules("v1") } });
+  await manager.confirm(first.previewId);
+  const row = state.rawRegex[0];
+  row.custom = { keep: 42 };
+  row.placement.push(7);
+  row.substituteRegex = 2;
+  state.savedRegex = clone(state.rawRegex);
+  const update = await manager.preview({
+    action: "update",
+    instanceId: first.instanceId,
+    project: { ...project, version: "2" },
+    files: { regex: rules("v2"), start: packJson },
+  });
+  await manager.confirm(update.previewId);
+  const result = state.savedRegex[0];
+  assert.equal(result.replaceString, "v2");
+  assert.equal(result.substituteRegex, 2);
+  assert.deepEqual(result.custom, { keep: 42 });
+  assert.deepEqual(result.placement, row.placement);
+});
+
 test("start installs repair corrupt slots, preserve nonstandard keys and reject conflicting project IDs or containers", async () => {
   const { state, manager } = makeHarness();
-  const packJson = JSON.stringify({
-    format: "destiny-start-content",
-    schemaVersion: 1,
-    id: "raw-start",
-    name: "新开局",
-    officialContentVersion: "1.0.0",
-    openings: [
-      {
-        id: "o1",
-        name: "开场1",
-        text: { value: "你好", mode: "required" },
-        character: { race: { value: "人类", mode: "recommended" } },
-        selections: [],
-      },
-    ],
-    contents: [],
-  });
   state.packs.start = {
     user: { keep: "player-preset" },
     external: {
