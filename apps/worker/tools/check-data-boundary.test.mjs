@@ -169,8 +169,8 @@ test("rejects binding access, internal imports, loopbacks outside review, unsafe
   const joined = checkDataBoundary(root).join("\n");
   assert.match(joined, /data contracts must not contain storage binding types/);
   assert.match(joined, /storage implementation is not accessible/);
-  assert.match(joined, /data implementation is not accessible/);
-  assert.match(joined, /data implementation is not accessible: .*public-images/);
+  assert.match(joined, /data implementation is not accessible .*auth-guard/);
+  assert.match(joined, /data implementation is not accessible .*public-images/);
   for (const binding of ["DB", "R2", "PUBLIC_COVERS"]) assert.match(joined, new RegExp(`binding access '${binding}'`));
   assert.match(joined, /casts to any or storage-bearing types are not permitted outside the data region/);
   for (const file of ["http/route", "content-service", "index", "data/loop"]) {
