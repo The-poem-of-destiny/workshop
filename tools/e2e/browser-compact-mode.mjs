@@ -56,7 +56,7 @@ export async function checkCatalogueCompactMode({ base, browser, observePage, ch
   await check("catalogue compact mode persists and supports card/list views with install hints", async () => {
     const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, reducedMotion: "reduce" });
     await observePage(page);
-    await page.route("**/api/v1/home", async (route) => {
+    await page.route("**/api/v1/home?sort=updated", async (route) => {
       const response = await route.fetch();
       const home = await response.json();
       home.projects.data.items = home.projects.data.items.map((project) =>

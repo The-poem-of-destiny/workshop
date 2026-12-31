@@ -44,7 +44,7 @@ export async function checkMobileDiscoveryAndDetailSheet(ctx, fixture) {
       await observePage(page);
       await page.addInitScript((token) => localStorage.setItem("cw_session_token", token), tokens.author);
       const secondTitle = "次项发现作品";
-      await page.route("**/api/v1/home", async (route) => {
+      await page.route("**/api/v1/home?sort=updated", async (route) => {
         const response = await route.fetch();
         const home = await response.json();
         home.discovery.data.items = [

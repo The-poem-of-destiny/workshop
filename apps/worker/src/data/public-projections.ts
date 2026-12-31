@@ -46,6 +46,7 @@ export async function publicProjection(
         const home = homeResponseSchema.parse(
           await getHome(
             env.DB,
+            operation.sort,
             env,
             (reason) =>
               isStorageQuotaError(reason) ? { code: "quota_exceeded", message: quotaExceededMessage() } : null,

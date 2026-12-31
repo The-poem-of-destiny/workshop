@@ -196,6 +196,8 @@ async function readPublicSnapshot<T>(
   return data;
 }
 
+export const DEFAULT_CATALOGUE_SORT = "updated";
+
 export const api = {
   hasSession: hasSessionToken,
   me: (signal?: AbortSignal) => requestJson<MeResponse>("/api/v1/me", { signal }),
@@ -238,7 +240,12 @@ export const api = {
   collection: (id: string) => requestJson<CollectionSummary>(`/api/v1/collections/${encode(id)}`, {}, true),
   authorProfile: (id: string) => requestJson<AuthorProfileResponse>(`/api/v1/authors/${encode(id)}`, {}, true),
   home: (reportFreshUntil?: (time: number) => void, revalidate?: boolean, signal?: AbortSignal) =>
-    readPublicSnapshot<HomeResponse>("/api/v1/home", reportFreshUntil, revalidate, signal),
+    readPublicSnapshot<HomeResponse>(
+      `/api/v1/home?sort=${DEFAULT_CATALOGUE_SORT}`,
+      reportFreshUntil,
+      revalidate,
+      signal,
+    ),
   projectsByIds: async (ids: string[]): Promise<ProjectBatchResponse> => {
     const normalized = normalizeProjectBatchIds(ids);
     if (normalized.length === 0) return { items: [], missingIds: [] };

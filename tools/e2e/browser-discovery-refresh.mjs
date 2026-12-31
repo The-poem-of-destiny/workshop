@@ -7,7 +7,7 @@ export async function checkDiscoveryEndorsementReturn({ browser, observePage, ba
     const start = new Date();
     await page.clock.install({ time: start });
     let reads = 0;
-    await page.route("**/api/v1/home", async (route) => {
+    await page.route("**/api/v1/home?sort=updated", async (route) => {
       const response = await route.fetch();
       const home = await response.json();
       reads += 1;
@@ -103,7 +103,7 @@ export async function checkDiscoveryFirstDrawOnBrowseReturn({ browser, observePa
       releaseRefresh = resolve;
     });
     try {
-      await page.route("**/api/v1/home", async (route) => {
+      await page.route("**/api/v1/home?sort=updated", async (route) => {
         const read = ++reads;
         if (read === 3) {
           await route.fulfill({ status: 503, json: { error: { code: "unavailable", message: "fixture error" } } });

@@ -112,6 +112,7 @@ async function getDiscovery(db: D1Database, publicAssetsBaseUrl?: string) {
 
 export async function getHome(
   db: D1Database,
+  sort: "published" | "updated",
   origins?: PublicAssetOrigins,
   classifyError?: (reason: unknown) => { code: "quota_exceeded"; message: string; details?: string } | null,
   requestId?: string,
@@ -123,7 +124,7 @@ export async function getHome(
       db,
       {
         limit: 25,
-        sort: "published",
+        sort,
         period: "all",
         projectType: [],
         tag: [],

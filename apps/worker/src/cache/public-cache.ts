@@ -16,7 +16,8 @@ type PublicOperation =
   | { kind: "project-batch"; ids: string[] }
   | { kind: "collection-list"; query: CollectionListQuery }
   | { kind: "project-detail" | "project-entries" | "collection" | "author"; encodedId: string }
-  | { kind: "home" | "site" | "recommendations" }
+  | { kind: "home"; sort: "published" | "updated" }
+  | { kind: "site" | "recommendations" }
   | { kind: "image"; key: string }
   | { kind: "client-asset"; asset: ClientAsset };
 
@@ -153,8 +154,6 @@ function canonicalProjectList(source: URLSearchParams): { search: URLSearchParam
 
 function publicPath(pathname: string): PublicOperation | undefined {
   switch (pathname) {
-    case "/api/v1/home":
-      return { kind: "home" };
     case "/api/v1/site":
       return { kind: "site" };
     case "/api/v1/recommendations":
@@ -203,6 +202,14 @@ function canonicalCollectionList(
 export function canonicalPublicRequest(method: string, incoming: URL): PublicRequest {
   if (method !== "GET" && method !== "HEAD") return { kind: "private" };
   const pathname = incoming.pathname.length > 1 ? incoming.pathname.replace(/\/+$/, "") : incoming.pathname;
+  if (pathname === "/api/v1/home") {
+    const query = canonicalSearch(incoming.searchParams, { sort: true });
+    if (!query) return { kind: "invalid" };
+    const sort = query.get("sort") ?? "published";
+    if (sort !== "published" && sort !== "updated") return { kind: "invalid" };
+    if (sort === "published") query.delete("sort");
+    return publicRead(pathname, query, { kind: "home", sort });
+  }
   if (pathname === "/api/v1/projects") {
     const list = canonicalProjectList(incoming.searchParams);
     return list ? publicRead(pathname, list.search, { kind: "project-list", query: list.query }) : { kind: "invalid" };

@@ -1,5 +1,6 @@
 import type { ProjectType } from "@workshop/domain";
 import { type Dispatch, type SetStateAction, useEffect, useReducer, useState } from "react";
+import { DEFAULT_CATALOGUE_SORT } from "../../api";
 import { emptyTaxonomy, type TaxonomyFilters, taxonomyFilters } from "./taxonomyFilters";
 
 export const SORTS = [
@@ -66,7 +67,7 @@ export function useCatalogueFilters(): CatalogueFilters {
   const [author, setAuthorState] = useState<{ id: string; name: string } | null>(null);
   const [collection, setCollectionState] = useState<{ id: string; title: string } | null>(null);
   const [search, setSearch] = useState("");
-  const [sort, setSort] = useState<CatalogueSort>("published");
+  const [sort, setSort] = useState<CatalogueSort>(DEFAULT_CATALOGUE_SORT);
 
   function setAuthor(value: { id: string; name: string } | null): void {
     setAuthorState(value);

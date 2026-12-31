@@ -103,7 +103,7 @@ async function checkDiscoveryActions({ browser, observePage, base, check }, fixt
       const response = await route.fetch();
       await route.fulfill({ response, json: { ...(await response.json()), ...metadata } });
     });
-    await page.route("**/api/v1/home", async (route) => {
+    await page.route("**/api/v1/home?sort=updated", async (route) => {
       const response = await route.fetch();
       const home = await response.json();
       home.discovery.data.items = [
@@ -621,13 +621,13 @@ async function checkSortTabs(ctx, state) {
       });
     const sortButton = (label) => page.locator(".sorts").getByRole("button", { name: label, exact: true });
     for (const [sort, label, metric] of [
-      ["published", "发布时间", (item) => Date.parse(item.publishedAt)],
       ["updated", "最近更新", (item) => Date.parse(item.updatedAt)],
+      ["published", "发布时间", (item) => Date.parse(item.publishedAt)],
       ["downloads", "下载", (item) => item.counts.downloads],
       ["likes", "点赞", (item) => item.counts.likes],
     ]) {
       const apply = async () => {
-        if (sort === "published") {
+        if (sort === "updated") {
           const box = page.getByRole("searchbox", { name: "搜索" });
           await box.fill("E2E");
           await box.press("Enter");
@@ -868,7 +868,7 @@ async function checkRecommendations(ctx, state) {
       // Only the first catalogue predates the successor. Read detail and write the recommendation on the real Worker.
       const oldTitle = "E2E Previous edition";
       await page.route(
-        "**/api/v1/home",
+        "**/api/v1/home?sort=updated",
         async (route) => {
           const response = await route.fetch();
           const home = await response.json();

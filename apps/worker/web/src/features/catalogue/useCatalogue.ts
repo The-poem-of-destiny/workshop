@@ -10,6 +10,7 @@ import {
 } from "react";
 import {
   api,
+  DEFAULT_CATALOGUE_SORT,
   formatEmbeddedApiError,
   formatUserErrorDetail,
   type ProjectListResponse,
@@ -112,7 +113,7 @@ export function useCatalogue({
   ]);
   const initialHome =
     !search.trim() &&
-    sort === "published" &&
+    sort === DEFAULT_CATALOGUE_SORT &&
     projectTypes.length === 0 &&
     !includeContained &&
     !author &&

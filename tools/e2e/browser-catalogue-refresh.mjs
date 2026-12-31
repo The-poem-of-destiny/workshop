@@ -20,7 +20,7 @@ export async function checkCatalogueRefresh({ api, base, browser, check, observe
   const initial = Array.from({ length: 18 }, (_, index) => work(index));
   const automatic = [work(18), ...initial.slice(0, -1)];
   const routeHome = (page, items = initial) =>
-    page.route("**/api/v1/home", async (route) => {
+    page.route("**/api/v1/home?sort=updated", async (route) => {
       const reply = await route.fetch();
       const home = await reply.json();
       // Keep Discovery's independent hourly layout changes out of the scroll assertions.

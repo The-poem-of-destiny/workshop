@@ -73,7 +73,7 @@
 | 方法和路径 | 输入、成功结果及特殊错误 |
 | --- | --- |
 | GET `/health` | 服务版本和 DB、R2、ASSETS 绑定是否存在；不是依赖连通性检查。 |
-| GET `/home` | 返回 `site`、`discovery`、`projects` 三段；发现栏读取 `discovery.data`。每段为 `{ok:true,data}` 或 `{ok:false,error}`（存储配额超限时 `error.code` 为 `quota_exceeded`）。全部成功为公开 200；部分失败为 no-store 200；全部失败时若任一段因 `quota_exceeded` 失败则返回 no-store 503 `quota_exceeded`，否则为 no-store 500。默认项目列表等价于无筛选的 `/projects`。 |
+| GET `/home` | 返回 `site`、`discovery`、`projects` 三段；发现栏读取 `discovery.data`。每段为 `{ok:true,data}` 或 `{ok:false,error}`（存储配额超限时 `error.code` 为 `quota_exceeded`）。全部成功为公开 200；部分失败为 no-store 200；全部失败时若任一段因 `quota_exceeded` 失败则返回 no-store 503 `quota_exceeded`，否则为 no-store 500。`sort` 只影响 `projects` 段：省略或 `published` 等价于无筛选的 `/projects`；工坊首页使用 `updated`，等价于 `/projects?sort=updated`。 |
 | GET `/projects` | `limit` 1–50 默认 25；`cursor`、`sort`、`period`、可重复的 `projectType`、`includeContained`、`onlyRecommended`、`authorId`、`collectionId`、可重复的 `tag`、`search`；组合语义和 12 词上限见[目录筛选与游标](#目录筛选与游标)。每项摘要含 `editorialRecommended` 及 `counts.recommendations`（近 90 天当前发布版非作者非空推荐数）。非法查询或 cursor 400。 |
 | GET `/collections/:id` | 公开合集摘要（含作者、公开已发布项目数量与更新时间，见 `collectionSummarySchema`）；无公开已发布项目或不存在时返回 404。 |
 | GET `/authors/:id` | 作者公开主页摘要（作者资料、公开已发布项目数及名下包含至少 1 个公开已发布项目的公开合集列表）；作者不存在或无公开已发布作品时返回 404。 |
