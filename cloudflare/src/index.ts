@@ -22,7 +22,7 @@ import { generatePeriodPopularitySnapshots } from './utils/project-period-popula
 import { jwt } from './utils/jwt';
 
 // 页面
-import { homePage, homeScriptPage } from './pages/home';
+import { homePage, homeScriptPage, retiredPage } from './pages/home';
 
 // 认证端点
 import { AuthCallback, AuthLocalPreview, AuthLogin, AuthLogout, AuthMe, AuthPoll } from './endpoints/auth';
@@ -260,7 +260,7 @@ app.get('/assets/upload-checker-notices.txt', () => new Response(checkerNotices,
 // 主页只返回静态壳；登录态、项目列表和审核状态由前端 API 按需加载。
 app.get('/', c => {
   return new Response(homePage(), {
-    headers: { 'Content-Type': 'text/html; charset=utf-8' },
+    headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
   });
 });
 
@@ -439,14 +439,31 @@ export class CodeCheckService extends DurableObject<Env> {
   }
 }
 
-// Export the Hono app
+// 北京时间 1 月 1 日至 7 日为过渡期。入口统一判断，覆盖直接转发给 Durable Object 的请求。
+const LEGACY_END = Date.parse('2027-01-08T00:00:00+08:00');
+
 const worker: ExportedHandler<Env> = {
   fetch(request, env, ctx) {
+    if (Date.now() >= LEGACY_END) {
+      const headers = { 'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' };
+      if (['GET', 'HEAD'].includes(request.method) && new URL(request.url).pathname === '/') {
+        const nonce = crypto.randomUUID();
+        return new Response(request.method === 'HEAD' ? null : retiredPage(nonce), {
+          headers: {
+            ...headers,
+            'Content-Type': 'text/html; charset=utf-8',
+            'Content-Security-Policy': `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'`,
+          },
+        });
+      }
+      return Response.json({ error: '旧工坊已停止服务，请打开首页查看换站说明。' }, { status: 410, headers });
+    }
     const key = contentServiceKey(request);
     if (key) return env.CODE_CHECK_SERVICE.getByName(key).fetch(request);
     return app.fetch(request, env, ctx);
   },
   async scheduled(_controller, env) {
+    if (Date.now() >= LEGACY_END) return;
     const rankingDay = await generateProjectRankingDay({ env }, Date.now(), () => generatePeriodPopularitySnapshots({ env }));
     console.log(`Project daily ranking ready: ${rankingDay}`);
   },

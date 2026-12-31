@@ -152,7 +152,7 @@ export const homeModalCoreScript = [
   '  const html = `',
   '    <section class="release-update-guide workshop-migration">',
   '      <div>',
-  '        <p>新版命定创意工坊已基本稳定，推荐大家切换使用。感谢大家一直以来的支持与反馈！</p>',
+  '        <p>${escapeHtml(document.getElementById("legacyNotice").textContent)}</p>',
   '        <a href="${site}" target="_blank" rel="noopener noreferrer">${site}</a>',
   '      </div>',
   '      <div class="workshop-migration-steps">',
