@@ -8,8 +8,18 @@ import {
 } from "@workshop/contracts";
 import { Hono } from "hono";
 import { z } from "zod";
-import { dataClient } from "../../data-client.js";
-import type { Env } from "../../env";
+import { distributionCommunityInviteUrl } from "../../data/distribution-operations";
+import {
+  identityAuthorizeFlow,
+  identityCreateFlow,
+  identityFlowByState,
+  identityFlowError,
+  identityFlowForLaunch,
+  identityFlowStatus,
+  identityRedeemFlow,
+  identityRevoke,
+} from "../../data/identity-operations";
+import type { DataEnv, Env } from "../../env";
 import { logEvent } from "../../observability.js";
 import { getContextRequestId, jsonError, sessionToken } from "../helpers.js";
 import { callbackHtml, errorHtml, htmlResponse, launchHtml } from "./auth-html.js";
@@ -300,12 +310,12 @@ async function exchangeDiscord(c: { env: Env; req: { url: string } }, flow: Auth
   };
 }
 
-export const authRoutes = new Hono<{ Bindings: Env }>();
-export const sessionRoutes = new Hono<{ Bindings: Env }>();
+export const authRoutes = new Hono<{ Bindings: DataEnv }>();
+export const sessionRoutes = new Hono<{ Bindings: DataEnv }>();
 
 sessionRoutes.delete("/current", async (c) => {
   const token = sessionToken(c);
-  if (!token || !(await dataClient(c.executionCtx).identityRevoke(token))) {
+  if (!token || !(await identityRevoke(c.env, token))) {
     return jsonError(c, "unauthorized", "Login required");
   }
   return c.body(null, 204);
@@ -338,7 +348,7 @@ authRoutes.post("/flows", async (c) => {
   const expiresAt = new Date(
     Date.now() + (parsed.data.mode === "device" ? DEVICE_FLOW_TTL_MS : FLOW_TTL_MS),
   ).toISOString();
-  await dataClient(c.executionCtx).identityCreateFlow({
+  await identityCreateFlow(c.env, {
     id,
     state,
     verifier,
@@ -386,7 +396,7 @@ authRoutes.post("/flows/:id/bind", async (c) => {
   if (!parsed.success) return jsonError(c, "bad_request", "Invalid bind request", parsed.error.flatten());
   const requiredRoles = roleRequirements(c.env);
   if (!requiredRoles) return jsonError(c, "internal", "服务器 Discord 身份组配置无效");
-  const result = await dataClient(c.executionCtx).identityFlowForLaunch(c.req.param("id"), parsed.data.binding);
+  const result = await identityFlowForLaunch(c.env, c.req.param("id"), parsed.data.binding);
   if (!result.ok) {
     if (result.error === "not_found") return jsonError(c, "not_found", "Auth flow not found");
     if (result.error === "binding") return jsonError(c, "forbidden", "Auth flow does not belong to this browser");
@@ -407,11 +417,7 @@ authRoutes.post("/flows/:id/bind", async (c) => {
 
 authRoutes.get("/flows/:id", async (c) => {
   const deviceSecret = c.req.query("deviceCode") ?? c.req.header("x-device-secret") ?? "";
-  const flow = await dataClient(c.executionCtx).identityFlowStatus(
-    c.req.param("id"),
-    allBindingValues(c),
-    deviceSecret,
-  );
+  const flow = await identityFlowStatus(c.env, c.req.param("id"), allBindingValues(c), deviceSecret);
   if (!flow) return jsonError(c, "not_found", "Auth flow not found");
   return c.json(authFlowStatusSchema.parse(flow));
 });
@@ -425,11 +431,7 @@ authRoutes.post("/flows/:id/redeem", async (c) => {
   }
   const parsed = authFlowRedeemSchema.safeParse(body);
   if (!parsed.success) return jsonError(c, "bad_request", "Invalid redeem request", parsed.error.flatten());
-  const result = await dataClient(c.executionCtx).identityRedeemFlow(
-    c.req.param("id"),
-    allBindingValues(c),
-    parsed.data,
-  );
+  const result = await identityRedeemFlow(c.env, c.req.param("id"), allBindingValues(c), parsed.data);
   if (!result.ok) {
     if (result.error === "binding") return jsonError(c, "forbidden", "Auth flow does not belong to this browser");
     if (result.error === "secret") return jsonError(c, "forbidden", "Invalid redeem secret");
@@ -445,11 +447,11 @@ authRoutes.get("/callback", async (c) => {
   const state = c.req.query("state") ?? "";
   const code = c.req.query("code") ?? "";
   const oauthError = c.req.query("error");
-  const flow = state ? await dataClient(c.executionCtx).identityFlowByState(state) : null;
+  const flow = state ? await identityFlowByState(c.env, state) : null;
   if (!flow) return htmlResponse(errorHtml("登录状态无效或已过期。"), 400);
   if (oauthError) {
     const message = "Discord 未完成授权。";
-    await dataClient(c.executionCtx).identityFlowError(flow.id, message);
+    await identityFlowError(c.env, flow.id, message);
     const openerPayload =
       flow.mode === "browser" || flow.mode === "embed"
         ? {
@@ -475,14 +477,10 @@ authRoutes.get("/callback", async (c) => {
       flowMode: flow.mode,
       error,
     });
-    await dataClient(c.executionCtx).identityFlowError(flow.id, message);
+    await identityFlowError(c.env, flow.id, message);
     const needsGuildInvite =
       message.includes("不在允许的 Discord 服务器中") || message.includes("缺少允许的 Discord 身份组");
-    const inviteUrl = needsGuildInvite
-      ? await dataClient(c.executionCtx)
-          .distributionCommunityInviteUrl()
-          .catch(() => undefined)
-      : undefined;
+    const inviteUrl = needsGuildInvite ? await distributionCommunityInviteUrl(c.env).catch(() => undefined) : undefined;
     const openerPayload =
       flow.mode === "browser" || flow.mode === "embed"
         ? {
@@ -498,12 +496,7 @@ authRoutes.get("/callback", async (c) => {
   });
   if (result instanceof Response) return result;
   const redeemCode = flow.mode === "embed" ? randomToken(32) : null;
-  const authorized = await dataClient(c.executionCtx).identityAuthorizeFlow(
-    flow.id,
-    result.user,
-    result.guildId,
-    redeemCode,
-  );
+  const authorized = await identityAuthorizeFlow(c.env, flow.id, result.user, result.guildId, redeemCode);
   if (!authorized) return htmlResponse(errorHtml("登录状态已被使用。"), 409);
   if (flow.mode === "browser") {
     return htmlResponse(

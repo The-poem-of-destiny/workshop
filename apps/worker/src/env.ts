@@ -1,8 +1,5 @@
-import type { WriteBarrier } from "./write-barrier";
-
 export interface Env {
   CONTENT_SERVICE: WorkerBindings["CONTENT_SERVICE"];
-  WRITE_BARRIER: DurableObjectNamespace<WriteBarrier>;
   MAINTENANCE_TOKEN?: string;
   ASSETS?: WorkerBindings["ASSETS"];
   APP_VERSION?: string;
@@ -27,4 +24,10 @@ export interface Env {
   CACHE_TTL_INTERNAL_SECONDS?: string;
   REMOTE_CHECKER_URL?: string;
   REMOTE_CHECKER_TOKEN?: string;
+}
+
+export interface DataEnv extends Env {
+  DB: WorkerBindings["DB"];
+  R2: WorkerBindings["R2"];
+  PUBLIC_COVERS?: R2Bucket;
 }

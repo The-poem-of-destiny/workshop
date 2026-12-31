@@ -1,5 +1,3 @@
-import { runGuardedStagedUpload } from "./storage-guard.js";
-
 export interface StagedStream {
   bytes: number;
   open(): Promise<ReadableStream<Uint8Array>>;
@@ -33,47 +31,50 @@ export async function stageStream(
   let sourceReadError: unknown = null;
   let hasSourceReadError = false;
   try {
-    await runGuardedStagedUpload(bucket, key, (raw) => {
-      const fixed = new FixedLengthStream(stagingBytes);
-      const abort = new AbortController();
-      const padded = new ReadableStream<Uint8Array>({
-        async pull(controller) {
-          if (padding < 0) {
-            let next: ReadableStreamReadResult<Uint8Array>;
-            try {
-              next = await reader.read();
-            } catch (readError) {
-              hasSourceReadError = true;
-              sourceReadError = readError;
-              throw readError;
-            }
-            if (!next.done) {
-              bytes += next.value.byteLength;
-              if (bytes > stagingBytes) throw new RangeError("Upload exceeds staging size");
-              controller.enqueue(next.value);
-              return;
-            }
-            padding = stagingBytes - bytes;
+    const fixed = new FixedLengthStream(stagingBytes);
+    const abort = new AbortController();
+    const padded = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        if (padding < 0) {
+          let next: ReadableStreamReadResult<Uint8Array>;
+          try {
+            next = await reader.read();
+          } catch (readError) {
+            hasSourceReadError = true;
+            sourceReadError = readError;
+            throw readError;
           }
-          if (padding === 0) {
-            controller.close();
+          if (!next.done) {
+            bytes += next.value.byteLength;
+            if (bytes > stagingBytes) throw new RangeError("Upload exceeds staging size");
+            controller.enqueue(next.value);
             return;
           }
-          const size = Math.min(padding, 65536);
-          padding -= size;
-          controller.enqueue(new Uint8Array(size));
-        },
-        async cancel(reason) {
-          await reader.cancel(reason);
-        },
-      });
-      return {
-        pipe: padded.pipeTo(fixed.writable, { signal: abort.signal }),
-        upload: raw.put(key, fixed.readable),
-        abort: (reason) => abort.abort(reason),
-        result: () => undefined,
-      };
+          padding = stagingBytes - bytes;
+        }
+        if (padding === 0) {
+          controller.close();
+          return;
+        }
+        const size = Math.min(padding, 65536);
+        padding -= size;
+        controller.enqueue(new Uint8Array(size));
+      },
+      async cancel(reason) {
+        await reader.cancel(reason);
+      },
     });
+    const pipe = padded.pipeTo(fixed.writable, { signal: abort.signal });
+    const upload = bucket.put(key, fixed.readable);
+    try {
+      const [, stored] = await Promise.all([pipe, upload]);
+      if (!stored) throw new Error("Staging upload was not stored");
+    } catch (error) {
+      abort.abort(error);
+      await Promise.allSettled([pipe, upload]);
+      await bucket.delete(key);
+      throw error;
+    }
   } catch (error) {
     await reader.cancel(error).catch(() => {});
     if (hasSourceReadError && error === sourceReadError) {

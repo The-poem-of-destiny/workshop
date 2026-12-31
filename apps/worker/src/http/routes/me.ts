@@ -22,17 +22,23 @@ import {
   submissionTokenStatusResponseSchema,
 } from "@workshop/contracts";
 import { Hono } from "hono";
-import { dataClient } from "../../data-client.js";
-import type { Env } from "../../env";
+import { authorListCollections } from "../../data/authoring-operations";
+import {
+  identityMe,
+  identitySubmissionTokenGet,
+  identitySubmissionTokenRevoke,
+  identitySubmissionTokenRotate,
+} from "../../data/identity-operations";
+import type { DataEnv } from "../../env";
 import { ACCOUNT_BANNED_MESSAGE, jsonError, sessionToken } from "../helpers.js";
 import { SUBMISSION_TOKEN_SCOPE_MESSAGE } from "../submission-token.js";
 
 const POLICY_REQUIRED_MESSAGE = "请先阅读并同意工坊使用政策并完成准入问答";
 
-export const meRoutes = new Hono<{ Bindings: Env }>();
+export const meRoutes = new Hono<{ Bindings: DataEnv }>();
 
 meRoutes.get("/", async (c) => {
-  const result = await dataClient(c.executionCtx).identityMe(sessionToken(c), { kind: "me" });
+  const result = await identityMe(c.env, sessionToken(c), { kind: "me" });
   if (!result.ok) return jsonError(c, "unauthorized", "Login required");
   return c.json(meResponseSchema.parse(result.data));
 });
@@ -46,7 +52,7 @@ meRoutes.post("/policy-acceptance", async (c) => {
   }
   const parsed = policyAcceptanceInputSchema.safeParse(body);
   if (!parsed.success) return jsonError(c, "bad_request", "请先勾选同意政策并完成全部题目", parsed.error.flatten());
-  const result = await dataClient(c.executionCtx).identityMe(sessionToken(c), {
+  const result = await identityMe(c.env, sessionToken(c), {
     kind: "accept_policy",
     input: parsed.data,
   });
@@ -66,7 +72,7 @@ meRoutes.post("/policy-acceptance", async (c) => {
 });
 
 meRoutes.get("/collections", async (c) => {
-  const result = await dataClient(c.executionCtx).authorListCollections(c.req.header("authorization"));
+  const result = await authorListCollections(c.env, c.req.header("authorization"));
   if (result.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
   if (result.kind === "banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
   if (result.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
@@ -74,7 +80,7 @@ meRoutes.get("/collections", async (c) => {
 });
 
 meRoutes.get("/submission-token", async (c) => {
-  const result = await dataClient(c.executionCtx).identitySubmissionTokenGet(sessionToken(c));
+  const result = await identitySubmissionTokenGet(c.env, sessionToken(c));
   if (!result.ok) {
     if (result.error === "unauthorized") return jsonError(c, "unauthorized", "Login required");
     if (result.error === "submission_token_scope") {
@@ -100,10 +106,7 @@ meRoutes.put("/submission-token", async (c) => {
   if (!parsed.success) {
     return jsonError(c, "bad_request", "有效期须为 1 至 90 天的整数", parsed.error.flatten());
   }
-  const result = await dataClient(c.executionCtx).identitySubmissionTokenRotate(
-    sessionToken(c),
-    parsed.data.expiresInDays,
-  );
+  const result = await identitySubmissionTokenRotate(c.env, sessionToken(c), parsed.data.expiresInDays);
   if (!result.ok) {
     if (result.error === "unauthorized") return jsonError(c, "unauthorized", "Login required");
     if (result.error === "submission_token_scope") {
@@ -121,7 +124,7 @@ meRoutes.put("/submission-token", async (c) => {
 });
 
 meRoutes.delete("/submission-token", async (c) => {
-  const result = await dataClient(c.executionCtx).identitySubmissionTokenRevoke(sessionToken(c));
+  const result = await identitySubmissionTokenRevoke(c.env, sessionToken(c));
   if (!result.ok) {
     if (result.error === "unauthorized") return jsonError(c, "unauthorized", "Login required");
     if (result.error === "submission_token_scope") {
@@ -133,7 +136,7 @@ meRoutes.delete("/submission-token", async (c) => {
 });
 
 meRoutes.get("/projects", async (c) => {
-  const result = await dataClient(c.executionCtx).identityMe(sessionToken(c), { kind: "projects" });
+  const result = await identityMe(c.env, sessionToken(c), { kind: "projects" });
   if (!result.ok)
     return result.error === "policy_required"
       ? jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE)
@@ -142,7 +145,7 @@ meRoutes.get("/projects", async (c) => {
 });
 
 meRoutes.get("/projects/:id/submissions", async (c) => {
-  const result = await dataClient(c.executionCtx).identityMe(sessionToken(c), {
+  const result = await identityMe(c.env, sessionToken(c), {
     kind: "submissions",
     projectId: c.req.param("id"),
   });
@@ -156,7 +159,7 @@ meRoutes.get("/projects/:id/submissions", async (c) => {
 });
 
 meRoutes.get("/subscriptions", async (c) => {
-  const result = await dataClient(c.executionCtx).identityMe(sessionToken(c), { kind: "subscriptions" });
+  const result = await identityMe(c.env, sessionToken(c), { kind: "subscriptions" });
   if (!result.ok) {
     if (result.error === "account_banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
     return result.error === "policy_required"
@@ -167,7 +170,7 @@ meRoutes.get("/subscriptions", async (c) => {
 });
 
 meRoutes.get("/recommendations", async (c) => {
-  const result = await dataClient(c.executionCtx).identityMe(sessionToken(c), { kind: "recommendations" });
+  const result = await identityMe(c.env, sessionToken(c), { kind: "recommendations" });
   if (!result.ok) {
     if (result.error === "account_banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
     return result.error === "policy_required"
@@ -214,7 +217,7 @@ meRoutes.get("/notifications", async (c) => {
     kinds = [...new Set(parsedKinds)];
   }
   const cursor = c.req.query("cursor");
-  const result = await dataClient(c.executionCtx).identityMe(sessionToken(c), {
+  const result = await identityMe(c.env, sessionToken(c), {
     kind: "notifications",
     limit,
     cursor: cursor || undefined,
@@ -231,7 +234,7 @@ meRoutes.get("/notifications", async (c) => {
 });
 
 meRoutes.get("/notifications/unread", async (c) => {
-  const result = await dataClient(c.executionCtx).identityMe(sessionToken(c), { kind: "notifications_unread" });
+  const result = await identityMe(c.env, sessionToken(c), { kind: "notifications_unread" });
   if (!result.ok) {
     if (result.error === "account_banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
     return result.error === "policy_required"
@@ -252,7 +255,7 @@ meRoutes.post("/notifications/read", async (c) => {
   if (!parsed.success) {
     return jsonError(c, "bad_request", "Invalid notification read request", parsed.error.flatten());
   }
-  const result = await dataClient(c.executionCtx).identityMe(sessionToken(c), {
+  const result = await identityMe(c.env, sessionToken(c), {
     kind: "notifications_read",
     input: parsed.data,
   });
@@ -270,7 +273,7 @@ meRoutes.get("/state", async (c) => {
     .split(",")
     .map((id) => id.trim())
     .filter(Boolean);
-  const result = await dataClient(c.executionCtx).identityMe(sessionToken(c), { kind: "state", ids });
+  const result = await identityMe(c.env, sessionToken(c), { kind: "state", ids });
   if (!result.ok) {
     if (result.error === "too_many_ids") return jsonError(c, "bad_request", "At most 50 project IDs are allowed");
     if (result.error === "account_banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
@@ -289,7 +292,7 @@ for (const [path, kind] of [
     ["delete", false],
   ] as const) {
     meRoutes[method](`/${path}/:id`, async (c) => {
-      const result = await dataClient(c.executionCtx).identityMe(sessionToken(c), {
+      const result = await identityMe(c.env, sessionToken(c), {
         kind,
         projectId: c.req.param("id"),
         enabled,
@@ -306,7 +309,7 @@ for (const [path, kind] of [
 }
 
 meRoutes.get("/experience-notes/:id", async (c) => {
-  const result = await dataClient(c.executionCtx).identityMe(sessionToken(c), {
+  const result = await identityMe(c.env, sessionToken(c), {
     kind: "experience_notes",
     projectId: c.req.param("id"),
   });
@@ -328,7 +331,7 @@ meRoutes.put("/experience-notes/:id/versions/:versionId", async (c) => {
     invalidJson = true;
   }
   const parsed = experienceNoteInputSchema.safeParse(body);
-  const result = await dataClient(c.executionCtx).identityMe(sessionToken(c), {
+  const result = await identityMe(c.env, sessionToken(c), {
     kind: "experience_note",
     projectId: c.req.param("id"),
     projectVersionId: c.req.param("versionId"),
@@ -364,7 +367,7 @@ meRoutes.delete("/experience-notes/:id/versions/:versionId", async (c) => {
     invalidJson = true;
   }
   const parsed = deleteExperienceNoteInputSchema.safeParse(body);
-  const result = await dataClient(c.executionCtx).identityMe(sessionToken(c), {
+  const result = await identityMe(c.env, sessionToken(c), {
     kind: "experience_note",
     projectId: c.req.param("id"),
     projectVersionId: c.req.param("versionId"),

@@ -31,14 +31,18 @@ function createWorkerFixture(t) {
     `
     interface D1Database { prepare(sql: string): unknown; }
     interface R2Bucket { get(key: string): unknown; }
-    interface DataEnv { DB: D1Database; R2: R2Bucket; }
     `,
+  );
+  put(
+    "src/env.ts",
+    `export interface Env { version: string; }
+    export interface DataEnv extends Env { DB: D1Database; R2: R2Bucket; PUBLIC_COVERS?: R2Bucket; }`,
   );
   put("src/data/contracts.ts", "export interface SafeContract { id: string; }\n");
   return { root, put };
 }
 
-test("catches mutually recursive types that indirectly reach D1/R2/DataEnv without memoization false negatives", (t) => {
+test("catches mutually recursive types that indirectly reach D1/R2 without memoization false negatives", (t) => {
   const { root, put } = createWorkerFixture(t);
   // Classic cycle trap: NodeA -> NodeB -> NodeA, and NodeA -> D1Database (visited AFTER NodeB).
   // Checking NodeA first must NOT cache NodeB as false before NodeA discovers D1Database,
@@ -130,41 +134,63 @@ test("catches storage-bearing types inside unions and intersections", (t) => {
   );
 });
 
-test("catches DataEnv, storage binding properties, casts to any, exports access, and contract leaks", (t) => {
+test("rejects binding access, internal imports, loopbacks outside review, unsafe casts and contract leaks", (t) => {
   const { root, put } = createWorkerFixture(t);
   put(
     "src/data/contracts.ts",
     `
-    export interface BadContract {
-      nested: { DB: unknown };
-    }
+    import type { DataEnv } from "../env";
+    export interface BadContract { nested: DataEnv; }
     `,
   );
   put(
-    "src/outer.ts",
+    "src/http/route.ts",
     `
-    type Holder = { inner: { PUBLIC_COVERS: string } };
-    export function useHolder(h: Holder) { return h; }
-    export function useEnv(e: DataEnv) { return e; }
+    import type { DataEnv } from "../env";
+    import "../storage/projects";
+    import "../data/auth-guard";
+    export function useEnv(e: DataEnv) {
+      const { PUBLIC_COVERS: covers } = e;
+      const key = "R2";
+      return [e.DB, e[key], covers];
+    }
     export function castAny(x: unknown) { return x as any; }
     export function readExports(ctx: { exports?: unknown }) { return ctx.exports; }
     `,
   );
 
+  put("src/storage/projects.ts", "export {};");
+  put("src/data/auth-guard.ts", "export {};");
+  put("src/content-service.ts", "declare const state: DurableObjectState; state.exports.Other;");
+  put("src/index.ts", "declare const ctx: ExecutionContext; ctx.exports.ReviewData;");
   const joined = checkDataBoundary(root).join("\n");
   assert.match(joined, /data contracts must not contain storage binding types/);
-  assert.match(joined, /storage-bearing types are restricted to the data region/);
-  assert.match(joined, /storage binding types are restricted to the data implementation/);
+  assert.match(joined, /storage implementation is not accessible/);
+  assert.match(joined, /data implementation is not accessible/);
+  for (const binding of ["DB", "R2", "PUBLIC_COVERS"]) assert.match(joined, new RegExp(`binding access '${binding}'`));
   assert.match(joined, /casts to any or storage-bearing types are not permitted outside the data region/);
-  assert.match(joined, /loopback 'exports' access is restricted to data-client, index, and content-service/);
+  for (const file of ["http/route", "content-service", "index"]) {
+    assert.match(joined, new RegExp(`src/${file}\\.ts:.*loopback 'exports' access is restricted`));
+  }
 });
 
-test("allows clean outer code and type-only contracts", (t) => {
+test("allows passing DataEnv into operations, type-only contracts and the review loopback", (t) => {
   const { root, put } = createWorkerFixture(t);
+  put("src/data/service.ts", "export class ReviewData {}");
+  put("src/index.ts", 'export { ReviewData } from "./data/service";');
+  put("src/content-service.ts", "declare const state: DurableObjectState; state.exports.ReviewData;");
   put(
-    "src/outer.ts",
+    "src/data/project-operations.ts",
+    'import type { DataEnv } from "../env"; export const load = (env: DataEnv) => env.DB.prepare("SELECT 1");',
+  );
+  put(
+    "src/http/route.ts",
     `
-    import type { SafeContract } from "./data/contracts";
+    import type { SafeContract } from "../data/contracts";
+    import type { DataEnv } from "../env";
+    import { load } from "../data/project-operations";
+    interface Context { env: DataEnv; }
+    export function query(c: Context) { return load(c.env); }
     interface Tree {
       label: string;
       children: Tree[];

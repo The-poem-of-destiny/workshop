@@ -1,8 +1,7 @@
 import { env, SELF } from "cloudflare:test";
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { DataEnv } from "../src/data/storage-guard";
-import type { Env } from "../src/env";
+import type { DataEnv } from "../src/env";
 import worker from "../src/index";
 import { applySchema } from "./support/schema";
 
@@ -149,7 +148,7 @@ describe("client distribution", () => {
     try {
       const response = await worker.fetch(
         request as Parameters<typeof worker.fetch>[0],
-        { PUBLIC_ASSETS_BASE_URL: "https://assets.workshop.test" } as Env,
+        { ...bindings, PUBLIC_ASSETS_BASE_URL: "https://assets.workshop.test" },
         {} as ExecutionContext,
       );
       expect(upstream).toHaveBeenCalledExactlyOnceWith(request, { redirect: "manual" });

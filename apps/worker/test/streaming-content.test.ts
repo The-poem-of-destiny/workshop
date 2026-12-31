@@ -1,6 +1,9 @@
+import { env } from "cloudflare:test";
 import { type ProjectEntryKind, validateProjectContentText } from "@workshop/domain";
 import { describe, expect, it } from "vitest";
 import { streamImage } from "../src/data/streaming-image";
+import { stageStream } from "../src/data/streaming-staging";
+import type { DataEnv } from "../src/env";
 import { validateContentStream } from "../src/streaming-content";
 
 function chunked(bytes: Uint8Array, size: number): ReadableStream<Uint8Array> {
@@ -15,6 +18,19 @@ function chunked(bytes: Uint8Array, size: number): ReadableStream<Uint8Array> {
 }
 
 describe("streamed project content", () => {
+  it("removes staged R2 data when the client disconnects mid-upload", async () => {
+    const { R2 } = env as unknown as DataEnv;
+    const brokenStream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.enqueue(new Uint8Array(128));
+        throw new Error("client disconnected mid-upload");
+      },
+    });
+    await expect(stageStream(R2, brokenStream, 1024, 1024)).rejects.toThrow("client disconnected mid-upload");
+    const leftover = await R2.list({ prefix: "tmp/uploads/" });
+    expect(leftover.objects).toHaveLength(0);
+  });
+
   it.each([
     ["worldbook", '{"entries":[{"content":"中文\\uD83D\\uDE00"}]}'],
     ["worldbook", '{"entries":[],"entries":[{"content":"last"}]}'],

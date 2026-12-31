@@ -1,8 +1,9 @@
-import { app, applicationRequestSettled } from "./app";
-import { canonicalPublicRequest, isClientChannelRouteSuffix } from "./cache/public-cache";
-import { fetchPublic } from "./data-client";
-import type { Env } from "./env";
-import { isReadOnlyRequest, shouldSampleRequest } from "./http/helpers";
+import { app } from "./app";
+import { canonicalPublicRequest, isClientChannelRouteSuffix, type PublicRead } from "./cache/public-cache";
+import { fetchPublic } from "./data/cached-reads";
+import { runScheduled } from "./data/scheduler";
+import type { DataEnv } from "./env";
+import { shouldSampleRequest } from "./http/helpers";
 import { publicResponse } from "./http/public-response";
 import {
   bindRequestId,
@@ -13,25 +14,12 @@ import {
   REQUEST_ID_HEADER,
 } from "./observability";
 import { isStorageQuotaError, quotaErrorDetail, quotaExceededMessage } from "./quota-error";
-import { runScheduled } from "./scheduler";
-import {
-  barrierControl,
-  isMaintenanceUnavailableError,
-  maintenanceUnavailable,
-  withWriteBarrier,
-} from "./write-barrier";
 
 interface RequestTelemetry {
   requestId: string;
   cfRay?: string;
   versionId?: string;
   started: number;
-}
-
-function attachRequestIdHeader(response: Response, requestId: string): Response {
-  const headers = new Headers(response.headers);
-  headers.set(REQUEST_ID_HEADER, requestId);
-  return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
 
 async function attachErrorBodyRequestId(response: Response, requestId: string, method: string): Promise<Response> {
@@ -66,7 +54,13 @@ async function attachErrorBodyRequestId(response: Response, requestId: string, m
   );
 }
 
-function logPublicRequest(env: Env, method: string, path: string, status: number, telemetry: RequestTelemetry): void {
+function logPublicRequest(
+  env: DataEnv,
+  method: string,
+  path: string,
+  status: number,
+  telemetry: RequestTelemetry,
+): void {
   const rate = Number(env.LOG_SAMPLE_RATE ?? "0.1");
   if (!shouldSampleRequest(status, rate, Math.random())) return;
   logEvent(status >= 500 ? "error" : status >= 400 ? "warn" : "info", "request", {
@@ -83,9 +77,7 @@ function logPublicRequest(env: Env, method: string, path: string, status: number
 }
 
 export { ContentService } from "./content-service";
-export { CachedReads } from "./data/cached-reads";
-export { DataService } from "./data/service";
-export { WriteBarrier } from "./write-barrier";
+export { ReviewData } from "./data/service";
 
 export default {
   async fetch(request, env, ctx): Promise<Response> {
@@ -101,9 +93,6 @@ export default {
     if (incoming.origin === env.PUBLIC_ASSETS_BASE_URL?.replace(/\/$/, "") && isClientChannelRouteSuffix(pathname)) {
       return fetch(request, { redirect: "manual" });
     }
-    if (pathname === "/api/v1/maintenance") {
-      return attachRequestIdHeader(await barrierControl(request, env, requestId), requestId);
-    }
     // Build assets are served exclusively by the static binding, never by R2.
     if (pathname.startsWith("/assets/") && (request.method === "GET" || request.method === "HEAD")) {
       if (!env.ASSETS) return new Response("Not found", { status: 404 });
@@ -115,93 +104,17 @@ export default {
       return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
     }
     const gatewayRead = handleGatewayRead(request, incoming, env, ctx, telemetry);
-    if (gatewayRead) return gatewayRead;
-    if (isReadOnlyRequest(request.method, pathname)) return app.fetch(request, env, ctx);
-    const pending: Promise<{ error?: unknown }>[] = [];
-    const guardedContext = new Proxy(ctx, {
-      get(target, property) {
-        if (property === "waitUntil")
-          return (promise: Promise<unknown>) => {
-            pending.push(
-              Promise.resolve(promise).then(
-                () => ({}),
-                (error: unknown) => ({ error }),
-              ),
-            );
-            target.waitUntil(promise);
-          };
-        return Reflect.get(target, property, target);
-      },
-    });
-    let respond!: (response: Response) => void;
-    const responseReady = new Promise<Response>((resolve) => {
-      respond = resolve;
-    });
-    const work = withWriteBarrier(
-      env,
-      "request",
-      async () => {
-        respond(await app.fetch(request, env, guardedContext));
-        for (let offset = 0; offset < pending.length; ) {
-          const batch = pending.slice(offset);
-          offset += batch.length;
-          const outcomes = await Promise.all(batch);
-          const failure = outcomes.find((outcome) => "error" in outcome);
-          if (failure) throw failure.error;
-        }
-      },
-      () => applicationRequestSettled(request),
-    ).then(
-      (result) => {
-        if (!result.admitted) respond(maintenanceUnavailable(requestId));
-      },
-      (error: unknown) => {
-        logEvent("error", "write_barrier_request_failed", {
-          requestId,
-          cfRay,
-          versionId,
-          method: request.method,
-          path: pathname,
-          error,
-        });
-        respond(maintenanceUnavailable(requestId));
-      },
-    );
-    ctx.waitUntil(work);
-    return responseReady;
+    return gatewayRead ?? app.fetch(request, env, ctx);
   },
   scheduled(event, env, ctx) {
-    const versionId = getVersionId(env);
-    ctx.waitUntil(
-      withWriteBarrier(env, "scheduled", async () => {
-        try {
-          await runScheduled(env, ctx.exports, event.scheduledTime);
-        } catch (error) {
-          if (isMaintenanceUnavailableError(error)) {
-            logEvent("warn", "scheduled_stopped_by_maintenance_barrier", {
-              scheduledTime: event.scheduledTime,
-              versionId,
-            });
-            return;
-          }
-          throw error;
-        }
-      }).then((result) => {
-        if (!result.admitted) {
-          logEvent("warn", "scheduled_blocked_by_maintenance_barrier", {
-            scheduledTime: event.scheduledTime,
-            versionId,
-          });
-        }
-      }),
-    );
+    ctx.waitUntil(runScheduled(env, event.scheduledTime));
   },
-} satisfies ExportedHandler<Env>;
+} satisfies ExportedHandler<DataEnv>;
 
 function handleGatewayRead(
   request: Request,
   incoming: URL,
-  env: Env,
+  env: DataEnv,
   ctx: ExecutionContext,
   telemetry: RequestTelemetry,
 ) {
@@ -242,13 +155,13 @@ function handleGatewayRead(
 async function fetchGatewayPublic(
   request: Request,
   incoming: URL,
-  env: Env,
-  read: Extract<ReturnType<typeof canonicalPublicRequest>, { kind: "public" }>["read"],
+  env: DataEnv,
+  read: PublicRead,
   ctx: ExecutionContext,
   telemetry: RequestTelemetry,
 ): Promise<Response> {
   try {
-    const upstream = await fetchPublic(ctx, request.method, read, telemetry.requestId);
+    const upstream = await fetchPublic(env, ctx, request.method, read, telemetry.requestId);
     const wrapped = publicResponse(upstream, read.category, request.headers, telemetry.requestId);
     const response = await attachErrorBodyRequestId(wrapped, telemetry.requestId, request.method);
     logPublicRequest(env, request.method, incoming.pathname, response.status, telemetry);

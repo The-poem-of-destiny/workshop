@@ -5,8 +5,9 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { REVIEW_CHECKER_VERSION } from "../src/content-checker";
 import { ContentService } from "../src/content-service";
-import type { DataEnv } from "../src/data/storage-guard";
-import { runScheduled } from "../src/scheduler";
+import { adminRecheck } from "../src/data/admin-operations";
+import { runScheduled } from "../src/data/scheduler";
+import type { DataEnv } from "../src/env";
 import { reviewAdminSubmission } from "../src/storage/admin";
 import { getPublishedProject } from "../src/storage/projects";
 import { applySchema } from "./support/schema";
@@ -228,11 +229,11 @@ async function history(id: string) {
   return response.json() as Promise<{ items: Array<{ id: string; status: string; withdrawnAt: string | null }> }>;
 }
 
-// Pause after the real data service reads the checker input, then perform
+// Pause after the checker input is loaded, then perform
 // author writes before the check resumes.
 async function runAcrossMutation(id: string, mutation: () => Promise<void>) {
   let intercepted = false;
-  const data = new Proxy(workerExports.DataService, {
+  const data = new Proxy(workerExports.ReviewData, {
     get(target, property) {
       if (property === "contentLoadSubmission") {
         return async (versionId: string) => {
@@ -245,7 +246,7 @@ async function runAcrossMutation(id: string, mutation: () => Promise<void>) {
       return Reflect.get(target, property);
     },
   });
-  const state = { exports: { ...workerExports, DataService: data } } as DurableObjectState;
+  const state = { exports: { ...workerExports, ReviewData: data } } as DurableObjectState;
   const checker = new ContentService(state, bindings);
   const response = await checker.fetch(new Request("https://content-service/run", json("POST", { submissionId: id })));
   const result = (await response.json()) as { error?: string };
@@ -495,9 +496,7 @@ describe("unified frozen submissions", () => {
     const original = await publicProject(draft.id);
     await nextVersion(draft);
     const submitted = await submit(draft, undefined);
-    expect(
-      await workerExports.DataService.authorAdminRecheck("Bearer reviewer-token", submitted.submissionId),
-    ).toMatchObject({ kind: "ok" });
+    expect(await adminRecheck(bindings, "Bearer reviewer-token", submitted.submissionId)).toMatchObject({ kind: "ok" });
     expect(
       (
         await admin(
@@ -548,9 +547,7 @@ describe("unified frozen submissions", () => {
     // The HTTP route starts a background checker immediately. Invoke the same
     // authorized recheck operation directly here so this test can await the
     // real checker run and inspect its result without racing that background run.
-    expect(
-      await workerExports.DataService.authorAdminRecheck("Bearer reviewer-token", submitted.submissionId),
-    ).toMatchObject({ kind: "ok" });
+    expect(await adminRecheck(bindings, "Bearer reviewer-token", submitted.submissionId)).toMatchObject({ kind: "ok" });
     await expect(run(submitted.submissionId)).resolves.toMatchObject({
       revision: REVIEW_CHECKER_VERSION,
       manual: true,
@@ -577,17 +574,17 @@ describe("unified frozen submissions", () => {
       .bind("2030-01-01T01:04:00.000Z", submitted.submissionId)
       .run();
 
-    const failure = new Error("Recommendation batch failed");
-    const mixedExports = {
-      DataService: {
-        async buildScheduledRecommendationBatch() {
-          throw failure;
-        },
-        findDueSubmissions: (timestamp: number) => workerExports.DataService.findDueSubmissions(timestamp),
-      },
-    } as unknown as Cloudflare.Exports;
-
-    await expect(runScheduled(bindings, mixedExports, Date.parse("2030-01-01T01:05:00.000Z"))).rejects.toBe(failure);
+    await bindings.DB.prepare(`
+      CREATE TRIGGER fail_recommendation_build BEFORE INSERT ON recommendation_batches
+      BEGIN SELECT RAISE(FAIL, 'Recommendation batch failed'); END;
+    `).run();
+    try {
+      await expect(runScheduled(bindings, Date.parse("2030-01-01T01:05:00.000Z"))).rejects.toThrow(
+        "Recommendation batch failed",
+      );
+    } finally {
+      await bindings.DB.exec("DROP TRIGGER fail_recommendation_build");
+    }
     expect((await detail(submitted.submissionId)).submission).toMatchObject({
       status: "pending",
       checkStatus: "needs_human",
@@ -603,23 +600,21 @@ describe("unified frozen submissions", () => {
       attempts = 3, lease_until = ? WHERE submission_id = ?`)
       .bind("2030-01-01T12:01:00.000Z", submitted.submissionId)
       .run();
-    await runScheduled(bindings, workerExports, Date.parse("2030-01-01T12:00:00.000Z"));
+    await runScheduled(bindings, Date.parse("2030-01-01T12:00:00.000Z"));
     expect((await detail(submitted.submissionId)).submission).toMatchObject({
       status: "pending",
       checkStatus: "running",
       checkAttempts: 3,
     });
-    await runScheduled(bindings, workerExports, Date.parse("2030-01-01T12:01:00.000Z"));
+    await runScheduled(bindings, Date.parse("2030-01-01T12:01:00.000Z"));
     expect((await detail(submitted.submissionId)).submission.checkStatus).toBe("running");
-    await runScheduled(bindings, workerExports, Date.parse("2030-01-01T12:02:00.000Z"));
+    await runScheduled(bindings, Date.parse("2030-01-01T12:02:00.000Z"));
     expect((await detail(submitted.submissionId)).submission).toMatchObject({
       status: "pending",
       checkStatus: "needs_human",
       checkAttempts: 3,
     });
-    expect(
-      await workerExports.DataService.authorAdminRecheck("Bearer reviewer-token", submitted.submissionId),
-    ).toMatchObject({ kind: "ok" });
+    expect(await adminRecheck(bindings, "Bearer reviewer-token", submitted.submissionId)).toMatchObject({ kind: "ok" });
     await run(submitted.submissionId);
     expect((await detail(submitted.submissionId)).submission).toMatchObject({
       status: "pending",
@@ -648,9 +643,9 @@ describe("unified frozen submissions", () => {
           return async (statements: D1PreparedStatement[]) => {
             expect(intercepted).toBe(false);
             intercepted = true;
-            expect(
-              await workerExports.DataService.authorAdminRecheck("Bearer reviewer-token", submitted.submissionId),
-            ).toMatchObject({ kind: "ok" });
+            expect(await adminRecheck(bindings, "Bearer reviewer-token", submitted.submissionId)).toMatchObject({
+              kind: "ok",
+            });
             if (race === "new-report") {
               await run(submitted.submissionId);
               expect((await detail(submitted.submissionId)).submission.checkReportHash).toMatch(/^[0-9a-f]{64}$/);

@@ -1,8 +1,9 @@
 import { type ClientAsset, clientChannelAsset, versionedCheckerAsset } from "../cache/public-cache";
+import type { DataEnv } from "../env";
 import { getClientChannel, getReleaseAssets } from "../storage/distribution.js";
 import { getSessionByToken } from "../storage/sessions.js";
 import { ACCOUNT_BANNED_MESSAGE } from "./auth-guard.js";
-import { type DataEnv, fetchImmutableObject } from "./storage-guard.js";
+import { fetchImmutableObject } from "./read-cache.js";
 
 function missingClientAsset(checker: boolean): Response {
   return Response.json(
@@ -61,7 +62,11 @@ export async function readClientAsset(
   return new Response(object.body, { headers });
 }
 
-export async function download(request: Request, env: DataEnv, context: ExecutionContext): Promise<Response> {
+export async function download(
+  request: Request,
+  env: DataEnv,
+  context: Pick<ExecutionContext, "waitUntil">,
+): Promise<Response> {
   const headers = { "cache-control": "private, no-store" };
   const authorization = request.headers.get("authorization");
   const token = authorization?.startsWith("Bearer ") ? authorization.slice(7) : "";
@@ -97,7 +102,11 @@ export async function download(request: Request, env: DataEnv, context: Executio
     /^[a-f0-9]{64}$/.test(row.sha256) && row.r2Key.split("/").pop()?.includes(`-${row.sha256}.`) === true;
   let body: ReadableStream<Uint8Array>;
   if (cacheable) {
-    const object = await fetchImmutableObject(context, { r2Key: row.r2Key, sha256: row.sha256, identity: row.r2Key });
+    const object = await fetchImmutableObject(env, context, {
+      r2Key: row.r2Key,
+      sha256: row.sha256,
+      identity: row.r2Key,
+    });
     if (!object.ok || !object.body) {
       await object.body?.cancel().catch(() => {});
       return missing();

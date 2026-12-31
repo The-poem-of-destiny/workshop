@@ -1,5 +1,6 @@
 import { homeResponseSchema } from "@workshop/contracts";
 import type { PublicRead } from "../cache/public-cache";
+import type { DataEnv } from "../env";
 import { logEvent } from "../observability";
 import { isStorageQuotaError, quotaErrorDetail, quotaExceededMessage } from "../quota-error";
 import { getPublicAuthorProfile, getPublicCollection, listPublicCollections } from "../storage/collections";
@@ -9,7 +10,6 @@ import { readPublicImage } from "./distribution-images";
 import * as distribution from "./distribution-operations";
 import { readClientAsset } from "./distribution-streams";
 import * as projects from "./project-operations";
-import type { DataEnv } from "./storage-guard";
 
 const noStore = { "cache-control": "private, no-store" };
 

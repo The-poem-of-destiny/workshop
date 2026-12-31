@@ -4,11 +4,10 @@ import type { CheckerReport } from "@workshop/content";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { REVIEW_CHECKER_VERSION } from "../src/content-checker";
 import { ContentService } from "../src/content-service";
-import type { DataEnv } from "../src/data/storage-guard";
-import type { Env } from "../src/env";
+import type { DataEnv, Env } from "../src/env";
 import { applySchema } from "./support/schema";
 
-const bindings = env as unknown as DataEnv & Env;
+const bindings = env as unknown as DataEnv;
 const now = "2026-10-21T00:00:00.000Z";
 
 function createLimitTriggeringWorldbook(): string {

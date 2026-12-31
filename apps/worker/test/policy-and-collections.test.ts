@@ -1,11 +1,9 @@
 import { env, SELF } from "cloudflare:test";
-import { exports as workerExports } from "cloudflare:workers";
 import type { AuthorCollectionListResponse, PatchCollection } from "@workshop/contracts";
 import { COLLECTION_LIMITS, CURRENT_POLICY_VERSION } from "@workshop/domain";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { app } from "../src/app";
-import { authorPatchCollection, authorSetProjectCollections } from "../src/data/authoring-operations";
-import type { DataEnv } from "../src/data/storage-guard";
+import type { DataEnv } from "../src/env";
 import { applySchema } from "./support/schema";
 
 const bindings = env as unknown as DataEnv;
@@ -455,22 +453,7 @@ describe("project collection replacement races", () => {
         return typeof value === "function" ? value.bind(target) : value;
       },
     });
-    const context = {
-      exports: {
-        DataService: {
-          identitySession: (token: string) => workerExports.DataService.identitySession(token),
-          authorPatchCollection: (authorization: string | undefined, id: string, input: PatchCollection) =>
-            authorPatchCollection({ ...bindings, DB: db }, authorization, id, input),
-          authorSetProjectCollections: (
-            authorization: string | undefined,
-            id: string,
-            ids: string[],
-            expectedIds?: string[],
-          ) => authorSetProjectCollections({ ...bindings, DB: db }, authorization, id, ids, expectedIds),
-        },
-      },
-    } as unknown as ExecutionContext;
-    const response = await app.fetch(request, bindings, context);
+    const response = await app.fetch(request, { ...bindings, DB: db });
     expect(intercepted).toBe(true);
     return response;
   }

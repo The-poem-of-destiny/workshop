@@ -1,9 +1,10 @@
 import { env } from "cloudflare:test";
 import type { ProjectType } from "@workshop/contracts";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { canonicalPublicRequest, PUBLIC_READ_PATH } from "../src/cache/public-cache";
-import { CachedReads, type ReadProps } from "../src/data/cached-reads";
-import type { DataEnv } from "../src/data/storage-guard";
+import { canonicalPublicRequest } from "../src/cache/public-cache";
+import { fetchPublic } from "../src/data/cached-reads";
+import { fetchImmutableObject } from "../src/data/read-cache";
+import type { DataEnv } from "../src/env";
 import { publicResponse } from "../src/http/public-response";
 import { applySchema } from "./support/schema";
 
@@ -55,26 +56,21 @@ function describePublic(path: string, method = "GET") {
 }
 
 async function read(
-  path: string,
-  options: {
-    method?: "GET" | "HEAD";
-    props?: ReadProps;
-    settings?: Partial<DataEnv>;
-  } = {},
+  target: string | Parameters<typeof fetchImmutableObject>[2],
+  options: { method?: "GET" | "HEAD"; settings?: Partial<DataEnv> } = {},
 ): Promise<Response> {
   const method = options.method ?? "GET";
-  const props: ReadProps = options.props ?? { kind: "public", read: describePublic(path, method) };
   const pending: Promise<unknown>[] = [];
   const ctx = {
-    props,
     waitUntil(promise: Promise<unknown>) {
       pending.push(promise);
     },
-  } as unknown as ExecutionContext;
-  const worker = new CachedReads(ctx, { ...bindings, VERSION_METADATA: { id: version }, ...options.settings });
-  const response = await worker.fetch(
-    new Request(`https://cached.workshop.invalid${props.kind === "public" ? PUBLIC_READ_PATH : path}`, { method }),
-  );
+  };
+  const settings = { ...bindings, VERSION_METADATA: { id: version }, ...options.settings };
+  const response =
+    typeof target === "string"
+      ? await fetchPublic(settings, ctx, method, describePublic(target, method))
+      : await fetchImmutableObject(settings, ctx, target);
   await Promise.all(pending);
   return response;
 }
@@ -185,16 +181,15 @@ describe("Cache API read behavior", () => {
     const sha256 = "a".repeat(64);
     const identity = crypto.randomUUID();
     const r2Key = `test-cache/${identity}`;
-    const props: ReadProps = { kind: "object", identity, r2Key, sha256 };
-    const path = `/objects/v1/${identity}/${sha256}`;
+    const target = { identity, r2Key, sha256 };
     await bindings.R2.put(r2Key, "first object");
-    const first = await read(path, { props });
+    const first = await read(target);
     expect(first.headers.get("cache-control")).toContain("max-age=86400");
     expect(await first.text()).toBe("first object");
     await bindings.R2.put(r2Key, "new object");
-    expect(await (await read(path, { props })).text()).toBe("first object");
+    expect(await (await read(target)).text()).toBe("first object");
     version = crypto.randomUUID();
-    expect(await (await read(path, { props })).text()).toBe("new object");
+    expect(await (await read(target)).text()).toBe("new object");
   });
 
   it.each(["0", "-1", "invalid", "31536001"])("disables caching for TTL %s", async (ttl) => {

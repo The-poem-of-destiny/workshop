@@ -1,16 +1,17 @@
 import { adminRecommendationUpdateSchema } from "@workshop/contracts";
 import { Hono } from "hono";
-import { dataClient } from "../../data-client.js";
-import type { Env } from "../../env";
+import { projectRecommendation } from "../../data/project-operations";
+import type { DataEnv } from "../../env";
 import { ACCOUNT_BANNED_MESSAGE, jsonError, sessionToken } from "../helpers.js";
 
-export const recommendationRoutes = new Hono<{ Bindings: Env }>();
+export const recommendationRoutes = new Hono<{ Bindings: DataEnv }>();
 
 for (const method of ["put", "delete"] as const) {
   recommendationRoutes[method]("/:projectId", async (c) => {
     const body = adminRecommendationUpdateSchema.safeParse(await c.req.json().catch(() => null));
     if (!body.success) return jsonError(c, "bad_request", "Invalid version recommendation");
-    const result = await dataClient(c.executionCtx).projectRecommendation(
+    const result = await projectRecommendation(
+      c.env,
       sessionToken(c),
       c.req.param("projectId"),
       body.data,

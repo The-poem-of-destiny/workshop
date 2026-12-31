@@ -168,13 +168,12 @@ function scanFile(base, dir, file, names, errors, { options, resolutionCache }) 
       target !== "apps/worker/src/observability.ts" &&
       target !== "apps/worker/src/quota-error.ts" &&
       target !== "apps/worker/src/traffic-profile.ts" &&
-      target !== "apps/worker/src/write-barrier.ts" &&
       !(target === "apps/worker/src/env.ts" && typeOnly)
     ) {
       report(
         node,
         `data layer cannot import HTTP or gateway module '${specifier}'`,
-        `Move shared pure logic to packages/domain or pass request-derived inputs into DataService as plain parameters.`,
+        `Move shared pure logic to packages/domain or pass request-derived inputs to data operations as plain parameters.`,
       );
     }
     if (

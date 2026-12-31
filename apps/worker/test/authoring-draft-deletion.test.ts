@@ -6,7 +6,7 @@ import {
 } from "@workshop/contracts";
 import { CURRENT_POLICY_VERSION } from "@workshop/domain";
 import { beforeAll, describe, expect, it } from "vitest";
-import type { DataEnv } from "../src/data/storage-guard";
+import type { DataEnv } from "../src/env";
 import { applySchema } from "./support/schema";
 
 const { DB, R2 } = env as unknown as DataEnv;

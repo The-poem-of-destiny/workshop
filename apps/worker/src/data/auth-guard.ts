@@ -1,5 +1,5 @@
+import type { DataEnv } from "../env.js";
 import { type AuthenticatedSession, getSessionByToken } from "../storage/sessions.js";
-import type { DataEnv } from "./storage-guard.js";
 
 export type PolicySessionGuard =
   { kind: "ok"; session: AuthenticatedSession } | { kind: "unauthorized" } | { kind: "banned" } | { kind: "forbidden" };

@@ -5,6 +5,7 @@ import {
   projectTaxonomySchema,
 } from "@workshop/contracts";
 import { inspectProjectMetadata, invalidTokenPeakField, TOKEN_PEAK_BOUND_ERROR } from "@workshop/domain";
+import type { DataEnv } from "../env.js";
 import { logEvent } from "../observability.js";
 import {
   createProject,
@@ -48,7 +49,6 @@ import {
   withdrawPublicCover,
   withdrawPublicGallery,
 } from "./public-images.js";
-import type { DataEnv } from "./storage-guard.js";
 
 function rejectNewInvalidTokenEstimate(
   value: AuthorTokenEstimateContract,

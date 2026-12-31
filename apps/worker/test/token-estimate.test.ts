@@ -2,7 +2,7 @@ import { env, SELF } from "cloudflare:test";
 import { authorTokenEstimateSchema } from "@workshop/contracts";
 import { CURRENT_POLICY_VERSION, summarizeWorldbookTokens, TOKEN_PEAK_BOUND_ERROR } from "@workshop/domain";
 import { beforeAll, describe, expect, it } from "vitest";
-import type { DataEnv } from "../src/data/storage-guard";
+import type { DataEnv } from "../src/env";
 import { reviewAdminSubmission } from "../src/storage/admin";
 import { createProject, listAuthorProjects } from "../src/storage/authoring";
 import { submitVersion } from "../src/storage/authoring-submissions";

@@ -25,7 +25,7 @@ import projectMetadataSchemaJson from "../../../agent-submission/schemas/project
 import startPackSchemaJson from "../../../agent-submission/schemas/start-pack.schema.json";
 import statDataSchemaJson from "../../../agent-submission/schemas/stat-data.schema.json";
 import submitScriptSource from "../../../agent-submission/submit.mjs";
-import type { Env } from "../../env";
+import type { DataEnv, Env } from "../../env";
 import { jsonError } from "../helpers.js";
 
 export const AGENT_SUBMISSION_SKILL_VERSION = "2026-12-30.1";
@@ -261,7 +261,7 @@ function renderSkillMarkdown(origin: string): string {
   return skillMarkdown.replaceAll("<API_BASE_URL>", origin);
 }
 
-export const agentSubmissionRoutes = new Hono<{ Bindings: Env }>();
+export const agentSubmissionRoutes = new Hono<{ Bindings: DataEnv }>();
 
 agentSubmissionRoutes.get("/manifest", async (c) => {
   const origin = resolvePublicOrigin(c.env, c.req.url);

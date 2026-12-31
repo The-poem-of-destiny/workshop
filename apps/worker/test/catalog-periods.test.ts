@@ -3,7 +3,7 @@ import { type ProjectType, projectListQuerySchema, projectListResponseSchema } f
 import { CURRENT_POLICY_VERSION } from "@workshop/domain";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { DataEnv } from "../src/data/storage-guard";
+import type { DataEnv } from "../src/env";
 import { setLike, unsetLike } from "../src/storage/interactions";
 import { refreshProjectPeriodMetrics } from "../src/storage/project-metrics";
 import { isValidProjectListCursor, listPublishedProjects } from "../src/storage/projects";

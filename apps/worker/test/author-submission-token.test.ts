@@ -13,26 +13,19 @@ import {
   authorUpdateVisibility,
 } from "../src/data/authoring-operations.js";
 import { identitySession } from "../src/data/identity-operations.js";
-import type { DataEnv } from "../src/data/storage-guard.js";
+import type { DataEnv } from "../src/env.js";
 import { AGENT_SUBMISSION_SKILL_VERSION, sha256Text } from "../src/http/routes/agent-submission.js";
 import { isSubmissionTokenRouteAllowed } from "../src/http/submission-token.js";
 import { hashSessionToken } from "../src/storage/sessions.js";
 import { applySchema } from "./support/schema";
 
-const bindings = env as unknown as {
-  DB: D1Database;
-  SESSION_HASH_SECRET?: string;
-  DISCORD_AUTHOR_GUILD_ID?: string;
-  PUBLIC_ORIGIN?: string;
-  MAINTENANCE_TOKEN?: string;
-};
+const bindings = env as unknown as DataEnv;
 const ORIGIN = "https://workshop.test";
 const FUTURE = "2099-01-01T00:00:00.000Z";
 
 const originalEnv = {
   DISCORD_AUTHOR_GUILD_ID: bindings.DISCORD_AUTHOR_GUILD_ID,
   PUBLIC_ORIGIN: bindings.PUBLIC_ORIGIN,
-  MAINTENANCE_TOKEN: bindings.MAINTENANCE_TOKEN,
 };
 
 async function seedAuthorWithSession(
@@ -122,10 +115,9 @@ describe("author submission token API and manifest", () => {
     `);
   });
 
-  afterEach(async () => {
+  afterEach(() => {
     bindings.DISCORD_AUTHOR_GUILD_ID = originalEnv.DISCORD_AUTHOR_GUILD_ID;
     bindings.PUBLIC_ORIGIN = originalEnv.PUBLIC_ORIGIN;
-    bindings.MAINTENANCE_TOKEN = originalEnv.MAINTENANCE_TOKEN;
   });
 
   it("manages one active token per account with rotation, expiry bounds, and revocation", async () => {
@@ -520,63 +512,6 @@ describe("author submission token API and manifest", () => {
     ).toBe(401);
   });
 
-  it("keeps read-only submission token and agent manifest endpoints available when WriteBarrier is closed", async () => {
-    bindings.MAINTENANCE_TOKEN = "maint-secret-token";
-    await seedAuthorWithSession("u-maint", "sess-maint");
-    const { token: subToken } = (await (
-      await SELF.fetch(`${ORIGIN}/api/v1/me/submission-token`, {
-        method: "PUT",
-        headers: { Authorization: "Bearer sess-maint", "Content-Type": "application/json" },
-        body: JSON.stringify({ expiresInDays: 30 }),
-      })
-    ).json()) as { token: string };
-
-    // Close barrier
-    const closeRes = await SELF.fetch(`${ORIGIN}/api/v1/maintenance`, {
-      method: "POST",
-      headers: { Authorization: "Bearer maint-secret-token", "Content-Type": "application/json" },
-      body: JSON.stringify({ action: "close" }),
-    });
-    expect(closeRes.status).toBe(200);
-
-    try {
-      expect(
-        (
-          await SELF.fetch(`${ORIGIN}/api/v1/me/submission-token`, {
-            headers: { Authorization: "Bearer sess-maint" },
-          })
-        ).status,
-      ).toBe(200);
-      expect((await SELF.fetch(`${ORIGIN}/api/v1/agent/submission/manifest`)).status).toBe(200);
-      expect((await SELF.fetch(`${ORIGIN}/api/v1/agent/submission/pack.mjs`)).status).toBe(200);
-      expect((await SELF.fetch(`${ORIGIN}/api/v1/agent/submission/refs/start-pack.md`)).status).toBe(200);
-      expect((await SELF.fetch(`${ORIGIN}/api/v1/agent/submission/schemas/start-pack.schema.json`)).status).toBe(200);
-      expect(
-        (
-          await SELF.fetch(`${ORIGIN}/api/v1/me/projects`, {
-            headers: { Authorization: `Bearer ${subToken}` },
-          })
-        ).status,
-      ).toBe(200);
-      // Writes are blocked with 503
-      expect(
-        (
-          await SELF.fetch(`${ORIGIN}/api/v1/me/submission-token`, {
-            method: "PUT",
-            headers: { Authorization: "Bearer sess-maint", "Content-Type": "application/json" },
-            body: JSON.stringify({ expiresInDays: 30 }),
-          })
-        ).status,
-      ).toBe(503);
-    } finally {
-      await SELF.fetch(`${ORIGIN}/api/v1/maintenance`, {
-        method: "POST",
-        headers: { Authorization: "Bearer maint-secret-token", "Content-Type": "application/json" },
-        body: JSON.stringify({ action: "open" }),
-      });
-    }
-  });
-
   it("serves public agent submission manifest using PUBLIC_ORIGIN with no-store and matching sha256 hashes", async () => {
     bindings.PUBLIC_ORIGIN = "https://workshop.canonical.example/";
     const manifestRes = await SELF.fetch(`${ORIGIN}/api/v1/agent/submission/manifest`);
@@ -782,23 +717,22 @@ describe("author submission token API and manifest", () => {
       })
     ).json()) as { project: { id: string }; rowVersion: number; workingVersionId: string };
 
-    const dataEnv = env as unknown as DataEnv;
     const subBearer = `Bearer ${subToken}`;
 
     // Non-submission operations MUST reject submission tokens directly at the data layer
-    expect(await identitySession(dataEnv, subToken)).toBeNull();
-    expect((await authorListCollections(dataEnv, subBearer)).kind).toBe("unauthorized");
+    expect(await identitySession(bindings, subToken)).toBeNull();
+    expect((await authorListCollections(bindings, subBearer)).kind).toBe("unauthorized");
     expect(
-      (await authorCreateCollection(dataEnv, subBearer, { title: "测试合集", description: "", projectIds: [] })).kind,
+      (await authorCreateCollection(bindings, subBearer, { title: "测试合集", description: "", projectIds: [] })).kind,
     ).toBe("unauthorized");
-    expect((await authorSetProjectCollections(dataEnv, subBearer, created.project.id, [])).kind).toBe("unauthorized");
-    expect((await authorDeleteProject(dataEnv, subBearer, created.project.id, created.rowVersion)).kind).toBe(
+    expect((await authorSetProjectCollections(bindings, subBearer, created.project.id, [])).kind).toBe("unauthorized");
+    expect((await authorDeleteProject(bindings, subBearer, created.project.id, created.rowVersion)).kind).toBe(
       "unauthorized",
     );
     expect(
       (
         await authorDeleteUnsubmittedDraft(
-          dataEnv,
+          bindings,
           subBearer,
           created.project.id,
           created.workingVersionId,
@@ -808,18 +742,18 @@ describe("author submission token API and manifest", () => {
     ).toBe("unauthorized");
     expect(
       (
-        await authorUpdateVisibility(dataEnv, subBearer, created.project.id, created.rowVersion, {
+        await authorUpdateVisibility(bindings, subBearer, created.project.id, created.rowVersion, {
           visibility: "private",
         })
       ).kind,
     ).toBe("unauthorized");
     expect(
-      (await authorUpdateArchive(dataEnv, subBearer, created.project.id, created.rowVersion, { archived: true })).kind,
+      (await authorUpdateArchive(bindings, subBearer, created.project.id, created.rowVersion, { archived: true })).kind,
     ).toBe("unauthorized");
 
     // Allowlisted submission operation explicitly opts in and succeeds
-    expect((await authorGetDraft(dataEnv, subBearer, created.project.id)).kind).toBe("ok");
+    expect((await authorGetDraft(bindings, subBearer, created.project.id)).kind).toBe("ok");
     // Normal login session still works on non-submission operations
-    expect((await authorListCollections(dataEnv, "Bearer sess-data-guard")).kind).toBe("ok");
+    expect((await authorListCollections(bindings, "Bearer sess-data-guard")).kind).toBe("ok");
   });
 });

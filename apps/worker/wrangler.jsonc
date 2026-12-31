@@ -46,10 +46,6 @@
       {
         "name": "CONTENT_SERVICE",
         "class_name": "ContentService"
-      },
-      {
-        "name": "WRITE_BARRIER",
-        "class_name": "WriteBarrier"
       }
     ]
   },
@@ -61,6 +57,10 @@
     {
       "tag": "v2",
       "new_sqlite_classes": ["WriteBarrier"]
+    },
+    {
+      "tag": "v3",
+      "deleted_classes": ["WriteBarrier"]
     }
   ],
   "triggers": {
@@ -104,10 +104,6 @@
           {
             "name": "CONTENT_SERVICE",
             "class_name": "ContentService"
-          },
-          {
-            "name": "WRITE_BARRIER",
-            "class_name": "WriteBarrier"
           }
         ]
       },
@@ -154,10 +150,6 @@
           {
             "name": "CONTENT_SERVICE",
             "class_name": "ContentService"
-          },
-          {
-            "name": "WRITE_BARRIER",
-            "class_name": "WriteBarrier"
           }
         ]
       },

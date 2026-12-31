@@ -1,3 +1,5 @@
+import type { DataEnv } from "../env";
+
 const coverCacheControl = "public, max-age=0, must-revalidate";
 
 // A reservation carries no user bytes. Its ETag is the capability to write this
@@ -265,4 +267,19 @@ export async function withdrawPublicGallery(
   if (kind !== null) binds.push(kind);
   if (expectedVersion !== undefined) binds.push(expectedVersion);
   return withdrawReplicas(env.DB, bucket, "public_gallery_replicas", scope, binds);
+}
+
+export async function backfillPublicImages(env: DataEnv, projectId: string) {
+  if (!env.PUBLIC_COVERS || !env.PUBLIC_ASSETS_BASE_URL) return null;
+  await replicatePublicCover(env, projectId);
+  await replicatePublicGallery(env, projectId);
+  const cover = await env.DB.prepare("SELECT phase FROM public_cover_replicas WHERE project_id = ?")
+    .bind(projectId)
+    .first<string>("phase");
+  const gallery = await env.DB.prepare(
+    "SELECT kind, phase FROM public_gallery_replicas WHERE project_id = ? ORDER BY kind",
+  )
+    .bind(projectId)
+    .all<{ kind: string; phase: string }>();
+  return { cover, gallery: gallery.results };
 }

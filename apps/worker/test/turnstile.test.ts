@@ -1,7 +1,7 @@
 import { env, SELF } from "cloudflare:test";
 import { CURRENT_POLICY_VERSION } from "@workshop/domain";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { DataEnv } from "../src/data/storage-guard";
+import type { DataEnv } from "../src/env";
 import { turnstilePublicConfig, verifyTurnstileRequest } from "../src/http/turnstile";
 import {
   consumeTurnstilePass,

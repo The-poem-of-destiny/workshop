@@ -9,7 +9,7 @@ import {
   reserveCoverReplica,
   withdrawPublicCover,
 } from "../src/data/public-images";
-import type { DataEnv } from "../src/data/storage-guard";
+import type { DataEnv } from "../src/env";
 import { getPublishedProject } from "../src/storage/projects";
 import { hashSessionToken } from "../src/storage/sessions";
 import { applySchema } from "./support/schema";

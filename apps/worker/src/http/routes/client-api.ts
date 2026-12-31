@@ -5,14 +5,22 @@ import {
   startupBlockedRequestSchema,
 } from "@workshop/contracts";
 import { Hono } from "hono";
-import { dataClient, forwardDataRequest } from "../../data-client";
-import type { Env } from "../../env";
-import { ACCOUNT_BANNED_MESSAGE, getContextRequestId, jsonError } from "../helpers.js";
+import {
+  distributionClientChannel,
+  distributionClientCompatibility,
+  distributionCompanion,
+  distributionPublishCompanion,
+  distributionRecordStartupBlock,
+  distributionUpdateSite,
+} from "../../data/distribution-operations";
+import { distributionClientAsset } from "../../data/distribution-streams";
+import type { DataEnv } from "../../env";
+import { ACCOUNT_BANNED_MESSAGE, jsonError } from "../helpers.js";
 
-export const clientRoutes = new Hono<{ Bindings: Env }>();
-clientRoutes.get("/*", (c) => forwardDataRequest(c.executionCtx, c.req.raw, getContextRequestId(c)));
+export const clientRoutes = new Hono<{ Bindings: DataEnv }>();
+clientRoutes.get("/*", (c) => distributionClientAsset(c.req.raw, c.env));
 
-export const clientApiRoutes = new Hono<{ Bindings: Env }>();
+export const clientApiRoutes = new Hono<{ Bindings: DataEnv }>();
 
 clientApiRoutes.use("*", async (c, next) => {
   await next();
@@ -25,7 +33,7 @@ clientApiRoutes.get("/version", async (c) => {
   if (channel !== "stable" && channel !== "staging" && channel !== "compatibility") {
     return jsonError(c, "not_found", "Client channel not found");
   }
-  const current = await dataClient(c.executionCtx).distributionClientChannel(channel);
+  const current = await distributionClientChannel(c.env, channel);
   if (!current) return jsonError(c, "not_found", "Client channel not found");
   c.header("cache-control", "public, max-age=5, stale-if-error=0");
   return c.json({ channel, ...current });
@@ -36,7 +44,8 @@ clientApiRoutes.get("/compatibility", async (c) => {
   if (channel !== "stable" && channel !== "staging" && channel !== "compatibility") {
     return jsonError(c, "not_found", "Client channel not found");
   }
-  const result = await dataClient(c.executionCtx).distributionClientCompatibility(
+  const result = await distributionClientCompatibility(
+    c.env,
     channel,
     c.req.query("version")?.trim() || undefined,
     c.req.query("token")?.trim() || undefined,
@@ -69,11 +78,11 @@ clientApiRoutes.post("/startup-blocked", async (c) => {
   if (!parsed.success) {
     return jsonError(c, "bad_request", "Invalid startup block report");
   }
-  await dataClient(c.executionCtx).distributionRecordStartupBlock(parsed.data.source, c.req.header("user-agent"));
+  await distributionRecordStartupBlock(c.env, parsed.data.source, c.req.header("user-agent"));
   return c.body(null, 204);
 });
 
-export const siteRoutes = new Hono<{ Bindings: Env }>();
+export const siteRoutes = new Hono<{ Bindings: DataEnv }>();
 siteRoutes.put("/", async (c) => {
   let body: unknown;
   try {
@@ -81,7 +90,7 @@ siteRoutes.put("/", async (c) => {
   } catch {
     body = undefined;
   }
-  const result = await dataClient(c.executionCtx).distributionUpdateSite(c.req.header("authorization"), body);
+  const result = await distributionUpdateSite(c.env, c.req.header("authorization"), body);
   if (result.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
   if (result.kind === "banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
   if (result.kind === "forbidden") return jsonError(c, "forbidden", "Reviewer role required");
@@ -99,7 +108,7 @@ siteRoutes.put("/", async (c) => {
   return new Response(JSON.stringify(result.data), { headers: { "content-type": "application/json; charset=UTF-8" } });
 });
 
-export const companionRoutes = new Hono<{ Bindings: Env }>();
+export const companionRoutes = new Hono<{ Bindings: DataEnv }>();
 
 companionRoutes.use("*", async (c, next) => {
   c.header("cache-control", "private, no-store");
@@ -109,7 +118,7 @@ companionRoutes.use("*", async (c, next) => {
 companionRoutes.get("/:scriptId", async (c) => {
   const id = companionScriptIdSchema.safeParse(c.req.param("scriptId"));
   if (!id.success) return jsonError(c, "bad_request", "Invalid companion script identifier");
-  const record = await dataClient(c.executionCtx).distributionCompanion(id.data);
+  const record = await distributionCompanion(c.env, id.data);
   return record ? c.json(record) : jsonError(c, "not_found", "Companion script not found");
 });
 
@@ -117,7 +126,7 @@ companionRoutes.get("/:scriptId/versions/:version", async (c) => {
   const id = companionScriptIdSchema.safeParse(c.req.param("scriptId"));
   const version = companionVersionSchema.safeParse(c.req.param("version"));
   if (!id.success || !version.success) return jsonError(c, "bad_request", "Invalid companion version identifier");
-  const record = await dataClient(c.executionCtx).distributionCompanion(id.data, version.data);
+  const record = await distributionCompanion(c.env, id.data, version.data);
   return record ? c.json(record) : jsonError(c, "not_found", "Companion version not found");
 });
 
@@ -128,7 +137,8 @@ companionRoutes.put("/:scriptId/versions/:version", async (c) => {
   } catch {
     body = undefined;
   }
-  const result = await dataClient(c.executionCtx).distributionPublishCompanion(
+  const result = await distributionPublishCompanion(
+    c.env,
     c.req.header("authorization"),
     c.req.param("scriptId"),
     c.req.param("version"),

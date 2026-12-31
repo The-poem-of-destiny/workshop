@@ -3,8 +3,8 @@ import { exports as workerExports } from "cloudflare:workers";
 import type { ProjectEntryKind, ProjectType } from "@workshop/domain";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { REVIEW_CHECKER_VERSION } from "../src/content-checker";
-import type { DataEnv } from "../src/data/storage-guard";
-import { runScheduled } from "../src/scheduler";
+import { runScheduled } from "../src/data/scheduler";
+import type { DataEnv } from "../src/env";
 import { getSubmissionDiff } from "../src/storage/diff";
 import { applySchema } from "./support/schema";
 
@@ -94,7 +94,7 @@ describe("ContentService", () => {
   it("fences a superseded attempt from overwriting evidence or publishing", async () => {
     await seedProject("fenced", JSON.stringify({ entries: [] }));
     await seedSubmission("fenced-submission", "fenced");
-    const data = workerExports.DataService;
+    const data = workerExports.ReviewData;
     const first = await data.contentClaim("fenced-submission");
     expect(first).toBeTypeOf("string");
     await bindings.DB.prepare(
@@ -291,7 +291,7 @@ describe("ContentService", () => {
     const content = JSON.stringify({ entries: [{ uid: 1, name: "Entry", content: "plain" }] });
     await seedProject("p5", content);
     await seedSubmission("s5", "p5");
-    await runScheduled(bindings, workerExports);
+    await runScheduled(bindings);
     const submission = await bindings.DB.prepare(
       "SELECT s.status, ar.status AS check_status FROM submissions s JOIN automated_reviews ar ON ar.submission_id = s.id WHERE s.id = 's5'",
     ).first<Record<string, unknown>>();
@@ -302,7 +302,7 @@ describe("ContentService", () => {
     const content = JSON.stringify({ entries: [{ uid: 1, name: "Entry", content: "plain" }] });
     await seedProject("p4", content);
     await seedSubmission("s4", "p4", "warn", "queued", 3);
-    await runScheduled(bindings, workerExports);
+    await runScheduled(bindings);
     const submission = await bindings.DB.prepare(
       "SELECT s.status, ar.status AS check_status, ar.error AS check_error FROM submissions s JOIN automated_reviews ar ON ar.submission_id = s.id WHERE s.id = 's4'",
     ).first<Record<string, unknown>>();

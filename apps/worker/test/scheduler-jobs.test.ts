@@ -1,9 +1,7 @@
 import { env } from "cloudflare:test";
-import { exports as workerExports } from "cloudflare:workers";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import type { DataEnv } from "../src/data/storage-guard";
-import type { Env } from "../src/env";
-import { runScheduled } from "../src/scheduler";
+import { runScheduled } from "../src/data/scheduler";
+import type { DataEnv } from "../src/env";
 import {
   buildRecommendationBatch,
   observeCleanupCandidates,
@@ -233,13 +231,13 @@ describe("scheduled jobs", () => {
 
   it("refreshes materialized period metrics only on even-hour :05 scheduled ticks", async () => {
     await seedProject("p1", 7);
-    await runScheduled(env as unknown as Env, workerExports, Date.parse("2026-10-21T01:05:00.000Z"));
+    await runScheduled(bindings, Date.parse("2026-10-21T01:05:00.000Z"));
     const afterOdd = await bindings.DB.prepare("SELECT downloads_7d FROM projects WHERE id = 'p1'").first<{
       downloads_7d: number;
     }>();
     expect(afterOdd?.downloads_7d).toBe(0);
 
-    await runScheduled(env as unknown as Env, workerExports, Date.parse("2026-10-21T02:05:00.000Z"));
+    await runScheduled(bindings, Date.parse("2026-10-21T02:05:00.000Z"));
     const afterEven = await bindings.DB.prepare("SELECT downloads_7d FROM projects WHERE id = 'p1'").first<{
       downloads_7d: number;
     }>();

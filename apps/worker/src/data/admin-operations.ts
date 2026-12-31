@@ -10,6 +10,7 @@ import {
   type SubmissionDiff,
   submissionDiffSchema,
 } from "@workshop/contracts";
+import type { DataEnv } from "../env";
 import {
   getAdminSubmission,
   getSubmissionAsset,
@@ -31,7 +32,7 @@ import { getSessionByToken } from "../storage/sessions.js";
 import { ACCOUNT_BANNED_MESSAGE } from "./auth-guard.js";
 import { refreshPublicProjectImages } from "./authoring-operations.js";
 import { withdrawPublicCover } from "./public-images.js";
-import { type DataEnv, fetchImmutableObject } from "./storage-guard.js";
+import { fetchImmutableObject } from "./read-cache.js";
 
 async function reviewer(env: DataEnv, authorization: string | undefined, owner = false) {
   const session = authorization?.startsWith("Bearer ")
@@ -46,40 +47,6 @@ async function reviewer(env: DataEnv, authorization: string | undefined, owner =
   }
   return { kind: "ok" as const, session };
 }
-
-type RpcJson = string | number | boolean | object | null;
-
-type RpcAuditEvent =
-  | Exclude<AdminAuditEvent, { action: "site.update" }>
-  | (Omit<Extract<AdminAuditEvent, { action: "site.update" }>, "detail"> & {
-      detail: { before: Record<string, RpcJson>; after: Record<string, RpcJson> };
-    });
-
-type RpcEntryChange = {
-  entryKey: string;
-  name: string;
-  before: Record<string, RpcJson> | null;
-  after: Record<string, RpcJson> | null;
-};
-
-type RpcDiffKind = {
-  added: RpcEntryChange[];
-  modified: Array<RpcEntryChange & { changedFields?: string[] }>;
-  deleted: RpcEntryChange[];
-  unchanged: number;
-  entries: Array<{ entryKey: string; name: string; value: Record<string, RpcJson> }>;
-};
-
-type RpcSubmissionDiff = Omit<SubmissionDiff, "metadata" | "worldbook" | "regex" | "start"> & {
-  metadata: { before: Record<string, RpcJson> | null; after: Record<string, RpcJson> };
-  worldbook: RpcDiffKind;
-  regex: RpcDiffKind;
-  start: RpcDiffKind;
-};
-
-type RpcAdminSubmissionDetail = Omit<AdminSubmissionDetail, "submission"> & {
-  submission: Omit<AdminSubmissionDetail["submission"], "checkReport"> & { checkReport: RpcJson };
-};
 
 export async function adminListProjects(
   env: DataEnv,
@@ -119,7 +86,7 @@ export async function adminListAuditEvents(
   | { kind: "unauthorized" }
   | { kind: "banned" }
   | { kind: "forbidden" }
-  | { kind: "ok"; data: { items: RpcAuditEvent[]; nextCursor: string | null } }
+  | { kind: "ok"; data: { items: AdminAuditEvent[]; nextCursor: string | null } }
 > {
   const auth = await reviewer(env, authorization);
   if (auth.kind !== "ok") return auth;
@@ -184,7 +151,7 @@ export async function adminGetSubmission(
   | { kind: "unauthorized" }
   | { kind: "banned" }
   | { kind: "forbidden" }
-  | { kind: "ok"; data: RpcAdminSubmissionDetail | null }
+  | { kind: "ok"; data: AdminSubmissionDetail | null }
 > {
   const auth = await reviewer(env, authorization);
   if (auth.kind !== "ok") return auth;
@@ -197,7 +164,7 @@ export async function adminGetDiff(
   authorization: string | undefined,
   id: string,
 ): Promise<
-  { kind: "unauthorized" } | { kind: "banned" } | { kind: "forbidden" } | { kind: "ok"; data: RpcSubmissionDiff | null }
+  { kind: "unauthorized" } | { kind: "banned" } | { kind: "forbidden" } | { kind: "ok"; data: SubmissionDiff | null }
 > {
   const auth = await reviewer(env, authorization);
   if (auth.kind !== "ok") return auth;
@@ -263,7 +230,7 @@ export async function adminRecheck(env: DataEnv, authorization: string | undefin
 export async function adminSubmissionFileFetch(
   request: Request,
   env: DataEnv,
-  context: ExecutionContext,
+  context: Pick<ExecutionContext, "waitUntil">,
 ): Promise<Response> {
   const url = new URL(request.url);
   const match = /^\/api\/v1\/admin\/submissions\/([^/]+)\/files\/(worldbook|regex|start|cover)$/.exec(url.pathname);
@@ -289,7 +256,7 @@ export async function adminSubmissionFileFetch(
     /^[a-f0-9]{64}$/.test(asset.sha256) && asset.r2_key.split("/").pop()?.includes(`-${asset.sha256}.`) === true;
   let body: ReadableStream<Uint8Array>;
   if (cacheable) {
-    const object = await fetchImmutableObject(context, {
+    const object = await fetchImmutableObject(env, context, {
       r2Key: asset.r2_key,
       sha256: asset.sha256,
       identity: asset.r2_key,

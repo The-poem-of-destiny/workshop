@@ -1,8 +1,11 @@
 import { projectPreviewKindSchema, projectPreviewSchema, projectVariablePreviewSchema } from "@workshop/contracts";
 import { type Context, Hono } from "hono";
 import { z } from "zod";
-import { dataClient, fetchProjectPreview, forwardDataRequest } from "../../data-client.js";
-import type { Env } from "../../env";
+import { fetchProjectPreview } from "../../data/cached-reads";
+import { download } from "../../data/distribution-streams";
+import { identitySession } from "../../data/identity-operations";
+import { projectAcquisition, projectPreviewTarget } from "../../data/project-operations";
+import type { DataEnv } from "../../env";
 import { logEvent } from "../../observability.js";
 import { ACCOUNT_BANNED_MESSAGE, getContextRequestId, jsonError, sessionToken } from "../helpers.js";
 import { TURNSTILE_REQUIRED_MESSAGE, turnstilePublicConfig, verifyTurnstileRequest } from "../turnstile.js";
@@ -10,12 +13,12 @@ import { TURNSTILE_REQUIRED_MESSAGE, turnstilePublicConfig, verifyTurnstileReque
 const POLICY_REQUIRED_MESSAGE = "请先阅读并同意工坊使用政策并完成准入问答";
 
 async function requireProtectedProjectAccess(
-  c: Context<{ Bindings: Env }>,
+  c: Context<{ Bindings: DataEnv }>,
 ): Promise<{ ok: true; token: string } | { ok: false; response: Response }> {
   const token = sessionToken(c);
   if (!token) return { ok: false, response: jsonError(c, "unauthorized", "Login required") };
   if (turnstilePublicConfig(c.env).enabled) {
-    const session = await dataClient(c.executionCtx).identitySession(token, { allowRenew: false });
+    const session = await identitySession(c.env, token, { allowRenew: false });
     if (!session) return { ok: false, response: jsonError(c, "unauthorized", "Login required") };
     if (session.banned) return { ok: false, response: jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE) };
     if (!session.policyAccepted) {
@@ -32,7 +35,7 @@ async function requireProtectedProjectAccess(
   return { ok: true, token };
 }
 
-export const projectsRoutes = new Hono<{ Bindings: Env }>();
+export const projectsRoutes = new Hono<{ Bindings: DataEnv }>();
 
 projectsRoutes.get("/:id/preview/:kind", async (c) => {
   c.header("Cache-Control", "private, no-store");
@@ -40,11 +43,7 @@ projectsRoutes.get("/:id/preview/:kind", async (c) => {
   if (!access.ok) return access.response;
   const kind = projectPreviewKindSchema.or(z.literal("variables")).safeParse(c.req.param("kind"));
   // Authentication takes precedence over kind validation, as in the original route.
-  const result = await dataClient(c.executionCtx).projectPreviewTarget(
-    access.token,
-    c.req.param("id"),
-    kind.success ? kind.data : null,
-  );
+  const result = await projectPreviewTarget(c.env, access.token, c.req.param("id"), kind.success ? kind.data : null);
   if (!result.ok && result.error === "unauthorized") return jsonError(c, "unauthorized", "Login required");
   if (!result.ok && result.error === "account_banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
   if (!result.ok && result.error === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
@@ -56,7 +55,7 @@ projectsRoutes.get("/:id/preview/:kind", async (c) => {
       projectPreviewSchema.parse({ versionId: result.target.versionId, kind: result.target.kind, entries: [] }),
     );
   const requestId = getContextRequestId(c);
-  const response = await fetchProjectPreview(c.executionCtx, result.target, requestId);
+  const response = await fetchProjectPreview(c.env, c.executionCtx, result.target, requestId);
   if (response.status === 404) return jsonError(c, "not_found", "Project preview not found");
   if (!response.ok) {
     logEvent("error", "project_preview_upstream_failed", {
@@ -74,7 +73,8 @@ projectsRoutes.get("/:id/preview/:kind", async (c) => {
 projectsRoutes.post("/:id/acquisitions", async (c) => {
   const access = await requireProtectedProjectAccess(c);
   if (!access.ok) return access.response;
-  const result = await dataClient(c.executionCtx).projectAcquisition(
+  const result = await projectAcquisition(
+    c.env,
     access.token,
     c.req.param("id"),
     c.req.header("x-client-version")?.trim(),
@@ -97,10 +97,10 @@ projectsRoutes.post("/:id/acquisitions", async (c) => {
   return c.json(result.data, 201);
 });
 
-export const downloadRoutes = new Hono<{ Bindings: Env }>();
+export const downloadRoutes = new Hono<{ Bindings: DataEnv }>();
 
 downloadRoutes.get("/:projectId/:versionId/:kind", async (c) => {
   const access = await requireProtectedProjectAccess(c);
   if (!access.ok) return access.response;
-  return forwardDataRequest(c.executionCtx, c.req.raw, getContextRequestId(c));
+  return download(c.req.raw, c.env, c.executionCtx);
 });

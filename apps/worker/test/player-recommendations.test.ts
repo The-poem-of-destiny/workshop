@@ -1,10 +1,10 @@
-import { env, SELF } from "cloudflare:test";
+import { createExecutionContext, env, SELF } from "cloudflare:test";
 import { homeResponseSchema } from "@workshop/contracts";
 import { CURRENT_POLICY_VERSION } from "@workshop/domain";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
-import { canonicalPublicRequest, PUBLIC_READ_PATH } from "../src/cache/public-cache";
-import { CachedReads } from "../src/data/cached-reads";
-import type { DataEnv } from "../src/data/storage-guard";
+import { canonicalPublicRequest } from "../src/cache/public-cache";
+import { fetchPublic } from "../src/data/cached-reads";
+import type { DataEnv } from "../src/env";
 import { buildRecommendationBatch, readRecommendationBatch } from "../src/storage/recommendation-batches";
 import { FIXED_TRAFFIC_PROFILE } from "../src/traffic-profile";
 import { applySchema } from "./support/schema";
@@ -86,11 +86,12 @@ async function discovery() {
   // Exercise the public projection without retaining cache entries between live mutations.
   const classified = canonicalPublicRequest("GET", new URL("https://workshop.test/api/v1/home"));
   if (classified.kind !== "public") throw new Error("Expected public home");
-  const worker = new CachedReads({ props: { kind: "public", read: classified.read } } as unknown as ExecutionContext, {
-    ...bindings,
-    CACHE_TTL_PUBLIC_SECONDS: "0",
-  });
-  const response = await worker.fetch(new Request(`https://cached.workshop.invalid${PUBLIC_READ_PATH}`));
+  const response = await fetchPublic(
+    { ...bindings, CACHE_TTL_PUBLIC_SECONDS: "0" },
+    createExecutionContext(),
+    "GET",
+    classified.read,
+  );
   expect(response.status).toBe(200);
   const { discovery } = homeResponseSchema.parse(await response.json());
   if (!discovery.ok) throw new Error("Expected a successful home discovery section");

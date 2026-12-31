@@ -14,13 +14,28 @@ import {
 } from "@workshop/contracts";
 import { ifMatchVersion } from "@workshop/domain";
 import { Hono } from "hono";
-import { dataClient, forwardDataRequest } from "../../data-client.js";
-import type { Env } from "../../env.js";
+import {
+  adminChangeMemberRole,
+  adminDeleteRecommendation,
+  adminGetDiff,
+  adminGetSubmission,
+  adminListAuditEvents,
+  adminListMembers,
+  adminListProjects,
+  adminListSubmissions,
+  adminRecheck,
+  adminRestoreProject,
+  adminReview,
+  adminSetMemberBan,
+  adminSubmissionFileFetch,
+  adminUpdateRecommendation,
+} from "../../data/admin-operations";
+import { enqueueSubmission } from "../../data/scheduler.js";
+import type { DataEnv } from "../../env.js";
 import { logEvent } from "../../observability.js";
-import { enqueueSubmission } from "../../scheduler.js";
 import { ACCOUNT_BANNED_MESSAGE, getContextRequestId, jsonError, requireSession, versionConflict } from "../helpers.js";
 
-export const adminRoutes = new Hono<{ Bindings: Env }>();
+export const adminRoutes = new Hono<{ Bindings: DataEnv }>();
 
 async function requireReviewer(c: Parameters<typeof requireSession>[0]) {
   const session = await requireSession(c);
@@ -58,10 +73,7 @@ adminRoutes.get("/submissions", async (c) => {
     cursor: c.req.query("cursor"),
   });
   if (!parsed.success) return jsonError(c, "bad_request", "Invalid query", parsed.error.flatten());
-  const response = await dataClient(c.executionCtx).authorAdminListSubmissions(
-    c.req.header("authorization"),
-    parsed.data,
-  );
+  const response = await adminListSubmissions(c.env, c.req.header("authorization"), parsed.data);
   if (response.kind !== "ok") return authError(c, response.kind);
   return c.json(response.data);
 });
@@ -69,10 +81,7 @@ adminRoutes.get("/submissions", async (c) => {
 adminRoutes.get("/submissions/:id", async (c) => {
   const auth = await requireReviewer(c);
   if (auth.kind !== "ok") return authError(c, auth.kind);
-  const response = await dataClient(c.executionCtx).authorAdminGetSubmission(
-    c.req.header("authorization"),
-    c.req.param("id"),
-  );
+  const response = await adminGetSubmission(c.env, c.req.header("authorization"), c.req.param("id"));
   if (response.kind !== "ok") return authError(c, response.kind);
   const submission = response.data;
   if (!submission) return jsonError(c, "not_found", "Submission not found");
@@ -86,16 +95,13 @@ adminRoutes.get("/submissions/:id/files/:kind", async (c) => {
   if (kind !== "worldbook" && kind !== "regex" && kind !== "start" && kind !== "cover") {
     return jsonError(c, "bad_request", "Unsupported file kind");
   }
-  return forwardDataRequest(c.executionCtx, c.req.raw, getContextRequestId(c));
+  return adminSubmissionFileFetch(c.req.raw, c.env, c.executionCtx);
 });
 
 adminRoutes.get("/submissions/:id/diff", async (c) => {
   const auth = await requireReviewer(c);
   if (auth.kind !== "ok") return authError(c, auth.kind);
-  const response = await dataClient(c.executionCtx).authorAdminGetDiff(
-    c.req.header("authorization"),
-    c.req.param("id"),
-  );
+  const response = await adminGetDiff(c.env, c.req.header("authorization"), c.req.param("id"));
   if (response.kind !== "ok") return authError(c, response.kind);
   const diff = response.data;
   if (!diff) return jsonError(c, "not_found", "Submission not found");
@@ -105,7 +111,7 @@ adminRoutes.get("/submissions/:id/diff", async (c) => {
 adminRoutes.post("/submissions/:id/recheck", async (c) => {
   const auth = await requireReviewer(c);
   if (auth.kind !== "ok") return authError(c, auth.kind);
-  const result = await dataClient(c.executionCtx).authorAdminRecheck(c.req.header("authorization"), c.req.param("id"));
+  const result = await adminRecheck(c.env, c.req.header("authorization"), c.req.param("id"));
   if (result.kind === "unauthorized" || result.kind === "banned" || result.kind === "forbidden") {
     return authError(c, result.kind);
   }
@@ -146,11 +152,7 @@ adminRoutes.post("/submissions/:id/review", async (c) => {
   const parsed = adminReviewRequestSchema.safeParse(await readJson(c));
   if (!parsed.success) return jsonError(c, "bad_request", "Invalid review", parsed.error.flatten());
 
-  const response = await dataClient(c.executionCtx).authorAdminReview(
-    c.req.header("authorization"),
-    c.req.param("id"),
-    parsed.data,
-  );
+  const response = await adminReview(c.env, c.req.header("authorization"), c.req.param("id"), parsed.data);
   if (response.kind !== "ok") return authError(c, response.kind);
   const result = response.data;
   if (result.kind === "not_found") return jsonError(c, "not_found", "Submission not found");
@@ -170,16 +172,11 @@ adminRoutes.get("/projects", async (c) => {
     includeDeleted: c.req.query("includeDeleted") === "true",
   });
   if (!parsed.success) return jsonError(c, "bad_request", "Invalid query", parsed.error.flatten());
-  const result = await dataClient(c.executionCtx).authorAdminListProjects(
-    c.req.header("authorization"),
-    parsed.data.limit,
-    parsed.data.cursor,
-    {
-      search: parsed.data.search,
-      projectType: parsed.data.projectType,
-      includeDeleted: parsed.data.includeDeleted,
-    },
-  );
+  const result = await adminListProjects(c.env, c.req.header("authorization"), parsed.data.limit, parsed.data.cursor, {
+    search: parsed.data.search,
+    projectType: parsed.data.projectType,
+    includeDeleted: parsed.data.includeDeleted,
+  });
   if (result.kind !== "ok") return authError(c, result.kind);
   return c.json(adminProjectListSchema.parse(result.data));
 });
@@ -189,11 +186,7 @@ adminRoutes.post("/projects/:id/restore", async (c) => {
   if (auth.kind !== "ok") return authError(c, auth.kind);
   const expectedVersion = ifMatchVersion(c.req.header("if-match"));
   if (expectedVersion === null) return jsonError(c, "precondition_failed", "If-Match is required");
-  const response = await dataClient(c.executionCtx).authorAdminRestoreProject(
-    c.req.header("authorization"),
-    c.req.param("id"),
-    expectedVersion,
-  );
+  const response = await adminRestoreProject(c.env, c.req.header("authorization"), c.req.param("id"), expectedVersion);
   if (response.kind !== "ok") return authError(c, response.kind);
   const result = response.data;
   if (result.kind === "not_found") return jsonError(c, "not_found", "Project not found");
@@ -210,11 +203,7 @@ adminRoutes.get("/members", async (c) => {
     cursor: c.req.query("cursor"),
   });
   if (!parsed.success) return jsonError(c, "bad_request", "Invalid query", parsed.error.flatten());
-  const result = await dataClient(c.executionCtx).authorAdminListMembers(
-    c.req.header("authorization"),
-    parsed.data.limit,
-    parsed.data.cursor,
-  );
+  const result = await adminListMembers(c.env, c.req.header("authorization"), parsed.data.limit, parsed.data.cursor);
   if (result.kind !== "ok") return authError(c, result.kind);
   return c.json(adminMemberListSchema.parse(result.data));
 });
@@ -226,7 +215,8 @@ adminRoutes.put("/members/:id/role", async (c) => {
   const parsed = adminRoleRequestSchema.safeParse(await readJson(c));
   if (!parsed.success) return jsonError(c, "bad_request", "Invalid role", parsed.error.flatten());
 
-  const response = await dataClient(c.executionCtx).authorAdminChangeMemberRole(
+  const response = await adminChangeMemberRole(
+    c.env,
     c.req.header("authorization"),
     c.req.param("id"),
     parsed.data.role,
@@ -244,11 +234,7 @@ adminRoutes.put("/members/:id/ban", async (c) => {
   const parsed = adminBanRequestSchema.safeParse(await readJson(c));
   if (!parsed.success) return jsonError(c, "bad_request", "封禁参数无效", parsed.error.flatten());
 
-  const response = await dataClient(c.executionCtx).authorAdminSetMemberBan(
-    c.req.header("authorization"),
-    c.req.param("id"),
-    parsed.data,
-  );
+  const response = await adminSetMemberBan(c.env, c.req.header("authorization"), c.req.param("id"), parsed.data);
   if (response.kind !== "ok") return authError(c, response.kind);
   const result = response.data;
   if (result.kind === "not_found") return jsonError(c, "not_found", "Member not found");
@@ -266,7 +252,8 @@ adminRoutes.get("/audit-events", async (c) => {
     action: c.req.query("action"),
   });
   if (!parsed.success) return jsonError(c, "bad_request", "Invalid query", parsed.error.flatten());
-  const result = await dataClient(c.executionCtx).authorAdminListAuditEvents(
+  const result = await adminListAuditEvents(
+    c.env,
     c.req.header("authorization"),
     parsed.data.limit,
     parsed.data.cursor,
@@ -281,7 +268,8 @@ adminRoutes.put("/recommendations/:projectId", async (c) => {
   if (auth.kind !== "ok") return authError(c, auth.kind);
   const parsed = adminRecommendationUpdateSchema.safeParse(await readJson(c));
   if (!parsed.success) return jsonError(c, "bad_request", "Invalid recommendation", parsed.error.flatten());
-  const response = await dataClient(c.executionCtx).authorAdminUpdateRecommendation(
+  const response = await adminUpdateRecommendation(
+    c.env,
     c.req.header("authorization"),
     c.req.param("projectId"),
     parsed.data,
@@ -314,7 +302,8 @@ adminRoutes.delete("/recommendations/:projectId", async (c) => {
   if (recommendationId !== undefined && (!recommendationId || recommendationId.length > 200)) {
     return jsonError(c, "bad_request", "Invalid recommendation id");
   }
-  const response = await dataClient(c.executionCtx).authorAdminDeleteRecommendation(
+  const response = await adminDeleteRecommendation(
+    c.env,
     c.req.header("authorization"),
     c.req.param("projectId"),
     recommendationId,

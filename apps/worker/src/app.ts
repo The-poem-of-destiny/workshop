@@ -1,8 +1,10 @@
 import { healthResponseSchema } from "@workshop/contracts";
 import { Hono } from "hono";
-import { dataClient, forwardDataRequest } from "./data-client";
-import type { Env } from "./env";
-import { getContextRequestId, jsonError, sessionToken, shouldSampleRequest } from "./http/helpers";
+import { distributionImage } from "./data/distribution-images";
+import { healthBindings } from "./data/distribution-operations";
+import { backfillPublicImages } from "./data/public-images";
+import type { DataEnv, Env } from "./env";
+import { jsonError, sessionToken, shouldSampleRequest } from "./http/helpers";
 import { adminRoutes } from "./http/routes/admin";
 import { agentSubmissionRoutes } from "./http/routes/agent-submission";
 import { authRoutes, sessionRoutes } from "./http/routes/auth";
@@ -20,24 +22,28 @@ import {
 import { turnstilePublicConfig } from "./http/turnstile";
 import { extractCfRay, getOrCreateRequestId, getVersionId, logEvent, REQUEST_ID_HEADER } from "./observability";
 import { isStorageQuotaError, quotaErrorDetail, quotaExceededMessage } from "./quota-error";
-import {
-  hasMaintenanceBearer,
-  hasUncertainWrite,
-  isMaintenanceUnavailableError,
-  maintenanceUnavailable,
-} from "./write-barrier";
 
 type AppVariables = {
   requestId: string;
   cfRay?: string;
 };
 
-export const app = new Hono<{ Bindings: Env; Variables: AppVariables }>();
+export const app = new Hono<{ Bindings: DataEnv; Variables: AppVariables }>();
 
-const uncertainRequests = new WeakSet<Request>();
-
-export function applicationRequestSettled(request: Request): boolean {
-  return !uncertainRequests.delete(request);
+async function hasMaintenanceBearer(request: Request, env: Env): Promise<boolean> {
+  const expected = env.MAINTENANCE_TOKEN;
+  const authorization = request.headers.get("authorization");
+  if (!expected || !authorization?.startsWith("Bearer ")) return false;
+  const encoder = new TextEncoder();
+  const [a, b] = await Promise.all([
+    crypto.subtle.digest("SHA-256", encoder.encode(expected)),
+    crypto.subtle.digest("SHA-256", encoder.encode(authorization.slice(7))),
+  ]);
+  const left = new Uint8Array(a);
+  const right = new Uint8Array(b);
+  let mismatch = 0;
+  for (let i = 0; i < left.length; i++) mismatch |= left[i]! ^ right[i]!;
+  return mismatch === 0;
 }
 
 // Register before routes: Hono wildcard middleware only runs for handlers
@@ -128,7 +134,7 @@ app.post("/api/v1/maintenance/public-images", async (c) => {
   if (typeof projectId !== "string" || !projectId || projectId.length > 128) {
     return c.body(null, 400);
   }
-  const result = await dataClient(c.executionCtx).backfillPublicImages(projectId);
+  const result = await backfillPublicImages(c.env, projectId);
   return result ? c.json(result) : c.body(null, 503);
 });
 app.route("/api/v1/me", meRoutes);
@@ -154,21 +160,21 @@ app.route("/api/v1/recommendations", recommendationRoutes);
 app.route("/api/v1/site", siteRoutes);
 app.route("/api/v1/companion-scripts", companionRoutes);
 
-app.get("/api/v1/public-assets/*", (c) => forwardDataRequest(c.executionCtx, c.req.raw, getContextRequestId(c)));
-app.get("/api/v1/assets/*", (c) => forwardDataRequest(c.executionCtx, c.req.raw, getContextRequestId(c)));
+app.get("/api/v1/public-assets/*", (c) => distributionImage(c.req.raw, c.env, c.executionCtx));
+app.get("/api/v1/assets/*", (c) => distributionImage(c.req.raw, c.env, c.executionCtx));
 
 app.get("/api/v1/turnstile/config", (c) => {
   c.header("cache-control", "public, max-age=300");
   return c.json(turnstilePublicConfig(c.env));
 });
 
-app.get("/api/v1/health", async (c) => {
+app.get("/api/v1/health", (c) => {
   const body = healthResponseSchema.parse({
     ok: true,
     service: "workshop",
     version: c.env.APP_VERSION ?? "dev",
     bindings: {
-      ...(await dataClient(c.executionCtx).healthBindings()),
+      ...healthBindings(c.env),
       assets: Boolean(c.env.ASSETS),
     },
   });
@@ -186,22 +192,7 @@ app.onError((error, c) => {
   const cfRay = c.get("cfRay") ?? extractCfRay(c.req.raw.headers);
   const versionId = getVersionId(c.env);
   const path = new URL(c.req.url).pathname;
-  if (isMaintenanceUnavailableError(error)) {
-    logEvent("warn", "maintenance_unavailable", {
-      requestId,
-      cfRay,
-      versionId,
-      method: c.req.method,
-      path,
-      error,
-    });
-    return maintenanceUnavailable(requestId);
-  }
   const quota = isStorageQuotaError(error);
-  if (!quota || hasUncertainWrite(error)) {
-    // Hono may replace the error response (e.g. HEAD); track the request instead.
-    uncertainRequests.add(c.req.raw);
-  }
   logEvent("error", quota ? "storage_quota_exceeded" : "unhandled_error", {
     requestId,
     cfRay,

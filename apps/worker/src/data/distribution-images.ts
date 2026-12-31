@@ -1,6 +1,7 @@
+import type { DataEnv } from "../env";
 import { getSessionByToken } from "../storage/sessions.js";
 import { ACCOUNT_BANNED_MESSAGE } from "./auth-guard.js";
-import { type DataEnv, fetchImmutableObject } from "./storage-guard.js";
+import { fetchImmutableObject } from "./read-cache.js";
 
 async function privateImageHash(
   authorization: string | null,
@@ -25,7 +26,11 @@ async function privateImageHash(
   return association ? { kind: "ok", sha256: association.sha256 } : { kind: "missing" };
 }
 
-export function distributionImage(request: Request, env: DataEnv, context: ExecutionContext): Promise<Response> {
+export function distributionImage(
+  request: Request,
+  env: DataEnv,
+  context: Pick<ExecutionContext, "waitUntil">,
+): Promise<Response> {
   const pathname = new URL(request.url).pathname;
   const publicOnly = pathname.startsWith("/api/v1/public-assets/");
   const key = pathname.replace(/^\/api\/v1\/(?:public-assets|assets)\//, "");
@@ -41,7 +46,7 @@ async function readImage(
   env: DataEnv,
   publicOnly: boolean,
   authorization: string | null,
-  context?: ExecutionContext,
+  context?: Pick<ExecutionContext, "waitUntil">,
 ): Promise<Response> {
   const missing = () =>
     Response.json(
@@ -76,7 +81,7 @@ async function readImage(
     sha256 = publicAssociation.sha256;
   }
   if (context && sha256 && /^[a-f0-9]{64}$/.test(sha256)) {
-    const object = await fetchImmutableObject(context, { r2Key: key, sha256, identity: key });
+    const object = await fetchImmutableObject(env, context, { r2Key: key, sha256, identity: key });
     if (object.status === 404) {
       await object.body?.cancel();
       return missing();

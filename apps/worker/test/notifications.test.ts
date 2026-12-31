@@ -1,7 +1,6 @@
 import { env, SELF } from "cloudflare:test";
 import { CURRENT_POLICY_VERSION, deriveOpportunityWindows } from "@workshop/domain";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { isReadOnlyRequest } from "../src/http/helpers.js";
 import { autoPublishContentReview } from "../src/storage/content-reviews.js";
 import { pruneExpiredNotifications } from "../src/storage/notifications.js";
 import { buildRecommendationBatch } from "../src/storage/recommendation-batches.js";
@@ -101,15 +100,6 @@ beforeEach(async () => {
 });
 
 describe("user inbox notifications", () => {
-  it("marks notification and pure read-only GET endpoints read-only and write-capable endpoints barrier-guarded", () => {
-    expect(isReadOnlyRequest("GET", "/api/v1/me/notifications")).toBe(true);
-    expect(isReadOnlyRequest("GET", "/api/v1/me/notifications/unread")).toBe(true);
-    expect(isReadOnlyRequest("POST", "/api/v1/me/notifications/read")).toBe(false);
-    expect(isReadOnlyRequest("GET", "/api/v1/turnstile/config")).toBe(true);
-    expect(isReadOnlyRequest("GET", "/api/v1/public-assets/covers/abc.webp")).toBe(true);
-    expect(isReadOnlyRequest("GET", "/api/v1/assets/covers/abc.webp")).toBe(false);
-  });
-
   it("notifies author on auto-publish, manual approve, and manual reject without leaking reviewer identity", async () => {
     await bindings.DB.prepare(
       `INSERT INTO project_versions (id, project_id, version_no, version_label, title, description, project_type, included_types, tags, manifest_hash, created_by, created_at)

@@ -1,9 +1,9 @@
 import { env, SELF } from "cloudflare:test";
-import { exports as workerExports } from "cloudflare:workers";
 import { CURRENT_POLICY_VERSION } from "@workshop/domain";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 
-import type { DataEnv } from "../src/data/storage-guard";
+import { adminRecheck } from "../src/data/admin-operations";
+import type { DataEnv } from "../src/env";
 
 import { applySchema } from "./support/schema";
 import { splitSql } from "./support/sql";
@@ -136,8 +136,8 @@ describe("admin review and publishing", () => {
 
   it("allows only one concurrent reviewer recheck", async () => {
     const results = await Promise.all([
-      workerExports.DataService.authorAdminRecheck("Bearer reviewer-token", "s1"),
-      workerExports.DataService.authorAdminRecheck("Bearer owner-token", "s1"),
+      adminRecheck(bindings, "Bearer reviewer-token", "s1"),
+      adminRecheck(bindings, "Bearer owner-token", "s1"),
     ]);
     expect(results.map((result) => result.kind).sort()).toEqual(["ok", "running"]);
 
@@ -365,7 +365,7 @@ describe("admin review and publishing", () => {
 
     // The HTTP route starts the checker in the background; queue directly so
     // its state can be inspected before any checker claims the submission.
-    const recheck = await workerExports.DataService.authorAdminRecheck("Bearer reviewer-token", "s1");
+    const recheck = await adminRecheck(bindings, "Bearer reviewer-token", "s1");
     expect(recheck).toMatchObject({ kind: "ok" });
     const row = await bindings.DB.prepare(
       "SELECT s.status, ar.status AS check_status FROM submissions s JOIN automated_reviews ar ON ar.submission_id = s.id WHERE s.id = 's1'",

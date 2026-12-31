@@ -7,14 +7,14 @@ import {
   type ProjectContentValidation,
   WORKSHOP_LIMITS,
 } from "@workshop/domain";
-import { INTERNAL_REQUEST_ID_HEADER, logEvent } from "../observability.js";
+import type { DataEnv } from "../env.js";
+import { logEvent } from "../observability.js";
 import { isStorageQuotaError } from "../quota-error.js";
 import { getVersionAsset, type UploadResult, upsertStreamedAsset } from "../storage/authoring-assets.js";
 import { getAuthoringProject } from "../storage/authoring-model.js";
 import { getVersionForProject } from "../storage/authoring-versions.js";
 import { uploadGalleryImage } from "../storage/project-gallery.js";
 import type { AuthenticatedSession } from "../storage/sessions.js";
-import { isMaintenanceUnavailableError } from "../write-barrier.js";
 import {
   ACCOUNT_BANNED_MESSAGE,
   AUTHOR_GUILD_REQUIRED_MESSAGE,
@@ -23,7 +23,6 @@ import {
   requirePolicySession,
 } from "./auth-guard.js";
 import { replicatePublicGallery, withdrawPublicGallery } from "./public-images.js";
-import type { DataEnv } from "./storage-guard.js";
 import { streamImage, UploadLimitError } from "./streaming-image.js";
 import { type StagedStream, stageStream, UploadStreamReadError } from "./streaming-staging.js";
 
@@ -376,6 +375,7 @@ async function handlePutGalleryImage(
   session: AuthenticatedSession,
   projectId: string,
   rawSlot: string,
+  requestId: string,
 ): Promise<Response> {
   const project = await getAuthoringProject(env.DB, projectId, session);
   if (!project) return errorResponse("not_found", "Project not found");
@@ -417,7 +417,7 @@ async function handlePutGalleryImage(
       { ...metadata, copyTo: staged.copyTo.bind(staged) },
       mime,
       () => withdrawPublicGallery(env, project.id, slot, expectedVersion),
-      (error) => isMaintenanceUnavailableError(error) || isStorageQuotaError(error),
+      isStorageQuotaError,
     );
   } finally {
     await staged.dispose().catch(() => {});
@@ -433,7 +433,7 @@ async function handlePutGalleryImage(
     // The original and its row are already committed; the private bucket
     // still serves the current image through the public authorization route.
     logEvent("error", "public_gallery_replication_failed", {
-      requestId: request.headers.get(INTERNAL_REQUEST_ID_HEADER) ?? undefined,
+      requestId,
       projectId: project.id,
       slot,
       error,
@@ -456,7 +456,7 @@ function authGuardError(auth: { kind: "unauthorized" | "banned" | "forbidden" | 
   return errorResponse("forbidden", POLICY_REQUIRED_MESSAGE);
 }
 
-export async function authoringFilesFetch(request: Request, env: DataEnv): Promise<Response> {
+export async function authoringFilesFetch(request: Request, env: DataEnv, requestId: string): Promise<Response> {
   const authorization = request.headers.get("authorization") ?? undefined;
   const { pathname } = new URL(request.url);
   const versionMatch = /^\/api\/v1\/projects\/([^/]+)\/versions\/([^/]+)\/files\/([^/]+)$/.exec(pathname);
@@ -485,6 +485,7 @@ export async function authoringFilesFetch(request: Request, env: DataEnv): Promi
       auth.session,
       decodeParam(galleryMatch[1]!),
       decodeParam(galleryMatch[2]!),
+      requestId,
     );
   }
   const auth = await requirePolicySession(env, authorization);

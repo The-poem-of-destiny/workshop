@@ -1,5 +1,4 @@
 export const REQUEST_ID_HEADER = "x-request-id";
-export const INTERNAL_REQUEST_ID_HEADER = "x-internal-request-id";
 
 export type LogLevel = "info" | "warn" | "error";
 

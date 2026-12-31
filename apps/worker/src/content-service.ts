@@ -28,7 +28,6 @@ import type { Env } from "./env";
 import { getVersionId, logEvent } from "./observability";
 import { hasCheckerLimitFinding, tryRemoteCheck } from "./remote-checker";
 import { validateContentStream } from "./streaming-content";
-import { isMaintenanceUnavailableError, maintenanceUnavailable, withWriteBarrier } from "./write-barrier";
 
 function parseStoredReviewField<T>(
   raw: string,
@@ -57,7 +56,7 @@ function parseStoredReviewField<T>(
 }
 
 type BaselineMetaSnapshot = NonNullable<
-  Awaited<ReturnType<Cloudflare.Exports["DataService"]["contentLoadBaselineMeta"]>>
+  Awaited<ReturnType<Cloudflare.Exports["ReviewData"]["contentLoadBaselineMeta"]>>
 >;
 
 function isVariableExtractionComplete(report: CheckerReport): boolean {
@@ -102,7 +101,7 @@ function buildStoredReviewReport(
 
 function inspectSubmissionMetadata(
   versionId: string,
-  metadata: NonNullable<Awaited<ReturnType<Cloudflare.Exports["DataService"]["contentLoadSubmission"]>>["metadata"]>,
+  metadata: NonNullable<Awaited<ReturnType<Cloudflare.Exports["ReviewData"]["contentLoadSubmission"]>>["metadata"]>,
   parsedVariableUsage: VariableUsageContract | null,
 ) {
   return inspectProjectMetadata({
@@ -224,27 +223,19 @@ export class ContentService implements DurableObject {
     }
     if (!submissionId) return Response.json({ error: "bad_request" }, { status: 400 });
     try {
-      const result = await withWriteBarrier(this.env, "content", async () => {
-        try {
-          return await this.runSubmission(submissionId);
-        } catch (error) {
-          if (isMaintenanceUnavailableError(error)) return maintenanceUnavailable();
-          throw error;
-        }
-      });
-      return result.admitted ? result.value : maintenanceUnavailable();
+      return await this.runSubmission(submissionId);
     } catch (error) {
-      logEvent("error", "write_barrier_content_failed", {
+      logEvent("error", "content_submission_failed", {
         submissionId,
         versionId: getVersionId(this.env),
         error,
       });
-      return maintenanceUnavailable();
+      return Response.json({ error: "internal_error" }, { status: 500 });
     }
   }
 
   private async runSubmission(submissionId: string): Promise<Response> {
-    const data = this.state.exports.DataService;
+    const data = this.state.exports.ReviewData;
     const target = await data.contentGetTarget(submissionId);
     if (!target) return Response.json({ error: "not_found" }, { status: 404 });
     if (target.status === "approved" || target.status === "rejected" || target.status === "superseded") {
@@ -271,7 +262,6 @@ export class ContentService implements DurableObject {
     try {
       return await this.checkSubmission(target, submissionId, leaseToken);
     } catch (error) {
-      if (isMaintenanceUnavailableError(error)) throw error;
       const message = error instanceof Error ? error.message : String(error);
       const attempts = target.check_attempts + 1;
       logEvent("error", "content_review_failed", {
@@ -361,7 +351,7 @@ export class ContentService implements DurableObject {
     currentReport: CheckerReport,
     logContext: { projectId: string; versionId: string; submissionId: string },
   ): Promise<CheckerReport | null> {
-    const data = this.state.exports.DataService;
+    const data = this.state.exports.ReviewData;
     const approved = baselineMeta.approvedSubmission;
     if (
       approved &&
@@ -421,7 +411,7 @@ export class ContentService implements DurableObject {
   }
 
   private async checkSubmission(target: RunTarget, submissionId: string, leaseToken: string): Promise<Response> {
-    const data = this.state.exports.DataService;
+    const data = this.state.exports.ReviewData;
     const startedAt = Date.now();
     const { files: inputFiles, metadata } = await data.contentLoadSubmission(target.version_id);
     if (inputFiles.length === 0) throw new Error("冻结内容没有世界书、正则或开局设定文件");
@@ -622,7 +612,7 @@ export class ContentService implements DurableObject {
 
   private async validateVersion(validateVersion: string, validateProjectId: string): Promise<Response> {
     if (!validateProjectId) return Response.json({ error: "bad_request" }, { status: 400 });
-    const data = this.state.exports.DataService;
+    const data = this.state.exports.ReviewData;
     const files = await data.contentLoadVersion(validateVersion, validateProjectId);
     const presence: Record<ProjectEntryKind, boolean> = { worldbook: false, regex: false, start: false };
     const counts: Record<ProjectEntryKind, number> = { worldbook: 0, regex: 0, start: 0 };

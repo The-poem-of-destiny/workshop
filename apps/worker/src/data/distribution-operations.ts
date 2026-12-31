@@ -7,6 +7,7 @@ import {
   siteSettingsSchema,
 } from "@workshop/contracts";
 import { parseDiscordInviteUrl, parseUserAgentBucket } from "@workshop/domain";
+import type { DataEnv } from "../env.js";
 import {
   getClientChannel,
   getCompanionVersion,
@@ -16,7 +17,6 @@ import {
 } from "../storage/distribution.js";
 import { getCommunityInviteUrl, getSiteContent, listRecommendations, updateAdminSite } from "../storage/home.js";
 import { getSessionByToken } from "../storage/sessions.js";
-import type { DataEnv } from "./storage-guard.js";
 
 async function requireRole(env: DataEnv, authorization: string | null | undefined, ownerOnly: boolean) {
   const session = authorization?.startsWith("Bearer ")
@@ -29,6 +29,10 @@ async function requireRole(env: DataEnv, authorization: string | null | undefine
     return { kind: "forbidden" as const };
   }
   return { kind: "ok" as const, session };
+}
+
+export function healthBindings(env: DataEnv) {
+  return { db: Boolean(env.DB), r2: Boolean(env.R2) };
 }
 
 export function distributionCommunityInviteUrl(env: DataEnv) {

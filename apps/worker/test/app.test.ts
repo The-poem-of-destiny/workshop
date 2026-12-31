@@ -1,8 +1,8 @@
-import { SELF } from "cloudflare:test";
+import { env, SELF } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
-import { forwardDataRequest } from "../src/data-client";
+import type { DataEnv } from "../src/env";
 import { shouldSampleRequest } from "../src/http/helpers";
-import { INTERNAL_REQUEST_ID_HEADER, redactSensitiveText } from "../src/observability";
+import { redactSensitiveText } from "../src/observability";
 
 describe("worker skeleton", () => {
   it("returns a valid health response", async () => {
@@ -50,36 +50,19 @@ describe("worker skeleton", () => {
     );
   });
 
-  it("overwrites client-forged x-internal-request-id when forwarding to DataService", async () => {
-    let forwardedId: string | null = null;
-    const context = {
-      exports: {
-        DataService: {
-          fetch(req: Request) {
-            forwardedId = req.headers.get(INTERNAL_REQUEST_ID_HEADER);
-            return Promise.resolve(new Response("ok"));
-          },
-        },
-      } as unknown as Cloudflare.Exports,
-    };
-    const forged = new Request("https://workshop.test/api/v1/assets/test.png", {
-      headers: { [INTERNAL_REQUEST_ID_HEADER]: "forged-client-id" },
-    });
-    const res = await forwardDataRequest(context, forged, "server-generated-id");
-    expect(res.status).toBe(200);
-    expect(forwardedId).toBe("server-generated-id");
-
-    // End-to-end Worker entry also ignores forged x-internal-request-id and x-request-id
-    const edgeRes = await SELF.fetch("https://workshop.test/api/v1/unknown", {
-      headers: {
-        "x-request-id": "forged-external",
-        [INTERNAL_REQUEST_ID_HEADER]: "forged-internal",
-      },
-    });
-    const edgeId = edgeRes.headers.get("x-request-id");
-    expect(edgeId).toBeTruthy();
-    expect(edgeId).not.toBe("forged-external");
-    expect(edgeId).not.toBe("forged-internal");
+  it("serves JavaScript assets unchanged and caches only successful responses as immutable", async () => {
+    const url = "https://workshop.test/assets/fixture.js";
+    const response = await SELF.fetch(url);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toMatch(/(?:javascript|ecmascript)/i);
+    expect(response.headers.get("cache-control")).toContain("public");
+    expect(response.headers.get("cache-control")).toContain("max-age=31536000");
+    expect(response.headers.get("cache-control")).toContain("immutable");
+    const original = await (env as unknown as DataEnv).ASSETS!.fetch(new Request(url));
+    expect(await response.text()).toBe(await original.text());
+    const missing = await SELF.fetch("https://workshop.test/assets/missing.js");
+    expect(missing.status).toBe(404);
+    expect(missing.headers.get("cache-control") ?? "").not.toContain("immutable");
   });
 
   it("sets security headers on API responses", async () => {

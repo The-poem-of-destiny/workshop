@@ -1,12 +1,12 @@
 import { createCollectionSchema, patchCollectionSchema } from "@workshop/contracts";
 import type { Context } from "hono";
 import { Hono } from "hono";
-import { dataClient } from "../../data-client.js";
-import type { Env } from "../../env.js";
+import { authorCreateCollection, authorDeleteCollection, authorPatchCollection } from "../../data/authoring-operations";
+import type { DataEnv } from "../../env.js";
 import { ACCOUNT_BANNED_MESSAGE, jsonError } from "../helpers.js";
 import { authorGuildRequired, POLICY_REQUIRED_MESSAGE, sessionOrError } from "./authoring.js";
 
-async function bodyJson(c: Context<{ Bindings: Env }>): Promise<unknown> {
+async function bodyJson(c: Context<{ Bindings: DataEnv }>): Promise<unknown> {
   try {
     return await c.req.json();
   } catch {
@@ -14,14 +14,14 @@ async function bodyJson(c: Context<{ Bindings: Env }>): Promise<unknown> {
   }
 }
 
-export const collectionsRoutes = new Hono<{ Bindings: Env }>();
+export const collectionsRoutes = new Hono<{ Bindings: DataEnv }>();
 
 collectionsRoutes.post("/", async (c) => {
   const auth = await sessionOrError(c);
   if (!auth.session) return auth.response;
   const parsed = createCollectionSchema.safeParse(await bodyJson(c));
   if (!parsed.success) return jsonError(c, "bad_request", "合集信息无效", parsed.error.flatten());
-  const result = await dataClient(c.executionCtx).authorCreateCollection(c.req.header("authorization"), parsed.data);
+  const result = await authorCreateCollection(c.env, c.req.header("authorization"), parsed.data);
   if (result.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
   if (result.kind === "banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
   if (result.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
@@ -36,11 +36,7 @@ collectionsRoutes.patch("/:id", async (c) => {
   if (!auth.session) return auth.response;
   const parsed = patchCollectionSchema.safeParse(await bodyJson(c));
   if (!parsed.success) return jsonError(c, "bad_request", "合集信息无效", parsed.error.flatten());
-  const result = await dataClient(c.executionCtx).authorPatchCollection(
-    c.req.header("authorization"),
-    c.req.param("id"),
-    parsed.data,
-  );
+  const result = await authorPatchCollection(c.env, c.req.header("authorization"), c.req.param("id"), parsed.data);
   if (result.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
   if (result.kind === "banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
   if (result.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
@@ -55,10 +51,7 @@ collectionsRoutes.patch("/:id", async (c) => {
 collectionsRoutes.delete("/:id", async (c) => {
   const auth = await sessionOrError(c, { allowBanned: true });
   if (!auth.session) return auth.response;
-  const result = await dataClient(c.executionCtx).authorDeleteCollection(
-    c.req.header("authorization"),
-    c.req.param("id"),
-  );
+  const result = await authorDeleteCollection(c.env, c.req.header("authorization"), c.req.param("id"));
   if (result.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
   if (result.kind === "banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
   if (result.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);

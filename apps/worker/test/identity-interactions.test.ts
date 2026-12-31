@@ -3,7 +3,7 @@ import type { ExperienceNote, ExperienceNoteInput, ExperienceNotesResponse } fro
 import { CURRENT_POLICY_VERSION } from "@workshop/domain";
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { identityMe } from "../src/data/identity-operations";
-import type { DataEnv } from "../src/data/storage-guard";
+import type { DataEnv } from "../src/env";
 import { listAdminProjects } from "../src/storage/admin-directory";
 import { getPublishedProject } from "../src/storage/projects";
 import { hashSessionToken } from "../src/storage/sessions";

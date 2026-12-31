@@ -9,17 +9,8 @@ const normalize = (file) => path.normalize(path.resolve(file));
 const sdkName = (name) => /^(?:D1|R2)[A-Z]/.test(name);
 const STORAGE_BINDINGS = new Set(["DB", "R2", "PUBLIC_COVERS"]);
 
-function typeOnlyImport(node) {
-  return Boolean(node.importClause?.isTypeOnly);
-}
-
-function typeOnlyExport(node) {
-  return Boolean(node.isTypeOnly);
-}
-
-function staticName(node) {
-  return ts.isIdentifier(node) || ts.isStringLiteralLike(node) || ts.isNumericLiteral(node) ? node.text : undefined;
-}
+const dataOperation =
+  /^(?:[\w-]+-operations|cached-reads|public-images|distribution-streams|distribution-images|authoring-files|scheduler)\.ts$/;
 
 export function checkDataBoundary(worker = defaultWorker) {
   const workerRoot = normalize(worker);
@@ -27,10 +18,10 @@ export function checkDataBoundary(worker = defaultWorker) {
   const data = path.join(src, "data");
   const storage = path.join(src, "storage");
   const index = path.join(src, "index.ts");
-  const client = path.join(src, "data-client.ts");
+  const env = path.join(src, "env.ts");
+  const http = path.join(src, "http");
   const contentService = path.join(src, "content-service.ts");
   const contracts = path.join(data, "contracts.ts");
-  const EXPORTS_ALLOWED = new Set([client, index, contentService]);
 
   const configPath = path.join(workerRoot, "tsconfig.json");
   const configFile = ts.readConfigFile(configPath, ts.sys.readFile);
@@ -71,7 +62,26 @@ export function checkDataBoundary(worker = defaultWorker) {
   // Cycle-safe cross-call memoization of reachability to forbidden storage types.
   // True entries are committed immediately on witness paths; false entries are
   // committed only when a Tarjan SCC closes with no outgoing path to a forbidden type.
-  const typeMemo = new Map();
+  const outerTypes = new Map();
+  const contractTypes = new Map();
+
+  function computedName(node) {
+    if (ts.isStringLiteralLike(node)) return node.text;
+    const type = checker.getTypeAtLocation(node);
+    return type.isStringLiteral() ? type.value : undefined;
+  }
+
+  function staticName(node) {
+    return ts.isComputedPropertyName(node) ? computedName(node.expression) : node.text;
+  }
+
+  function isDataEnv(node) {
+    return (
+      ts.isInterfaceDeclaration(node) &&
+      node.name.text === "DataEnv" &&
+      normalize(node.getSourceFile().fileName) === env
+    );
+  }
 
   function isNodeModulesSourceFile(sourceFile) {
     let cached = nodeModulesFileCache.get(sourceFile);
@@ -99,7 +109,7 @@ export function checkDataBoundary(worker = defaultWorker) {
     const { line, character } = source.getLineAndCharacterOfPosition(node.getStart(source));
     const suffix = remediation
       ? `\n  REMEDIATION: ${remediation}`
-      : `\n  REMEDIATION: Keep D1/R2/PUBLIC_COVERS bindings and storage/data internals inside apps/worker/src/data/ & storage/; call DataService via dataClient() from outer Worker code.`;
+      : `\n  REMEDIATION: Pass DataEnv to a data operation; keep D1/R2/PUBLIC_COVERS access inside apps/worker/src/data/ & storage/.`;
     diagnostics.push(`${path.relative(workerRoot, source.fileName)}:${line + 1}:${character + 1}: ${message}${suffix}`);
   }
 
@@ -123,23 +133,19 @@ export function checkDataBoundary(worker = defaultWorker) {
   function entrypointExport(node, source, target) {
     if (
       normalize(source.fileName) !== index ||
+      target !== path.join(data, "service.ts") ||
       !ts.isExportDeclaration(node) ||
       !node.exportClause ||
       !ts.isNamedExports(node.exportClause) ||
       node.isTypeOnly
     )
       return false;
-    const allowed =
-      target === path.join(data, "service.ts")
-        ? "DataService"
-        : target === path.join(data, "cached-reads.ts")
-          ? "CachedReads"
-          : undefined;
+    const [item] = node.exportClause.elements;
     return (
-      !!allowed &&
       node.exportClause.elements.length === 1 &&
-      node.exportClause.elements[0].name.text === allowed &&
-      (!node.exportClause.elements[0].propertyName || node.exportClause.elements[0].propertyName.text === allowed)
+      !item.isTypeOnly &&
+      !item.propertyName &&
+      item.name.text === "ReviewData"
     );
   }
 
@@ -156,19 +162,20 @@ export function checkDataBoundary(worker = defaultWorker) {
       if (target === contracts) {
         const typeOnly =
           ts.isImportTypeNode(node) ||
-          (ts.isImportDeclaration(node)
-            ? typeOnlyImport(node)
-            : ts.isExportDeclaration(node)
-              ? typeOnlyExport(node)
-              : false);
+          (ts.isImportDeclaration(node) && node.importClause?.isTypeOnly) ||
+          (ts.isExportDeclaration(node) && node.isTypeOnly);
         if (!typeOnly) report(node, "data contracts may only be imported or re-exported as types");
       } else if (!entrypointExport(node, source, target)) {
-        report(node, `data implementation is not accessible here: '${specifier}'`);
+        const caller = normalize(source.fileName);
+        const gateway = path.dirname(caller) === src || inside(caller, http);
+        if (!gateway || path.dirname(target) !== data || !dataOperation.test(path.basename(target))) {
+          report(node, `data implementation is not accessible here: '${specifier}'`);
+        }
       }
     }
   }
 
-  function forbiddenType(root) {
+  function forbiddenType(root, typeMemo = outerTypes) {
     if (!root) return false;
     const cachedRoot = typeMemo.get(root);
     if (cachedRoot !== undefined) return cachedRoot;
@@ -188,6 +195,9 @@ export function checkDataBoundary(worker = defaultWorker) {
         return { found: false, low: indexOf.get(type) };
       }
 
+      const symbol = type.getSymbol();
+      // The gateway passes DataEnv intact, but data contracts must never carry it.
+      if (typeMemo === outerTypes && symbol?.declarations?.some(isDataEnv)) return { found: false, low: Infinity };
       const idx = nextIndex++;
       indexOf.set(type, idx);
       stack.push(type);
@@ -199,7 +209,6 @@ export function checkDataBoundary(worker = defaultWorker) {
         return { found: true, low: -1 };
       };
 
-      const symbol = type.getSymbol();
       if (
         [symbol, type.aliasSymbol].some((item) => item && (sdkName(item.getName()) || item.getName() === "DataEnv"))
       ) {
@@ -281,12 +290,43 @@ export function checkDataBoundary(worker = defaultWorker) {
   function scan(source) {
     const filename = normalize(source.fileName);
     const isContracts = filename === contracts;
-    const outer = inside(filename, src) && !inside(filename, data) && !inside(filename, storage);
+    const workerSource = inside(filename, src);
+    const outer = workerSource && !inside(filename, data) && !inside(filename, storage);
     const projectDependency =
-      !inside(filename, src) && !filename.includes(`${path.sep}node_modules${path.sep}`) && !source.isDeclarationFile;
-    if (!outer && !isContracts && !projectDependency) return;
+      !workerSource && !filename.includes(`${path.sep}node_modules${path.sep}`) && !source.isDeclarationFile;
+    if (!workerSource && !projectDependency) return;
 
     function visit(node) {
+      if (isDataEnv(node)) return;
+      if (workerSource) {
+        const key = ts.isPropertyAccessExpression(node)
+          ? node.name.text
+          : ts.isElementAccessExpression(node)
+            ? computedName(node.argumentExpression)
+            : ts.isBindingElement(node)
+              ? staticName(node.propertyName || node.name)
+              : undefined;
+        if (
+          key === "exports" &&
+          !(
+            filename === contentService &&
+            ts.isPropertyAccessExpression(node) &&
+            ((ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "state") ||
+              (ts.isIdentifier(node.expression) && node.expression.text === "state")) &&
+            ts.isPropertyAccessExpression(node.parent) &&
+            node.parent.name.text === "ReviewData"
+          )
+        ) {
+          report(
+            node,
+            "loopback 'exports' access is restricted to content-service",
+            "Use local data operations; only content-service may call state.exports.ReviewData.",
+          );
+        }
+        if (outer && STORAGE_BINDINGS.has(key)) {
+          report(node, `binding access '${key}' is restricted to the data region`);
+        }
+      }
       if (outer || isContracts || projectDependency) {
         if (
           (ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) &&
@@ -318,34 +358,6 @@ export function checkDataBoundary(worker = defaultWorker) {
         }
       }
       if (outer) {
-        if (!EXPORTS_ALLOWED.has(filename)) {
-          if (ts.isPropertyAccessExpression(node) && node.name.text === "exports") {
-            report(node, "loopback 'exports' access is restricted to data-client, index, and content-service");
-          }
-          if (
-            ts.isElementAccessExpression(node) &&
-            node.argumentExpression &&
-            staticName(node.argumentExpression) === "exports"
-          ) {
-            report(node, "loopback 'exports' access is restricted to data-client, index, and content-service");
-          }
-          if (ts.isBindingElement(node) && staticName(node.propertyName || node.name) === "exports") {
-            report(node, "loopback 'exports' destructuring is restricted to data-client, index, and content-service");
-          }
-        }
-        if (ts.isPropertyAccessExpression(node) && STORAGE_BINDINGS.has(node.name.text)) {
-          report(node, `binding access '${node.name.text}' is restricted to the data region`);
-        }
-        if (
-          ts.isElementAccessExpression(node) &&
-          node.argumentExpression &&
-          STORAGE_BINDINGS.has(staticName(node.argumentExpression))
-        ) {
-          report(node, "binding access is restricted to the data region");
-        }
-        if (ts.isBindingElement(node) && STORAGE_BINDINGS.has(staticName(node.propertyName || node.name))) {
-          report(node, "binding destructuring is restricted to the data region");
-        }
         if (
           (ts.isPropertySignature(node) || ts.isPropertyDeclaration(node)) &&
           node.name &&
@@ -367,7 +379,11 @@ export function checkDataBoundary(worker = defaultWorker) {
           }
         }
       }
-      if ((outer || isContracts) && ts.isIdentifier(node) && (sdkName(node.text) || node.text === "DataEnv")) {
+      if (
+        (outer || isContracts) &&
+        ts.isIdentifier(node) &&
+        (sdkName(node.text) || (isContracts && node.text === "DataEnv"))
+      ) {
         if (
           ts.isTypeReferenceNode(node.parent) ||
           ts.isExpressionWithTypeArguments(node.parent) ||
@@ -378,40 +394,12 @@ export function checkDataBoundary(worker = defaultWorker) {
         }
       }
       if (isContracts && (ts.isTypeAliasDeclaration(node) || ts.isInterfaceDeclaration(node))) {
-        if (forbiddenType(checker.getTypeAtLocation(node)))
+        if (forbiddenType(checker.getTypeAtLocation(node), contractTypes))
           report(node, "data contracts must not contain storage binding types");
       }
       ts.forEachChild(node, visit);
     }
     visit(source);
-
-    if (filename === client) {
-      const module = checker.getSymbolAtLocation(source);
-      if (module) {
-        for (const exported of checker.getExportsOfModule(module)) {
-          const symbol = exported.flags & ts.SymbolFlags.Alias ? checker.getAliasedSymbol(exported) : exported;
-          const declaration = symbol.valueDeclaration || symbol.declarations?.[0];
-          const type = declaration && checker.getTypeOfSymbolAtLocation(symbol, declaration);
-          const isServiceClient =
-            exported.getName() === "dataClient" && declaration && ts.isFunctionDeclaration(declaration);
-          const signatures = type && checker.getSignaturesOfType(type, ts.SignatureKind.Call);
-          const service =
-            isServiceClient && signatures?.length === 1 && checker.getReturnTypeOfSignature(signatures[0]);
-          // A loopback stub's generic argument is the server class, not a value exposed by RPC.
-          // Inspect the projected public RPC members instead of its internal brand/type arguments.
-          const exposesStorage = service
-            ? checker.getPropertiesOfType(service).some((property) => {
-                const member = property.valueDeclaration || property.declarations?.[0];
-                if (!member || property.getName().startsWith("__@")) return false;
-                return forbiddenType(checker.getTypeOfSymbolAtLocation(property, member));
-              })
-            : type && forbiddenType(type);
-          if (declaration && exposesStorage) {
-            report(declaration, `data-client export '${exported.getName()}' exposes a storage-bearing type`);
-          }
-        }
-      }
-    }
   }
 
   for (const source of program.getSourceFiles()) scan(source);

@@ -1,5 +1,6 @@
 import type { ProjectPreviewKind } from "@workshop/contracts";
 import { acquisitionResponseSchema, regexKeysSchema, storedRequirementsSchema } from "@workshop/contracts";
+import type { DataEnv } from "../env";
 import { deleteAdminRecommendation, updateAdminRecommendation } from "../storage/admin-recommendations.js";
 import { parseAuthorTokenEstimate, parseIncludedTypes, parseTags } from "../storage/authoring-model.js";
 import { getProjectEntryIndex, resolveProjectPreviewTarget } from "../storage/content-index.js";
@@ -18,7 +19,6 @@ import {
 } from "../storage/projects.js";
 import { getSessionByToken } from "../storage/sessions.js";
 import { parseStoredJson } from "../storage/stored-json.js";
-import type { DataEnv } from "./storage-guard";
 
 export async function projectList(env: DataEnv, query: Parameters<typeof listPublishedProjects>[1]) {
   if (!(await isValidProjectListCursor(query))) return { ok: false as const, error: "invalid_cursor" as const };

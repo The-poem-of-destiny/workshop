@@ -10,24 +10,41 @@ import { ifMatchVersion, inspectProjectMetadata, normalizeDiscordThreadUrl } fro
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { z } from "zod";
+import { authoringFilesFetch } from "../../data/authoring-files";
+import {
+  authorCreateProject,
+  authorCreateVersion,
+  authorDeleteEntry,
+  authorDeleteGallery,
+  authorDeleteProject,
+  authorDeleteUnsubmittedDraft,
+  authorGetDraft,
+  authorGetGallery,
+  authorPatchProject,
+  authorPrepareSubmission,
+  authorSetProjectCollections,
+  authorSubmit,
+  authorUpdateArchive,
+  authorUpdateVisibility,
+  authorWithdraw,
+} from "../../data/authoring-operations";
 import type { PrevalidatedContent } from "../../data/contracts.js";
-import { dataClient, forwardDataRequest } from "../../data-client.js";
-import type { Env } from "../../env";
+import { enqueueSubmission } from "../../data/scheduler.js";
+import type { DataEnv, Env } from "../../env";
 import { logEvent } from "../../observability.js";
 import { isRemoteCheckerConfigured } from "../../remote-checker.js";
-import { enqueueSubmission } from "../../scheduler.js";
 import { ACCOUNT_BANNED_MESSAGE, getContextRequestId, jsonError, requireSession, versionConflict } from "../helpers.js";
 
 export const POLICY_REQUIRED_MESSAGE = "请先阅读并同意工坊使用政策并完成准入问答";
 const AUTHOR_GUILD_REQUIRED_MESSAGE =
   "需要加入自有 Discord 社区服务器后才能创建或编辑作品；已有旧作仍可查看、撤回审核或删除。";
 
-export function authorGuildRequired(c: Context<{ Bindings: Env }>) {
+export function authorGuildRequired(c: Context<{ Bindings: DataEnv }>) {
   return jsonError(c, "forbidden", AUTHOR_GUILD_REQUIRED_MESSAGE, { reason: "author_guild_required" });
 }
 
 export async function sessionOrError(
-  c: Context<{ Bindings: Env }>,
+  c: Context<{ Bindings: DataEnv }>,
   options?: { allowBanned?: boolean; allowSubmissionToken?: boolean },
 ) {
   const session = await requireSession(c, { allowSubmissionToken: options?.allowSubmissionToken === true });
@@ -44,9 +61,9 @@ export async function sessionOrError(
   return { session };
 }
 
-export const authoringRoutes = new Hono<{ Bindings: Env }>();
+export const authoringRoutes = new Hono<{ Bindings: DataEnv }>();
 
-async function bodyJson(c: Context<{ Bindings: Env }>): Promise<unknown> {
+async function bodyJson(c: Context<{ Bindings: DataEnv }>): Promise<unknown> {
   try {
     return await c.req.json();
   } catch {
@@ -71,7 +88,7 @@ async function validateVersionViaDo(env: Env, projectId: string, versionId: stri
   return response.json() as Promise<PrevalidatedContent>;
 }
 
-function allowedThreadGuildIds(c: Context<{ Bindings: Env }>): string[] {
+function allowedThreadGuildIds(c: Context<{ Bindings: DataEnv }>): string[] {
   const authorGuildId = (c.env.DISCORD_AUTHOR_GUILD_ID ?? "").trim();
   if (authorGuildId) return [authorGuildId];
   return (c.env.DISCORD_ALLOWED_GUILD_IDS ?? "")
@@ -81,7 +98,7 @@ function allowedThreadGuildIds(c: Context<{ Bindings: Env }>): string[] {
 }
 
 function normalizeThreadUrl(
-  c: Context<{ Bindings: Env }>,
+  c: Context<{ Bindings: DataEnv }>,
   value: string | null | undefined,
 ): { ok: true; value: string | null } | { ok: false; reason: string } {
   return normalizeDiscordThreadUrl(value, allowedThreadGuildIds(c));
@@ -102,11 +119,7 @@ authoringRoutes.post("/", async (c) => {
   if (metadata.gate === "block") {
     return jsonError(c, "bad_request", "Project metadata failed validation", metadata.findings);
   }
-  const result = await dataClient(c.executionCtx).authorAdminCreateProject(
-    c.req.header("authorization"),
-    parsed.data,
-    key,
-  );
+  const result = await authorCreateProject(c.env, c.req.header("authorization"), parsed.data, key);
   if (result.kind === "intent_conflict")
     return jsonError(
       c,
@@ -125,7 +138,7 @@ authoringRoutes.post("/", async (c) => {
 authoringRoutes.get("/:id/draft", async (c) => {
   const auth = await sessionOrError(c, { allowSubmissionToken: true });
   if (!auth.session) return auth.response;
-  const result = await dataClient(c.executionCtx).authorAdminGetDraft(c.req.header("authorization"), c.req.param("id"));
+  const result = await authorGetDraft(c.env, c.req.header("authorization"), c.req.param("id"));
   if (result.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
   if (result.kind === "banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
   if (result.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
@@ -141,7 +154,8 @@ authoringRoutes.put("/:id/collections", async (c) => {
   if (!auth.session) return auth.response;
   const parsed = projectCollectionsUpdateSchema.safeParse(await bodyJson(c));
   if (!parsed.success) return jsonError(c, "bad_request", "合集列表格式无效", parsed.error.flatten());
-  const result = await dataClient(c.executionCtx).authorSetProjectCollections(
+  const result = await authorSetProjectCollections(
+    c.env,
     c.req.header("authorization"),
     c.req.param("id"),
     parsed.data.collectionIds,
@@ -169,7 +183,8 @@ authoringRoutes.patch("/:id", async (c) => {
     if (!discord.ok) return jsonError(c, "bad_request", `Discord 线程地址无效：${discord.reason}`);
     parsed.data.discordThreadUrl = discord.value;
   }
-  const result = await dataClient(c.executionCtx).authorAdminPatchProject(
+  const result = await authorPatchProject(
+    c.env,
     c.req.header("authorization"),
     c.req.param("id"),
     expectedVersion,
@@ -195,10 +210,7 @@ authoringRoutes.patch("/:id", async (c) => {
 authoringRoutes.get("/:id/gallery", async (c) => {
   const auth = await sessionOrError(c, { allowSubmissionToken: true });
   if (!auth.session) return auth.response;
-  const response = await dataClient(c.executionCtx).authorAdminGetGallery(
-    c.req.header("authorization"),
-    c.req.param("id"),
-  );
+  const response = await authorGetGallery(c.env, c.req.header("authorization"), c.req.param("id"));
   if (response.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
   if (response.kind === "banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
   if (response.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
@@ -207,13 +219,14 @@ authoringRoutes.get("/:id/gallery", async (c) => {
   return c.json(gallery);
 });
 
-authoringRoutes.put("/:id/gallery/:slot", (c) => forwardDataRequest(c.executionCtx, c.req.raw, getContextRequestId(c)));
+authoringRoutes.put("/:id/gallery/:slot", (c) => authoringFilesFetch(c.req.raw, c.env, getContextRequestId(c)));
 
 authoringRoutes.delete("/:id/gallery/:slot", async (c) => {
   const auth = await sessionOrError(c, { allowSubmissionToken: true });
   if (!auth.session) return auth.response;
   const expectedVersion = ifMatchVersion(c.req.header("if-match"));
-  const response = await dataClient(c.executionCtx).authorAdminDeleteGallery(
+  const response = await authorDeleteGallery(
+    c.env,
     c.req.header("authorization"),
     c.req.param("id"),
     Number(c.req.param("slot")),
@@ -242,7 +255,8 @@ authoringRoutes.delete("/:id/versions/:versionId/entries/:kind/:entryKey", async
   if (expectedVersion === null) return jsonError(c, "precondition_failed", "If-Match is required");
   // Hono already decoded the path parameter. A literal "%20" is part of the entry identity.
   const entryKey = c.req.param("entryKey");
-  const response = await dataClient(c.executionCtx).authorAdminDeleteEntry(
+  const response = await authorDeleteEntry(
+    c.env,
     c.req.header("authorization"),
     c.req.param("id"),
     c.req.param("versionId"),
@@ -276,7 +290,8 @@ authoringRoutes.delete("/:id/drafts/:workingVersionId", async (c) => {
   const syntax = rawVersion?.match(/^(?:[1-9][0-9]*|"[1-9][0-9]*")$/);
   const expectedVersion = syntax && syntax[0] === rawVersion ? ifMatchVersion(rawVersion) : null;
   if (expectedVersion === null) return jsonError(c, "precondition_failed", "If-Match is required");
-  const result = await dataClient(c.executionCtx).authorDeleteUnsubmittedDraft(
+  const result = await authorDeleteUnsubmittedDraft(
+    c.env,
     c.req.header("authorization"),
     c.req.param("id"),
     c.req.param("workingVersionId"),
@@ -296,11 +311,7 @@ authoringRoutes.delete("/:id", async (c) => {
   const auth = await sessionOrError(c, { allowBanned: true });
   if (!auth.session) return auth.response;
   const expectedVersion = ifMatchVersion(c.req.header("if-match"));
-  const result = await dataClient(c.executionCtx).authorAdminDeleteProject(
-    c.req.header("authorization"),
-    c.req.param("id"),
-    expectedVersion,
-  );
+  const result = await authorDeleteProject(c.env, c.req.header("authorization"), c.req.param("id"), expectedVersion);
   if (result.kind === "unauthorized") return jsonError(c, "unauthorized", "Login required");
   if (result.kind === "banned") return jsonError(c, "account_banned", ACCOUNT_BANNED_MESSAGE);
   if (result.kind === "forbidden") return jsonError(c, "forbidden", POLICY_REQUIRED_MESSAGE);
@@ -316,7 +327,8 @@ authoringRoutes.patch("/:id/visibility", async (c) => {
   const expectedVersion = ifMatchVersion(c.req.header("if-match"));
   const parsed = visibilityUpdateSchema.safeParse(await bodyJson(c));
   if (!parsed.success) return jsonError(c, "bad_request", "Invalid visibility", parsed.error.flatten());
-  const result = await dataClient(c.executionCtx).authorAdminUpdateVisibility(
+  const result = await authorUpdateVisibility(
+    c.env,
     c.req.header("authorization"),
     c.req.param("id"),
     expectedVersion,
@@ -338,7 +350,8 @@ authoringRoutes.patch("/:id/archive", async (c) => {
   const expectedVersion = ifMatchVersion(c.req.header("if-match"));
   const parsed = archiveUpdateSchema.safeParse(await bodyJson(c));
   if (!parsed.success) return jsonError(c, "bad_request", "Invalid archive state", parsed.error.flatten());
-  const result = await dataClient(c.executionCtx).authorAdminUpdateArchive(
+  const result = await authorUpdateArchive(
+    c.env,
     c.req.header("authorization"),
     c.req.param("id"),
     expectedVersion,
@@ -367,7 +380,8 @@ authoringRoutes.post("/:id/versions", async (c) => {
     if (!discord.ok) return jsonError(c, "bad_request", `Discord 线程地址无效：${discord.reason}`);
     parsed.data.discordThreadUrl = discord.value;
   }
-  const result = await dataClient(c.executionCtx).authorAdminCreateVersion(
+  const result = await authorCreateVersion(
+    c.env,
     c.req.header("authorization"),
     c.req.param("id"),
     expectedVersion,
@@ -392,11 +406,11 @@ authoringRoutes.post("/:id/versions", async (c) => {
 });
 
 authoringRoutes.get("/:id/versions/:versionId/files/:kind", (c) =>
-  forwardDataRequest(c.executionCtx, c.req.raw, getContextRequestId(c)),
+  authoringFilesFetch(c.req.raw, c.env, getContextRequestId(c)),
 );
 
 authoringRoutes.put("/:id/versions/:versionId/files/:kind", (c) =>
-  forwardDataRequest(c.executionCtx, c.req.raw, getContextRequestId(c)),
+  authoringFilesFetch(c.req.raw, c.env, getContextRequestId(c)),
 );
 
 authoringRoutes.post("/:id/versions/:versionId/submit", async (c) => {
@@ -404,7 +418,8 @@ authoringRoutes.post("/:id/versions/:versionId/submit", async (c) => {
   if (!auth.session) return auth.response;
   const expectedVersion = ifMatchVersion(c.req.header("if-match"));
   if (expectedVersion === null) return jsonError(c, "precondition_failed", "If-Match is required");
-  const prepared = await dataClient(c.executionCtx).authorAdminPrepareSubmission(
+  const prepared = await authorPrepareSubmission(
+    c.env,
     c.req.header("authorization"),
     c.req.param("id"),
     c.req.param("versionId"),
@@ -436,7 +451,8 @@ authoringRoutes.post("/:id/versions/:versionId/submit", async (c) => {
     });
     return jsonError(c, "internal", "Content validation service unavailable");
   }
-  const response = await dataClient(c.executionCtx).authorAdminSubmit(
+  const response = await authorSubmit(
+    c.env,
     c.req.header("authorization"),
     c.req.param("id"),
     c.req.param("versionId"),
@@ -512,7 +528,8 @@ authoringRoutes.post("/:id/submissions/:submissionId/withdraw", async (c) => {
   if (!auth.session) return auth.response;
   const expectedVersion = ifMatchVersion(c.req.header("if-match"));
   if (expectedVersion === null) return jsonError(c, "precondition_failed", "If-Match is required");
-  const response = await dataClient(c.executionCtx).authorAdminWithdraw(
+  const response = await authorWithdraw(
+    c.env,
     c.req.header("authorization"),
     c.req.param("id"),
     c.req.param("submissionId"),
