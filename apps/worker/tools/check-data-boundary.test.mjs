@@ -169,6 +169,7 @@ test("rejects binding access, internal imports, loopbacks outside review, unsafe
     `
     import type { DataEnv } from "../env";
     export function bucket(env: DataEnv, key: "R2" | "PUBLIC_COVERS") { return env[key]; }
+    export function database(env: DataEnv) { let db; ({ DB: db } = env); return db; }
   `,
   );
   put("src/content-service.ts", "declare const state: DurableObjectState; state.exports.Other;");
@@ -179,6 +180,7 @@ test("rejects binding access, internal imports, loopbacks outside review, unsafe
   assert.match(joined, /data implementation is not accessible .*auth-guard/);
   assert.match(joined, /data implementation is not accessible .*public-images/);
   assert.match(joined, /src\/http\/bucket\.ts:.*binding access '(R2|PUBLIC_COVERS)'/);
+  assert.match(joined, /src\/http\/bucket\.ts:.*binding access 'DB'/);
   for (const binding of ["DB", "R2", "PUBLIC_COVERS"]) assert.match(joined, new RegExp(`binding access '${binding}'`));
   assert.match(joined, /casts to any or storage-bearing types are not permitted outside the data region/);
   for (const file of ["http/route", "content-service", "index", "data/loop"]) {

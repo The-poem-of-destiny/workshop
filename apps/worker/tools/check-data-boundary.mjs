@@ -82,6 +82,22 @@ export function checkDataBoundary(worker = defaultWorker) {
     return ts.isComputedPropertyName(node) ? computedName(node.expression) : node.text;
   }
 
+  function accessName(node) {
+    if (ts.isPropertyAccessExpression(node)) return node.name.text;
+    if (ts.isElementAccessExpression(node)) return computedName(node.argumentExpression);
+    if (ts.isBindingElement(node)) return staticName(node.propertyName || node.name);
+    if (ts.isPropertyAssignment(node) || ts.isShorthandPropertyAssignment(node)) {
+      const assignment = node.parent.parent;
+      if (
+        ts.isBinaryExpression(assignment) &&
+        assignment.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+        assignment.left === node.parent
+      ) {
+        return staticName(node.name);
+      }
+    }
+  }
+
   function isDataEnv(node) {
     return (
       ts.isInterfaceDeclaration(node) &&
@@ -323,13 +339,7 @@ export function checkDataBoundary(worker = defaultWorker) {
             report(node, "loopback 'exports' access is restricted to content-service");
           }
         }
-        const key = ts.isPropertyAccessExpression(node)
-          ? node.name.text
-          : ts.isElementAccessExpression(node)
-            ? computedName(node.argumentExpression)
-            : ts.isBindingElement(node)
-              ? staticName(node.propertyName || node.name)
-              : undefined;
+        const key = accessName(node);
         if (
           key === "exports" &&
           !(
