@@ -124,9 +124,8 @@ export function WorkshopMigrationGuideDialogContent({
             <summary className={FAQ_SUMMARY_CLASS}>3. 订阅、扫描、安装与更新行为变化</summary>
             <div className={FAQ_ANSWER_CLASS}>
               <p>
-                「我的订阅」是云端收藏，「已安装」是本地扫描结果；订阅变化不会删除酒馆里的模组。扫描改为手动触发，默认扫描当前角色卡绑定、聊天及
-                <strong>已启用的全局世界书</strong>；装在其他世界书的模组可在「已安装 →
-                扫描范围设置」勾选后再点「开始扫描」。
+                「我的订阅」是云端收藏，「已安装」是本地扫描结果；订阅变化不会删除酒馆里的模组。打开工坊时自动扫描当前角色卡绑定、聊天及
+                <strong>已启用的全局世界书</strong>；装在其他世界书的模组可在「已安装 → 扫描范围设置」勾选后再扫描。
               </p>
               <p>
                 <strong>安装与更新边界：</strong>原版条目冲突<strong>不再在安装时自动禁用</strong>

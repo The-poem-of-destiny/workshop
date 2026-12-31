@@ -465,6 +465,24 @@ describe("installed token stats helpers", () => {
       entries: { a: { peak: { min: 900, max: 900 } } },
     };
     expect(resolveEffectiveTokenEstimate(item)?.normalDynamic).toBe(true);
+
+    item.instance.tokenEntries.push({
+      entryKey: "b",
+      enabled: true,
+      staticTokens: 5,
+      isPureDynamic: false,
+      contentMatches: true,
+      contentHash: "def",
+    });
+    item.authorTokenEstimate = {
+      schemaVersion: 1,
+      constant: { min: 300, max: 300 },
+      peak: { min: 900, max: 900 },
+      entries: { b: { constant: { min: 80, max: 80 } } },
+    };
+    const effective = resolveEffectiveTokenEstimate(item);
+    expect(effective).toMatchObject({ merged: false, normalDynamic: false, peakDynamic: false });
+    expect(computeInstanceShare(effective, totals)).toEqual({ basis: "active", percent: 50 });
   });
 
   it("prefers author estimates over system estimates in effective stats, overview totals, and sorting", () => {

@@ -131,7 +131,7 @@ export function resolveEffectiveTokenEstimate(item: InstalledItem): EffectiveIns
     (!tokenEntries || tokenEntries.every((row) => row.contentMatches));
   const defaults = unchanged ? author : null;
   const entries = tokenEntries?.length ? mergeWorldbookEntryTokenEstimates(tokenEntries, author?.entries) : null;
-  const merged = Boolean(entries?.annotatedCount);
+  const merged = Boolean(entries?.annotatedCount && (!defaults?.constant || !defaults.peak));
   const ranges = resolveProjectTokenRanges(system, defaults);
   if (!ranges.constant && !ranges.peak && !entries) return null;
   const disabled = system && system.disabledCount > 0 && estimateEnabledCount(system) === 0;
@@ -147,9 +147,9 @@ export function resolveEffectiveTokenEstimate(item: InstalledItem): EffectiveIns
     merged,
     normalDynamic:
       !disabled &&
-      (merged || !defaults?.constant) &&
+      (!defaults?.constant || !normal?.max) &&
       (entries?.constantDynamic ?? (system?.hasEjs && !normal?.max) ?? false),
-    peakDynamic: (merged || !defaults?.peak) && (entries?.peakDynamic ?? (system?.hasEjs && !peak?.max) ?? false),
+    peakDynamic: (!defaults?.peak || !peak?.max) && (entries?.peakDynamic ?? (system?.hasEjs && !peak?.max) ?? false),
     reference: !unchanged && (author?.constant || author?.peak) ? author : undefined,
     systemEstimate: system,
   };
