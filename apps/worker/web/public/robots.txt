@@ -17,3 +17,4 @@ User-agent: KimiBot
 Allow: /api/v1/agent/submission/
 Allow: /client/checker/v/
 Disallow: /
+Sitemap: https://workshop.poem-of-destiny.3378469.xyz/sitemap.xml

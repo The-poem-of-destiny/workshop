@@ -1,12 +1,25 @@
 <div align="center">
 
-<a href="https://workshop.poem-of-destiny.3378469.xyz">
-  <img src="apps/worker/web/public/favicon.svg" alt="命定创意工坊" width="88" height="88" />
+<a href="https://workshop.poem-of-destiny.3378469.xyz/">
+  <img src="apps/worker/web/public/brand-icon.svg" alt="命定创意工坊" width="96" height="96" />
 </a>
 
-# 命定创意工坊
+# 《命定之诗与黄昏之歌》官方创意工坊
 
-「命定之诗与黄昏之歌」创意工坊独立仓库：Cloudflare Worker（API + Web 静态托管）与 SillyTavern 宿主客户端。
+命定创意工坊用于浏览和管理社区模组，支持在 SillyTavern 中安装、更新和卸载。
+
+**[官方工坊](https://workshop.poem-of-destiny.3378469.xyz/)**　·　[使用指南](docs/guides/using-workshop.md)　·　[版本记录](https://github.com/The-poem-of-destiny/workshop/releases)
+
+</div>
+
+## 核对工坊地址
+
+- 工坊域名：[workshop.poem-of-destiny.3378469.xyz](https://workshop.poem-of-destiny.3378469.xyz/)
+- GitHub 仓库：[The-poem-of-destiny/workshop](https://github.com/The-poem-of-destiny/workshop)
+
+---
+
+## 开发与贡献
 
 <p>
   <a href="https://github.com/The-poem-of-destiny/workshop/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/The-poem-of-destiny/workshop/ci.yml?branch=main&label=CI&style=flat-square" alt="CI" /></a>
@@ -16,16 +29,7 @@
   <img src="https://img.shields.io/badge/React%20%2B%20Vite-TypeScript-3178C6?style=flat-square&logo=typescript&logoColor=white" alt="TypeScript" />
 </p>
 
-<p>
-  <a href="https://workshop.poem-of-destiny.3378469.xyz">线上站点</a> ·
-  <a href="docs/guides/using-workshop.md">使用指南</a> ·
-  <a href="docs/reference/worker-api.md">API 参考</a> ·
-  <a href="CONTRIBUTING.md">参与贡献</a>
-</p>
-
-</div>
-
----
+[本地开发](#本地开发) · [API 参考](docs/reference/worker-api.md) · [参与贡献](CONTRIBUTING.md)
 
 ## 组成
 
