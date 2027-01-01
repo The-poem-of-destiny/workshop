@@ -25,6 +25,23 @@ export const SITE_CHANGELOG_KIND_LABELS: Record<SiteChangelogItemKind, string> =
  */
 export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
   {
+    id: "v1.0.0-rc.37",
+    version: "v1.0.0-rc.37",
+    date: "2027-01-01",
+    items: [
+      {
+        kind: "fix",
+        title: "修复安全验证框无法打开的问题",
+        detail: "需要人机验证时，不再因验证脚本加载异常反复提示「暂时无法连接验证服务，请重试」。",
+      },
+      {
+        kind: "feature",
+        title: "作品列表新增「新作」标签",
+        detail: "按最近更新、下载或点赞排序时，首次发布未满 7 天的作品会标为「新作」。已有发现栏标签的作品保留原标签。",
+      },
+    ],
+  },
+  {
     id: "v1.0.0-rc.36",
     version: "v1.0.0-rc.36",
     date: "2027-01-01",
