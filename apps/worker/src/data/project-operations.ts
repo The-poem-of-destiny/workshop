@@ -1,4 +1,4 @@
-import type { ProjectPreviewKind } from "@workshop/contracts";
+import type { AdminRecommendationUpdate, ProjectPreviewKind } from "@workshop/contracts";
 import { acquisitionResponseSchema, regexKeysSchema, storedRequirementsSchema } from "@workshop/contracts";
 import type { DataEnv } from "../env";
 import { deleteAdminRecommendation, updateAdminRecommendation } from "../storage/admin-recommendations.js";
@@ -36,7 +36,7 @@ export async function projectRecommendation(
   env: DataEnv,
   token: string,
   projectId: string,
-  input: { projectVersionId: string; comment?: string; durationDays?: 14 | 30 },
+  input: AdminRecommendationUpdate,
   remove: boolean,
 ) {
   const session = await getSessionByToken(env.DB, token, env.SESSION_HASH_SECRET);

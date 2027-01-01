@@ -254,25 +254,25 @@ export async function runTavernClientCheck(
         .click();
       const detail = site.getByRole("dialog", { name: mixedProject.title, exact: true });
       await detail.getByRole("button", { name: "编辑推荐语", exact: true }).click();
-      const duration = detail.getByRole("combobox", { name: "有效期", exact: true });
+      const duration = detail.getByRole("spinbutton", { name: /有效期/ });
       assert.equal(await duration.inputValue(), "30");
       const closeHost = page.getByRole("button", { name: "关闭创意工坊", exact: true });
       const confirmHost = page.getByRole("dialog", { name: "关闭创意工坊？", exact: true });
-      await duration.selectOption("14");
+      await duration.fill("17");
       await detail.getByRole("button", { name: "关闭", exact: true }).click();
       await site
         .getByRole("dialog", { name: "放弃未保存的内容？", exact: true })
         .getByRole("button", { name: "取消", exact: true })
         .click();
-      assert.equal(await duration.inputValue(), "14");
+      assert.equal(await duration.inputValue(), "17");
       assert.equal(await detail.getByRole("textbox", { name: "推荐语（必填）" }).inputValue(), "已有的测试推荐");
 
       await closeHost.click();
       await confirmHost.getByText("还有修改未保存或文件未上传。", { exact: false }).waitFor();
       await confirmHost.getByRole("button", { name: "留在工坊", exact: true }).click();
-      assert.equal(await duration.inputValue(), "14");
+      assert.equal(await duration.inputValue(), "17");
 
-      await duration.selectOption("30");
+      await duration.fill("30");
       await closeHost.click();
       await page.locator("iframe").waitFor({ state: "detached" });
     } finally {

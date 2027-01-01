@@ -42,7 +42,9 @@ function MyRecommendationsSection({
         {myRecs.limit !== null ? ` / ${myRecs.limit}` : ""}）
       </summary>
       <div className="grid gap-2.5 pb-3 pt-1">
-        <p className={REVIEW_MUTED_CLASS}>有效期 14 或 30 天，到期自动移出并释放名额，改评语不延长期限。</p>
+        <p className={REVIEW_MUTED_CLASS}>
+          有效期可设为 1～90 天，默认 30 天。到期自动移出并释放名额，改评语不延长期限。
+        </p>
         {myRecs.items.length === 0 ? (
           <p className={REVIEW_MUTED_CLASS}>暂无生效中的编辑推荐。</p>
         ) : (

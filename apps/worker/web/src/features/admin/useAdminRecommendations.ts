@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { type AdminProject, api, formatUserError, type Recommendation } from "../../api";
 import { useAsyncAction } from "../../hooks/useAsyncAction";
+import { useRecommendationDuration } from "../../hooks/useRecommendationDuration";
 import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
 import { useAdminLoad } from "./useAdminLoad";
 
@@ -15,6 +16,7 @@ export function useAdminRecommendations({ onError, onNotice }: AdminRecommendati
   const [recSearchError, setRecSearchError] = useState<string | null>(null);
   const [selectedProject, setSelectedProject] = useState<AdminProject | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const duration = useRecommendationDuration();
   const [comment, setComment] = useState("");
   const { busy: recBusy, run: runRec } = useAsyncAction();
   const [recRefreshError, setRecRefreshError] = useState<string | null>(null);
@@ -44,6 +46,7 @@ export function useAdminRecommendations({ onError, onNotice }: AdminRecommendati
     const existing = recommendations.find((item) => item.project.id === project.id);
     searchGuard.invalidate();
     setRecSearching(false);
+    duration.reset();
     setSelectedProject(project);
     setEditingId(null);
     setComment(existing?.comment ?? "");
@@ -81,9 +84,9 @@ export function useAdminRecommendations({ onError, onNotice }: AdminRecommendati
     await runRec((isCurrent) => reloadRecommendationsList(isCurrent));
   }
 
-  async function saveRecommendation(durationDays: 14 | 30 = 30): Promise<void> {
+  async function saveRecommendation(): Promise<void> {
     const projectId = editingId ?? selectedProject?.id;
-    if (!projectId) return;
+    if (!projectId || (!editingId && !duration.valid)) return;
     await runRec(async (isCurrent) => {
       try {
         const project = await api.project(projectId);
@@ -92,7 +95,7 @@ export function useAdminRecommendations({ onError, onNotice }: AdminRecommendati
         await api.updateRecommendation(projectId, {
           comment,
           projectVersionId: project.publishedVersionId,
-          ...(editingId ? {} : { durationDays }),
+          ...(editingId ? {} : { durationDays: duration.days }),
         });
         if (!isCurrent()) return;
         clearRecommendationForm();
@@ -129,6 +132,7 @@ export function useAdminRecommendations({ onError, onNotice }: AdminRecommendati
   }
   return {
     recommendations,
+    duration,
     comment,
     editRecommendation,
     setRemoveTarget,

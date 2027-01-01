@@ -502,11 +502,11 @@ it("enforces editorial recommendation rules, reviewer 5-project quota, self-rec 
   const editorialCreate = await SELF.fetch("https://workshop.test/api/v1/recommendations/p", {
     method: "PUT",
     headers: { authorization: "Bearer reviewer", "content-type": "application/json" },
-    body: JSON.stringify({ projectVersionId: "v1", comment: "editorial pick", durationDays: 14 }),
+    body: JSON.stringify({ projectVersionId: "v1", comment: "editorial pick", durationDays: 17 }),
   });
   expect(editorialCreate.status).toBe(200);
   const createdBody = (await editorialCreate.json()) as { expiresAt: string };
-  expect(Date.parse(createdBody.expiresAt)).toBe(baseMs + 14 * 86_400_000);
+  expect(Date.parse(createdBody.expiresAt)).toBe(baseMs + 17 * 86_400_000);
 
   vi.setSystemTime(baseMs + 5 * 86_400_000);
   const editorialEdit = await SELF.fetch("https://workshop.test/api/v1/recommendations/p", {

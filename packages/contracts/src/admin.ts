@@ -236,8 +236,10 @@ export const adminSiteUpdateSchema = z.object({
 export const adminRecommendationUpdateSchema = z.object({
   comment: z.string().max(2000).optional(),
   projectVersionId: z.string().min(1),
-  durationDays: z.union([z.literal(14), z.literal(30)]).optional(),
+  durationDays: z.number().int().min(1).max(90).optional(),
 });
+
+export type AdminRecommendationUpdate = z.infer<typeof adminRecommendationUpdateSchema>;
 
 // ---------------------------------------------------------------------------
 // Admin DTOs (submission diffs, details, members, projects)

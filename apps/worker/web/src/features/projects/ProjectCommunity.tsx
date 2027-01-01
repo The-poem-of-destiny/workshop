@@ -14,13 +14,15 @@ import {
 } from "../../api";
 import { DiagnosticDetails } from "../../components/ui/diagnostic-details";
 import { RequestIdBadge } from "../../components/ui/error-state";
+import { FieldLabel } from "../../components/ui/field";
+import { Input } from "../../components/ui/input";
+import { useRecommendationDuration } from "../../hooks/useRecommendationDuration";
 import { WorkshopLink } from "../../lib/WorkshopLink";
 import type { DiscordPromptTarget } from "../policy/DiscordLinkPrompt";
 import {
   DETAIL_ACTION_BTN_CLASS,
   DETAIL_HINT_CLASS,
   DETAIL_PRIMARY_BTN_CLASS,
-  DETAIL_SELECT_CLASS,
   DETAIL_STATE_ERROR_CLASS,
   DETAIL_SUBTLE_BTN_CLASS,
   DETAIL_TEXTAREA_CLASS,
@@ -107,21 +109,19 @@ export function ProjectCommunity({
   const recommendationPending = useRef(false);
   const [editedComment, setEditedComment] = useState<string | null>(null);
   const recommendationComment = editedComment ?? interaction?.recommendation?.comment ?? "";
-  const defaultDurationDays = 30;
-  const [durationDays, setDurationDays] = useState<14 | 30>(defaultDurationDays);
+  const duration = useRecommendationDuration();
   const [recommendationSaving, setRecommendationSaving] = useState(false);
   const [recommendationStatus, setRecommendationStatus] = useState<string | null>(null);
   const [recommendationError, setRecommendationError] = useState<UserFacingError | null>(null);
   const [recommendationOpen, setRecommendationOpen] = useState(false);
   const needsDuration = isStaff && canRecommend && !interaction?.recommendation?.expiresAt;
   const recommendationDirty =
-    recommendationComment !== (interaction?.recommendation?.comment ?? "") ||
-    (needsDuration && durationDays !== defaultDurationDays);
+    recommendationComment !== (interaction?.recommendation?.comment ?? "") || (needsDuration && duration.dirty);
   useReportDetailExitState(reportDetailExitState, "recommendation", recommendationDirty, recommendationSaving);
   const saveRecommendation = (remove: boolean): void => {
     const projectVersionId = remove ? interaction?.recommendation?.projectVersionId : project.publishedVersionId;
     if (!loggedIn || !interaction || !projectVersionId || recommendationPending.current) return;
-    if (!remove && !canRecommend) return;
+    if (!remove && (!canRecommend || (needsDuration && !duration.valid))) return;
     const comment = recommendationComment.trim();
     if (!remove && !comment) {
       setRecommendationError({ message: "请填写推荐语后再提交。", detail: null });
@@ -136,7 +136,7 @@ export function ProjectCommunity({
         project.id,
         {
           projectVersionId,
-          ...(remove ? {} : { comment, ...(needsDuration ? { durationDays } : {}) }),
+          ...(remove ? {} : { comment, ...(needsDuration ? { durationDays: duration.days } : {}) }),
         },
         remove,
       )
@@ -152,7 +152,7 @@ export function ProjectCommunity({
               },
         }));
         setEditedComment(remove ? "" : comment);
-        setDurationDays(defaultDurationDays);
+        duration.reset();
         setRecommendationStatus(remove ? "当前版本推荐已撤回。" : "当前版本推荐已保存。");
       })
       .catch((reason) => {
@@ -323,18 +323,10 @@ export function ProjectCommunity({
           <h4 className="m-0 text-compact font-semibold text-ink">{isStaff ? "编辑推荐" : "推荐当前版本"}</h4>
           {hint ? <p className={DETAIL_HINT_CLASS}>{hint}</p> : null}
           {needsDuration ? (
-            <label className="m-0 flex flex-col gap-1.5">
-              <span className="text-compact leading-snug text-muted">有效期</span>
-              <select
-                className={DETAIL_SELECT_CLASS}
-                value={durationDays}
-                disabled={recommendationSaving}
-                onChange={(event) => setDurationDays(Number(event.target.value) === 14 ? 14 : 30)}
-              >
-                <option value={14}>14 天</option>
-                <option value={30}>30 天</option>
-              </select>
-            </label>
+            <FieldLabel className="m-0 gap-1.5 font-normal text-muted">
+              有效期（1～90 天）
+              <Input {...duration.input} disabled={recommendationSaving} />
+            </FieldLabel>
           ) : null}
           <RecommendationExpiryHint expiresAt={interaction?.recommendation?.expiresAt} isStaff={isStaff} />
           <label className="m-0 flex flex-col gap-1.5">
@@ -358,7 +350,11 @@ export function ProjectCommunity({
               type="button"
               className={DETAIL_PRIMARY_BTN_CLASS}
               disabled={
-                !canRecommend || recommendationSaving || !project.publishedVersionId || !recommendationComment.trim()
+                !canRecommend ||
+                recommendationSaving ||
+                !project.publishedVersionId ||
+                !recommendationComment.trim() ||
+                (needsDuration && !duration.valid)
               }
               onClick={() => saveRecommendation(false)}
             >

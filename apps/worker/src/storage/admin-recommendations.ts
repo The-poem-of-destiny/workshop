@@ -1,4 +1,4 @@
-import type { MyRecommendationsResponse, Role } from "@workshop/contracts";
+import type { AdminRecommendationUpdate, MyRecommendationsResponse, Role } from "@workshop/contracts";
 import { projectRecommendedNotificationStatement } from "./notifications.js";
 
 const DAY_MS = 86_400_000;
@@ -9,7 +9,7 @@ export async function updateAdminRecommendation(
   projectId: string,
   actorId: string,
   actorRole: Role,
-  update: { projectVersionId: string; comment?: string; durationDays?: 14 | 30 },
+  update: AdminRecommendationUpdate,
 ) {
   const isEditorial = actorRole === "reviewer" || actorRole === "owner";
   const requireSubscription = !isEditorial;

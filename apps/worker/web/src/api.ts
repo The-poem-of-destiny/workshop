@@ -6,6 +6,7 @@ import type {
   AdminMemberList,
   AdminProject,
   AdminProjectList,
+  AdminRecommendationUpdate,
   AdminSubmissionDetail,
   AdminSubmissionListResponse,
   AuditAction,
@@ -570,20 +571,13 @@ export const api = {
     if (params.cursor) query.set("cursor", params.cursor);
     return requestJson<AdminAuditList>(`/api/v1/admin/audit-events?${query}`);
   },
-  playerRecommendation: (
-    projectId: string,
-    body: { projectVersionId: string; comment?: string; durationDays?: 14 | 30 },
-    remove: boolean,
-  ) =>
+  playerRecommendation: (projectId: string, body: AdminRecommendationUpdate, remove: boolean) =>
     jsonRequest<{ kind: "ok"; id?: string; expiresAt?: string | null }>(
       `/api/v1/recommendations/${encode(projectId)}`,
       remove ? "DELETE" : "PUT",
       body,
     ),
-  updateRecommendation: (
-    projectId: string,
-    body: { comment?: string; projectVersionId: string; durationDays?: 14 | 30 },
-  ) =>
+  updateRecommendation: (projectId: string, body: AdminRecommendationUpdate) =>
     jsonRequest<{ id: string; comment: string; projectVersionId: string; expiresAt?: string | null }>(
       `/api/v1/admin/recommendations/${encode(projectId)}`,
       "PUT",

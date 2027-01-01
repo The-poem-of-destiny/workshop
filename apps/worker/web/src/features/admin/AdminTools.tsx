@@ -212,11 +212,11 @@ export function AdminTools({
       {section === "recommendations" && ready ? (
         <AdminRecommendations
           {...recommendationsState}
-          saveRecommendation={async (days) => {
+          saveRecommendation={async () => {
             setPendingWrite({
               title: "保存编辑精选",
               description: "保存对当前公开版本的推荐及评语。",
-              run: () => saveRecommendation(days),
+              run: saveRecommendation,
             });
           }}
         />

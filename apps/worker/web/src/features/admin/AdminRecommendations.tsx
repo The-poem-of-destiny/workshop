@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { Alert } from "../../components/ui/alert";
 import { Button } from "../../components/ui/button";
 import { Card, CardHeading } from "../../components/ui/card";
@@ -11,13 +10,13 @@ import {
   ADMIN_ROW_BTN_CLASS,
   ADMIN_ROW_DANGER_BTN_CLASS,
   ADMIN_SECTION_TITLE_CLASS,
-  ADMIN_SELECT_CLASS,
   ADMIN_SUBHEADING_CLASS,
 } from "./adminStyles";
 import type { useAdminRecommendations } from "./useAdminRecommendations";
 
 export function AdminRecommendations({
   recommendations,
+  duration,
   comment,
   editRecommendation,
   setRemoveTarget,
@@ -38,7 +37,6 @@ export function AdminRecommendations({
   refreshRecommendations,
   saveRecommendation,
 }: ReturnType<typeof useAdminRecommendations>) {
-  const [durationDays, setDurationDays] = useState<14 | 30>(30);
   if (recRefreshError) {
     return (
       <Card className={ADMIN_CARD_CLASS}>
@@ -193,16 +191,8 @@ export function AdminRecommendations({
         <div className="grid grid-cols-2 gap-2.5 max-sm:grid-cols-1">
           {!editingId ? (
             <FieldLabel className="gap-1.5 font-normal text-muted">
-              有效期
-              <select
-                className={ADMIN_SELECT_CLASS}
-                value={durationDays}
-                disabled={recBusy}
-                onChange={(event) => setDurationDays(Number(event.target.value) === 14 ? 14 : 30)}
-              >
-                <option value={14}>14 天</option>
-                <option value={30}>30 天</option>
-              </select>
+              有效期（1～90 天，仅首次推荐生效）
+              <Input {...duration.input} className={ADMIN_INPUT_CLASS} disabled={recBusy} />
             </FieldLabel>
           ) : null}
           <FieldLabel className="gap-1.5 font-normal text-muted">
@@ -222,8 +212,8 @@ export function AdminRecommendations({
             type="button"
             variant="default"
             className="max-sm:min-h-11"
-            disabled={recBusy || !comment.trim()}
-            onClick={() => void saveRecommendation(durationDays)}
+            disabled={recBusy || !comment.trim() || (!editingId && !duration.valid)}
+            onClick={() => void saveRecommendation()}
           >
             {recBusy ? "保存中…" : "保存精选"}
           </Button>
