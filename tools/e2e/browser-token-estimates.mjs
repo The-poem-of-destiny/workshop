@@ -2,7 +2,8 @@ import { assert } from "./harness.mjs";
 
 export const mixedTokenWorldbook = {
   entries: [
-    { uid: 1, comment: "测试世界书条目", content: "海".repeat(106) },
+    // One token per digit keeps the 90-token baseline independent of the Chinese text weights.
+    { uid: 1, comment: "测试世界书条目", content: "0123456789".repeat(9) },
     { uid: 2, comment: "对照条目", content: "潮汐" },
   ],
 };
