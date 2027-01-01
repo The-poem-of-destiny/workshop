@@ -73,7 +73,12 @@ function resolveLamp(behavior: WorldbookBehavior | null): {
   return { kind: "selective", label: "绿灯" };
 }
 
-export function formatEntryTokenChip(project: ProjectDetail, key: string, estimate: EntryTokenEstimate) {
+function worldbookBehavior(entry: PreviewEntry) {
+  return entry.behavior?.kind === "worldbook" ? entry.behavior : null;
+}
+
+export function formatEntryTokenChip(project: ProjectDetail, entry: PreviewEntry, estimate: EntryTokenEstimate) {
+  const { key } = entry;
   const ranges = resolveWorldbookEntryTokenRanges(
     estimate.tokens,
     project.authorTokenEstimate?.entries?.[key],
@@ -81,7 +86,7 @@ export function formatEntryTokenChip(project: ProjectDetail, key: string, estima
     project.aiTokenEstimate?.entries?.[key],
   );
   return {
-    label: formatEntryTokenRanges(ranges),
+    label: formatEntryTokenRanges(ranges, worldbookBehavior(entry)?.enabled !== false),
     highlighted: ranges.constantSource !== "system" || ranges.peakSource !== "system",
     reference: estimate.isPureDynamic
       ? "纯动态脚本，实际占用随运行状态变化"
@@ -113,7 +118,7 @@ export function buildWorldbookGroups(entries: readonly PreviewEntry[]): Worldboo
   }
 
   entries.forEach((entry, originalIndex) => {
-    const behavior = entry.behavior?.kind === "worldbook" ? entry.behavior : null;
+    const behavior = worldbookBehavior(entry);
     const positionKey = normalizeWorldbookPositionKey(behavior?.position);
     const item: WorldbookEntryMeta = {
       entry,

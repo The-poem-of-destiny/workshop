@@ -18,7 +18,7 @@ export function formatTokenRange(range: TokenRangeContract | undefined, dynamic 
   return dynamic ? `${value} + 动态内容` : value;
 }
 
-export function formatEntryTokenRanges(tokens: ReturnType<typeof resolveWorldbookEntryTokenRanges>, enabled = true) {
+export function formatEntryTokenRanges(tokens: ReturnType<typeof resolveWorldbookEntryTokenRanges>, enabled: boolean) {
   const peak = formatTokenRange(tokens.peak, tokens.peakDynamic);
   const peakLabel = TOKEN_SOURCE_LABEL[tokens.peakSource];
   if (!enabled) return `${peakLabel} · 开启后最高 ${peak}`;

@@ -73,7 +73,7 @@ export function WorldbookEntryList({
             const posDetail = positionDetailLabel(item);
             const isSelected = selectedKey === item.entry.key;
             const displayName = formatPreviewEntryName(item.entry, "worldbook", formatContext);
-            const tokens = formatEntryTokenChip(project, item.entry.key, item.tokenEstimate);
+            const tokens = formatEntryTokenChip(project, item.entry, item.tokenEstimate);
             return (
               <button
                 key={item.entry.key}
@@ -187,7 +187,7 @@ export function PreviewReadingPane({
     );
   }
   const tokenText = tokenEstimate
-    ? ` · Token ${formatEntryTokenChip(project, entry.key, tokenEstimate).label}${tokenEstimate.hasEjs ? "（含 EJS）" : ""}`
+    ? ` · Token ${formatEntryTokenChip(project, entry, tokenEstimate).label}${tokenEstimate.hasEjs ? "（含 EJS）" : ""}`
     : "";
   const heading =
     previewKind === "worldbook" ? formatPreviewEntryName(entry, previewKind, formatContext) : entry.name || entry.key;

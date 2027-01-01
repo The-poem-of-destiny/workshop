@@ -80,7 +80,7 @@ export function TokenEstimateRailSection({
         </p>
       ) : null}
       <p className="m-0 text-xs leading-snug text-muted">
-        系统估算按字符粗略模拟 Gemini 的计数方式。
+        系统按字符粗略模拟 Gemini 计数。部分旧版本仍保留原来的系统估算。
         {tokenEstimate?.hasEjs
           ? `含 ${tokenEstimate.ejsEntryCount} 条动态脚本（EJS），实际占用随存档状态变化。`
           : "常态按默认开启条目累加，最高按全部条目累加。不同模型略有差异。"}
