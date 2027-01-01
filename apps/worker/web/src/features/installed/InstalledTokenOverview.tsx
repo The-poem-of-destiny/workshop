@@ -1,8 +1,14 @@
 import { Cpu, UserRound } from "lucide-react";
-import { formatTokenCount, formatTokenRange } from "../../lib/token-format";
-import { estimateTotalCount, formatPercent, type InstalledOverviewStats, rangeMidpoint } from "./installedStats";
+import { formatTokenCount, formatTokenRange, TOKEN_SOURCE_LABEL } from "../../lib/token-format";
+import {
+  estimateTotalCount,
+  formatPercent,
+  type InstalledOverviewStats,
+  rangeMidpoint,
+  type TokenEstimateSource,
+} from "./installedStats";
 
-export function TokenEstimateSourceBadge({ source, label }: { source: "author" | "system"; label?: string }) {
+export function TokenEstimateSourceBadge({ source, label }: { source: TokenEstimateSource; label?: string }) {
   const isAuthor = source === "author";
   const Icon = isAuthor ? UserRound : Cpu;
   return (
@@ -14,7 +20,7 @@ export function TokenEstimateSourceBadge({ source, label }: { source: "author" |
       }
     >
       <Icon aria-hidden="true" className="size-3.5 shrink-0" />
-      {label ?? (isAuthor ? "作者标注" : "系统估算")}
+      {label || TOKEN_SOURCE_LABEL[source]}
     </span>
   );
 }
@@ -48,6 +54,7 @@ export function InstalledTokenOverview({
     summary,
     hasSourceSplit,
     authorCount,
+    aiCount,
     systemCount,
     normalDynamic,
     peakDynamic,
@@ -68,8 +75,15 @@ export function InstalledTokenOverview({
   const installedPct = formatPercent(activeInstalledVal, activeTotalVal);
   const otherPct = activeTotalVal > 0 ? Math.max(0, 100 - installedPct) : 0;
 
-  const badgeLabel = hasAuthor ? `优先作者标注（${authorCount} 项含标注 · ${systemCount} 项系统估算）` : "系统估算";
+  const badgeLabel = [
+    hasAuthor && `${authorCount} 项含作者标注`,
+    aiCount > 0 && `${aiCount} 项含 AI 估算`,
+    systemCount > 0 && `${systemCount} 项仅用系统估算`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const otherDynamic = other.hasEjs && !otherActive;
+  const otherPeakDynamic = otherDynamic || other.hasDisabledDynamic;
   const totalActiveText = formatTokenRange(totalNormal, normalDynamic || otherDynamic);
   const installedActiveText = formatTokenRange(installedNormal, normalDynamic);
   const tiles: MetricTileProps[] = [
@@ -83,10 +97,10 @@ export function InstalledTokenOverview({
     },
     {
       label: "最高占用估算",
-      value: `${formatTokenRange(totalPeak, peakDynamic || otherDynamic)} token`,
+      value: `${formatTokenRange(totalPeak, peakDynamic || otherPeakDynamic)} token`,
       sub: "按全部条目开启估算",
       breakdown: hasSourceSplit
-        ? `工坊模组 ${formatTokenRange(installedPeak, peakDynamic)} · 基础及其他${otherDynamic ? "随运行变化" : `约 ${formatTokenCount(otherTotal)}`}`
+        ? `工坊模组 ${formatTokenRange(installedPeak, peakDynamic)} · 基础及其他${formatTokenRange({ min: otherTotal, max: otherTotal }, otherPeakDynamic)}`
         : undefined,
     },
     {
@@ -108,7 +122,7 @@ export function InstalledTokenOverview({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="m-0 text-sm font-semibold text-ink">上下文占用估算</h2>
-          <TokenEstimateSourceBadge source={hasAuthor ? "author" : "system"} label={badgeLabel} />
+          <TokenEstimateSourceBadge source={hasAuthor ? "author" : aiCount ? "ai" : "system"} label={badgeLabel} />
         </div>
         <span className="text-xs text-dim">
           已扫 {worldbookCount} 本世界书 · 共 {formatTokenCount(totalEntryCount)} 条
@@ -154,8 +168,8 @@ export function InstalledTokenOverview({
       ) : null}
 
       <p className="m-0 text-xs text-dim">
-        {hasAuthor
-          ? "优先采用已装版本的作者标注。更改开关或内容后按条目重算，缺少标注或正文有改动的条目用系统估算。正则与开局设定不计入占用。"
+        {hasAuthor || aiCount
+          ? "优先采用已装版本的作者标注，缺少时依次采用 AI 估算、系统估算。更改开关或内容后按条目重算，正文有改动的条目用系统估算。正则与开局设定不计入占用。"
           : "按通用分词规则在本地估算，不同模型分词略有差异；含动态脚本的条目以实际发送内容为准，开局设定与正则不计入世界书占用。"}
       </p>
     </section>

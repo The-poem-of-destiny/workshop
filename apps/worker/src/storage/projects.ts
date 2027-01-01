@@ -51,8 +51,9 @@ interface ProjectRow {
   version_label: string | null;
   requirements: string | null;
   variable_usage?: string | null;
-  token_estimate: string | null;
+  token_estimate?: string | null;
   author_token_estimate: string | null;
+  ai_token_estimate: string | null;
   cover_position_x: number;
   cover_position_y: number;
   cover_zoom: number;
@@ -69,7 +70,7 @@ interface ProjectRow {
 
 const PUBLIC_UPDATED_AT = "COALESCE(p.published_updated_at, p.published_at, r.created_at)";
 
-const SELECT_PROJECT = `
+const SELECT_PROJECT_FIELDS = `
   SELECT
     p.id, r.title, r.summary, r.changelog, r.description, r.project_type, r.included_types,
     p.visibility, p.archived_at, p.published_at, ${PUBLIC_UPDATED_AT} AS updated_at, p.published_version_id,
@@ -79,7 +80,7 @@ const SELECT_PROJECT = `
     u.avatar AS author_avatar,
     r.tags, r.worldbook_count, r.regex_count, r.start_count,
     r.schema_version,
-    r.version_label, r.requirements, r.token_estimate, r.author_token_estimate,
+    r.version_label, r.requirements, r.author_token_estimate,
     r.cover_position_x, r.cover_position_y, r.cover_zoom,
     r.discord_thread_url,
     COALESCE(
@@ -135,8 +136,12 @@ const SELECT_PROJECT = `
         AND rc.created_at >= strftime('%Y-%m-%dT%H:%M:%fZ', 'now', '-90 days')
     ) AS recommendations_count`;
 
-const SELECT_PROJECT_DETAIL = `${SELECT_PROJECT},
-    r.variable_usage`;
+const SELECT_PROJECT = `${SELECT_PROJECT_FIELDS},
+    json_extract(json_remove(r.token_estimate, '$.aiTokenEstimate.entries'), '$.aiTokenEstimate') AS ai_token_estimate`;
+const SELECT_PROJECT_BATCH = `${SELECT_PROJECT_FIELDS},
+    json_extract(r.token_estimate, '$.aiTokenEstimate') AS ai_token_estimate`;
+const SELECT_PROJECT_DETAIL = `${SELECT_PROJECT_BATCH},
+    r.variable_usage, json_remove(r.token_estimate, '$.aiTokenEstimate') AS token_estimate`;
 
 const PROJECT_SOURCE = "projects p";
 const PROJECT_JOINS = `
@@ -175,24 +180,43 @@ function parseGallery(value: string, baseUrl?: string): ProjectSummary["gallery"
 
 const avatarUrl = discordAvatarUrl;
 
+type TokenProjection = "full" | "summary" | { remainingBytes: number };
+
+export function publishedTokenEstimates(
+  row: Pick<ProjectRow, "author_token_estimate" | "ai_token_estimate">,
+  versionId: string,
+  projection: TokenProjection = "full",
+) {
+  const parse = projection === "full" ? parseAuthorTokenEstimate : parseAuthorTokenEstimateForSummary;
+  const context = { table: "project_versions", rowId: versionId, versionId };
+  const estimates = {
+    authorTokenEstimate: parse(row.author_token_estimate, { ...context, column: "author_token_estimate" }),
+    aiTokenEstimate: parse(row.ai_token_estimate, { ...context, column: "token_estimate.aiTokenEstimate" }),
+  };
+  if (projection === "full") return estimates;
+  if (projection !== "summary") {
+    let bytes = 0;
+    for (const estimate of Object.values(estimates)) {
+      if (estimate?.entries) bytes += new TextEncoder().encode(JSON.stringify(estimate.entries)).byteLength;
+    }
+    if (bytes <= projection.remainingBytes) {
+      projection.remainingBytes -= bytes;
+      return estimates;
+    }
+  }
+  return {
+    authorTokenEstimate: summarizeAuthorTokenEstimate(estimates.authorTokenEstimate),
+    aiTokenEstimate: summarizeAuthorTokenEstimate(estimates.aiTokenEstimate),
+    ...(projection !== "summary" ? { tokenEntriesOmitted: true as const } : {}),
+  };
+}
+
 function toSummary(
   row: ProjectRow,
   publicAssetsBaseUrl?: string,
-  budget?: { remainingBytes: number },
+  projection: TokenProjection = "summary",
 ): ProjectBatchResponse["items"][number] {
   const versionRowId = row.published_version_id ?? row.id;
-  const estimate = parseAuthorTokenEstimateForSummary(row.author_token_estimate, {
-    table: "project_versions",
-    column: "author_token_estimate",
-    rowId: versionRowId,
-    versionId: row.published_version_id,
-  });
-  let omitted = false;
-  if (budget && estimate?.entries) {
-    const size = new TextEncoder().encode(JSON.stringify(estimate.entries)).byteLength;
-    omitted = size > budget.remainingBytes;
-    if (!omitted) budget.remainingBytes -= size;
-  }
   return {
     id: row.id,
     title: row.title,
@@ -237,8 +261,7 @@ function toSummary(
     publishedAt: row.published_at,
     updatedAt: row.updated_at,
     publishedVersionId: row.published_version_id,
-    authorTokenEstimate: budget && !omitted ? estimate : summarizeAuthorTokenEstimate(estimate),
-    ...(omitted ? { tokenEntriesOmitted: true } : {}),
+    ...publishedTokenEstimates(row, versionRowId, projection),
   };
 }
 
@@ -248,27 +271,20 @@ function toDetail(
   publicAssetsBaseUrl?: string,
 ): ProjectDetail {
   const versionRowId = row.published_version_id ?? row.id;
-  const fullAuthorTokenEstimate = parseAuthorTokenEstimate(row.author_token_estimate, {
-    table: "project_versions",
-    column: "author_token_estimate",
-    rowId: versionRowId,
-    versionId: row.published_version_id,
-  });
   return {
-    ...toSummary(row, publicAssetsBaseUrl),
+    ...toSummary(row, publicAssetsBaseUrl, "full"),
     requirements: parseRequirements(row.requirements, {
       table: "project_versions",
       column: "requirements",
       rowId: versionRowId,
       versionId: row.published_version_id,
     }),
-    tokenEstimate: parseTokenEstimate(row.token_estimate, {
+    tokenEstimate: parseTokenEstimate(row.token_estimate ?? null, {
       table: "project_versions",
       column: "token_estimate",
       rowId: versionRowId,
       versionId: row.published_version_id,
     }),
-    authorTokenEstimate: fullAuthorTokenEstimate,
     variableSummary: summarizeVariableUsage(
       parseVariableUsage(row.variable_usage ?? null, {
         table: "project_versions",
@@ -774,7 +790,7 @@ export async function getPublishedProjectsByIds(
   // A member's subscription list can exceed D1's 100 bound parameters per query.
   const result = await db
     .prepare(
-      `${SELECT_PROJECT} FROM ${PROJECT_SOURCE} ${PROJECT_JOINS}
+      `${options ? SELECT_PROJECT_BATCH : SELECT_PROJECT} FROM ${PROJECT_SOURCE} ${PROJECT_JOINS}
        WHERE p.id IN (SELECT value FROM json_each(?)) AND ${PUBLIC_PROJECT}`,
     )
     .bind(JSON.stringify(ids))

@@ -895,7 +895,7 @@ export async function preparePlan(
     intent.action === "migrate"
       ? old?.comparison
       : book.length
-        ? installFingerprint({ book, regex, start }, project?.authorTokenEstimate, snapshot.character)
+        ? installFingerprint({ book, regex, start }, project, snapshot.character)
         : undefined;
   const bookKeys = book.map((row) => identity(row)?.key);
   if (bookKeys.some((key) => !key)) throw new Error("世界书条目缺少有效身份");

@@ -1,17 +1,15 @@
-import type { EntryAuthorTokenEstimateContract } from "@workshop/contracts";
 import type { EntryTokenEstimate, ProjectType } from "@workshop/domain";
 import { clsx } from "clsx";
 import { BookOpen, Code2, Compass } from "lucide-react";
+import type { ProjectDetail } from "../../api";
 import { useHorizontalSwipe } from "../../components/ui/use-horizontal-swipe";
 import { BehaviorConfiguration } from "./BehaviorConfiguration";
 import { contentKindBadgeClass } from "./detailStyles";
 import { EjsHighlightedContent } from "./EjsHighlightedContent";
 import {
-  formatAuthorEntryTokenChip,
   formatEntryTokenChip,
   formatPreviewEntryName,
   PREVIEW_KIND_META,
-  PREVIEW_NUM_FMT,
   type PreviewEntry,
   type PreviewKind,
   positionDetailLabel,
@@ -47,14 +45,14 @@ export function WorldbookEntryList({
   selectedKey,
   searchQuery,
   formatContext,
-  authorEntries,
+  project,
   onSelect,
 }: {
   groups: readonly WorldbookGroup[];
   selectedKey: string | null;
   searchQuery: string;
   formatContext: { projectType: ProjectType; projectTitle: string };
-  authorEntries?: Readonly<Record<string, EntryAuthorTokenEstimateContract>>;
+  project: ProjectDetail;
   onSelect: (key: string) => void;
 }) {
   if (!groups.length) {
@@ -75,7 +73,7 @@ export function WorldbookEntryList({
             const posDetail = positionDetailLabel(item);
             const isSelected = selectedKey === item.entry.key;
             const displayName = formatPreviewEntryName(item.entry, "worldbook", formatContext);
-            const authorOverride = authorEntries?.[item.entry.key];
+            const tokens = formatEntryTokenChip(project, item.entry.key, item.tokenEstimate);
             return (
               <button
                 key={item.entry.key}
@@ -89,26 +87,18 @@ export function WorldbookEntryList({
                 )}
                 onClick={() => onSelect(item.entry.key)}
               >
-                <div className="flex items-baseline justify-between gap-2">
-                  <strong className="block min-w-0 flex-1 truncate text-sm text-ink" title={displayName}>
+                <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-1">
+                  <strong className="block max-w-full truncate text-sm text-ink" title={displayName}>
                     {displayName}
                   </strong>
                   <span
                     className={clsx(
-                      "flex-none text-[11px] tabular-nums",
-                      authorOverride ? "font-semibold text-accent-strong" : "text-muted",
+                      "text-[11px] tabular-nums",
+                      tokens.highlighted ? "font-semibold text-accent-strong" : "text-muted",
                     )}
-                    title={
-                      authorOverride
-                        ? `作者标注：${formatAuthorEntryTokenChip(authorOverride)}（静态参考约 ${PREVIEW_NUM_FMT.format(item.tokenEstimate.tokens)} tokens）`
-                        : item.tokenEstimate.isPureDynamic
-                          ? "纯动态脚本，实际占用随运行状态变化"
-                          : `静态估算约 ${PREVIEW_NUM_FMT.format(item.tokenEstimate.tokens)} tokens`
-                    }
+                    title={tokens.reference}
                   >
-                    {authorOverride
-                      ? formatAuthorEntryTokenChip(authorOverride)
-                      : formatEntryTokenChip(item.tokenEstimate)}
+                    {tokens.label}
                   </span>
                 </div>
                 <div className="mt-1.5 flex flex-wrap items-center gap-1">
@@ -152,7 +142,7 @@ export function PreviewReadingPane({
   index,
   total,
   tokenEstimate,
-  authorOverride,
+  project,
   formatContext,
   behaviorOpen,
   onToggleBehavior,
@@ -165,7 +155,7 @@ export function PreviewReadingPane({
   index: number;
   total: number;
   tokenEstimate: EntryTokenEstimate | null;
-  authorOverride?: EntryAuthorTokenEstimateContract;
+  project: ProjectDetail;
   formatContext: { projectType: ProjectType; projectTitle: string };
   behaviorOpen: boolean;
   onToggleBehavior: () => void;
@@ -196,13 +186,9 @@ export function PreviewReadingPane({
       </article>
     );
   }
-  const tokenText = authorOverride
-    ? ` · 作者标注：${formatAuthorEntryTokenChip(authorOverride)} tokens`
-    : tokenEstimate
-      ? tokenEstimate.isPureDynamic
-        ? " · 纯动态脚本（EJS）"
-        : ` · 约 ${PREVIEW_NUM_FMT.format(tokenEstimate.tokens)} tokens${tokenEstimate.hasEjs ? "（含 EJS）" : ""}`
-      : "";
+  const tokenText = tokenEstimate
+    ? ` · Token ${formatEntryTokenChip(project, entry.key, tokenEstimate).label}${tokenEstimate.hasEjs ? "（含 EJS）" : ""}`
+    : "";
   const heading =
     previewKind === "worldbook" ? formatPreviewEntryName(entry, previewKind, formatContext) : entry.name || entry.key;
 

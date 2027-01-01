@@ -11,6 +11,7 @@ import {
 import {
   extractProjectEntries,
   invalidTokenPeakField,
+  knownTokenTotals,
   matchRegexKeys,
   mergeWorldbookEntryTokenEstimates,
   type ProjectEntryKind,
@@ -40,9 +41,8 @@ function completeAuthorEstimate(current: WorkingVersionRow, rows: PrevalidatedCo
   const merged = mergeWorldbookEntryTokenEstimates(rows, author.entries);
   if (!merged.annotatedCount) return stored;
   const completed = authorTokenEstimateSchema.safeParse({
+    ...knownTokenTotals(merged),
     ...author,
-    constant: author.constant ?? (merged.constantDynamic ? undefined : merged.constant),
-    peak: author.peak ?? (merged.peakDynamic ? undefined : merged.peak),
   });
   return completed.success && !invalidTokenPeakField(completed.data, author) ? JSON.stringify(completed.data) : stored;
 }

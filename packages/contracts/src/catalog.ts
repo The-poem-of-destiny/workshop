@@ -276,6 +276,7 @@ export const storedWorldbookTokenEstimateSchema = z.object({
   disabledCount: z.number().int().nonnegative(),
   hasEjs: z.boolean(),
   ejsEntryCount: z.number().int().nonnegative(),
+  hasDisabledDynamic: z.boolean().optional(),
 });
 
 export const worldbookTokenEstimateSchema = storedWorldbookTokenEstimateSchema.strict();
@@ -444,6 +445,7 @@ export const projectSummarySchema = z.object({
   updatedAt: z.string(),
   publishedVersionId: z.string().nullable().optional(),
   authorTokenEstimate: storedAuthorTokenEstimateSchema.nullable().optional(),
+  aiTokenEstimate: storedAuthorTokenEstimateSchema.nullable().optional(),
 });
 
 export type ProjectSummary = z.infer<typeof projectSummarySchema>;
@@ -451,7 +453,6 @@ export type ProjectSummary = z.infer<typeof projectSummarySchema>;
 export const projectDetailSchema = projectSummarySchema.extend({
   requirements: storedRequirementsSchema.nullable().optional(),
   tokenEstimate: storedWorldbookTokenEstimateSchema.nullable().optional(),
-  authorTokenEstimate: storedAuthorTokenEstimateSchema.nullable().optional(),
   variableSummary: variableUsageSummarySchema.nullable().optional(),
   discordThreadUrl: z.string().nullable(),
   collections: z.array(projectCollectionBadgeSchema).default([]),
@@ -705,6 +706,7 @@ export const acquisitionProjectSchema = z.object({
   updatedAt: z.string(),
   tags: storedProjectTagsSchema,
   authorTokenEstimate: storedAuthorTokenEstimateSchema.nullable().optional(),
+  aiTokenEstimate: storedAuthorTokenEstimateSchema.nullable().optional(),
   conflicts: z.array(storedRequirementConflictSchema).optional(),
 });
 

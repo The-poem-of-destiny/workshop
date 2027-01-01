@@ -129,6 +129,7 @@ describe("worldbook-tree parsing, multi-book tree building and diagnostics", () 
       totalEntries: 3,
       enabledEntries: 2,
       annotatedEntries: 2,
+      aiEntries: 0,
       constantTokens: { min: 320, max: 400, dynamic: false },
       conditionalTokens: { min: 200, max: 200, dynamic: false },
       disabledTokens: { min: 30, max: 80, dynamic: false },

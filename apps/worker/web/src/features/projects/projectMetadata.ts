@@ -250,7 +250,7 @@ export function tokenEstimateError(form: AuthorTokenEstimateForm, previous?: Aut
   return error ?? (invalidTokenPeakField(value, previous) ? TOKEN_PEAK_BOUND_ERROR : null);
 }
 
-function rangesToForm(value: EntryAuthorTokenEstimateContract): EntryTokenEstimateForm {
+export function rangesToForm(value: EntryAuthorTokenEstimateContract): EntryTokenEstimateForm {
   return {
     constantMin: value.constant ? String(value.constant.min) : "",
     constantMax: value.constant && value.constant.max !== value.constant.min ? String(value.constant.max) : "",

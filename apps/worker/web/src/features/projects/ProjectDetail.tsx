@@ -628,6 +628,7 @@ export function ProjectDetail({
               <TokenEstimateRailSection
                 tokenEstimate={detail.tokenEstimate}
                 authorTokenEstimate={detail.authorTokenEstimate}
+                aiTokenEstimate={detail.aiTokenEstimate}
               />
 
               {detail.collections ? (
@@ -681,7 +682,6 @@ export function ProjectDetail({
                 projectTitle={detail.title}
                 versionLabel={versionLabel}
                 loggedIn={loggedIn}
-                authorTokenEstimate={detail.authorTokenEstimate}
               />
             </section>
           </div>

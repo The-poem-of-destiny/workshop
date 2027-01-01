@@ -161,6 +161,7 @@ export type InstallFingerprint = {
   character?: string;
   contents: string[];
   authorTokenEstimate?: InstallInstance["authorTokenEstimate"];
+  aiTokenEstimate?: InstallInstance["aiTokenEstimate"];
 };
 export type SessionComparison = { version: string; regex: string; start: string };
 export type LegacyComparisonLookup = (group: Group) => { version: string; fingerprint: InstallFingerprint } | undefined;

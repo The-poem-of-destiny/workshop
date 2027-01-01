@@ -142,10 +142,11 @@ async function deliver(manager, intent) {
 test("standalone worldbook survives closeOverlay and cold reload with RegExp keywords, edit detection, free move, and uninstall cleanup", async () => {
   const storage = memoryStorage();
   const h = makeHarness({ storage });
+  const aiTokenEstimate = { schemaVersion: 1, constant: { min: 10, max: 15 } };
 
   const installed = await deliver(h.manager, {
     action: "install",
-    project: { id: "wb-mod", version: "v1" },
+    project: { id: "wb-mod", version: "v1", aiTokenEstimate },
     targetWorldbook: "A",
     files: {
       worldbook: JSON.stringify({
@@ -164,6 +165,8 @@ test("standalone worldbook survives closeOverlay and cold reload with RegExp key
   const coldScan = await reloaded.manager.scan(["A"]);
   assert.equal(coldScan.instances.length, 1);
   assert.equal(coldScan.instances[0].state, "clean");
+  assert.deepEqual(coldScan.instances[0].aiTokenEstimate, aiTokenEstimate);
+  assert.equal(coldScan.instances[0].authorTokenEstimate, undefined);
 
   // External free move from Book A to Book B (without Workshop migrate): metadata travels with the book.
   h.state.books.B = clone(h.state.books.A);

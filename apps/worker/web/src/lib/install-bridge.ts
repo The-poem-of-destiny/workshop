@@ -157,6 +157,7 @@ function isWorldbookTokenEstimate(value: unknown): value is WorldbookTokenEstima
     isNonNegativeInt(value.conditionalCount) &&
     isNonNegativeInt(value.disabledCount) &&
     typeof value.hasEjs === "boolean" &&
+    (value.hasDisabledDynamic === undefined || typeof value.hasDisabledDynamic === "boolean") &&
     isNonNegativeInt(value.ejsEntryCount)
   );
 }
@@ -203,9 +204,9 @@ function isInstallInstance(value: unknown): value is InstallInstance {
       (Array.isArray(value.tokenEntries) &&
         value.tokenEntries.length === value.entryCount &&
         value.tokenEntries.every(isTokenEntry))) &&
-    (value.authorTokenEstimate === undefined ||
-      value.authorTokenEstimate === null ||
-      parseAuthorTokenEstimate(value.authorTokenEstimate) !== null)
+    [value.authorTokenEstimate, value.aiTokenEstimate].every(
+      (estimate) => estimate === undefined || estimate === null || parseAuthorTokenEstimate(estimate) !== null,
+    )
   );
 }
 

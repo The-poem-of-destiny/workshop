@@ -141,10 +141,16 @@ function validateTokenEstimate(value) {
     if (!isNonNegInt(value[field])) return `${field} must be a non-negative integer`;
   }
   if (typeof value.hasEjs !== "boolean") return "hasEjs must be a boolean";
+  if (value.hasDisabledDynamic !== undefined && typeof value.hasDisabledDynamic !== "boolean")
+    return "hasDisabledDynamic must be a boolean";
+  if (value.aiTokenEstimate != null) {
+    const issue = validateTokenAnnotation(value.aiTokenEstimate);
+    if (issue) return `aiTokenEstimate: ${issue}`;
+  }
   return null;
 }
 
-function validateAuthorTokenEstimate(value) {
+function validateTokenAnnotation(value) {
   if (!isRecord(value)) return "must be a JSON object";
   if (value.schemaVersion !== 1) return `unsupported schemaVersion: ${String(value.schemaVersion)}`;
   if (value.constant !== undefined && !isTokenRange(value.constant)) return "invalid constant range";
@@ -365,7 +371,7 @@ export function verifyStoredJsonDatabase(dbPath) {
         if (row.author_token_estimate !== null) {
           checkColumn(
             String(row.author_token_estimate),
-            validateAuthorTokenEstimate,
+            validateTokenAnnotation,
             { table: "project_versions", column: "author_token_estimate", rowId },
             failures,
           );

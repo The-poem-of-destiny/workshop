@@ -1,4 +1,3 @@
-import type { AuthorTokenEstimateContract } from "@workshop/contracts";
 import { type ProjectType, summarizeVariableUsage, type VariableUsageSummary } from "@workshop/domain";
 import { clsx } from "clsx";
 import { ArrowLeft, Layers, Link2, Maximize2, RefreshCcw, Variable } from "lucide-react";
@@ -56,7 +55,6 @@ type PreviewProps = {
   projectType?: ProjectType;
   projectTitle?: string;
   versionLabel: string | null;
-  authorTokenEstimate?: AuthorTokenEstimateContract | null;
 };
 
 function PreviewSheetBody({ children }: { children: ReactNode }) {
@@ -73,7 +71,7 @@ export function ProjectSourcePreview({ loggedIn, ...props }: PreviewProps & { lo
   return <MemberPreview {...props} />;
 }
 
-function MemberPreview({ project, projectType, projectTitle, versionLabel, authorTokenEstimate }: PreviewProps) {
+function MemberPreview({ project, projectType, projectTitle, versionLabel }: PreviewProps) {
   const resolvedProjectType = projectType ?? project.projectType;
   const resolvedProjectTitle = projectTitle ?? project.title;
   const formatContext = useMemo(
@@ -324,7 +322,7 @@ function MemberPreview({ project, projectType, projectTitle, versionLabel, autho
                         selectedKey={selectedPreview?.key ?? null}
                         searchQuery={previewSearch}
                         formatContext={formatContext}
-                        authorEntries={authorTokenEstimate?.entries}
+                        project={project}
                         onSelect={(key) => {
                           setPreviewEntryKey(key);
                           setMobileReading(true);
@@ -364,11 +362,7 @@ function MemberPreview({ project, projectType, projectTitle, versionLabel, autho
                   index={selectedPreviewIndex}
                   total={orderedEntries.length}
                   tokenEstimate={selectedTokenEstimate}
-                  authorOverride={
-                    previewKind === "worldbook" && selectedPreview
-                      ? authorTokenEstimate?.entries?.[selectedPreview.key]
-                      : undefined
-                  }
+                  project={project}
                   formatContext={formatContext}
                   behaviorOpen={behaviorOpen}
                   onToggleBehavior={() => setBehaviorOpen((prev) => !prev)}

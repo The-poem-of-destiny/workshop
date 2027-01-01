@@ -2,12 +2,8 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "reac
 import { api, getSessionGeneration, type ProjectSummary, subscribeSessionChange } from "../../api";
 import { useSessionRequestGuard } from "../../hooks/useSessionRequestGuard";
 import { type ReleaseRefresh, recoveredRelease } from "../projects/usePublishedDetail";
-import {
-  readAuthorTokenEstimateCache,
-  resolveInstanceAuthorTokenEstimate,
-  writeCachedAuthorTokenEstimates,
-} from "./authorTokenEstimateCache";
 import type { InstalledItem } from "./Installed";
+import { readTokenEstimateCache, resolveInstanceTokenEstimates, writeCachedTokenEstimates } from "./tokenEstimateCache";
 import type { HostContext } from "./useHostConnection";
 import { hasPublishedUpdate } from "./version-match";
 
@@ -85,7 +81,7 @@ export function useInstalledProjects(
     return invalidate;
   }, [context?.connected, enabled, registryKey, installedReload, sessionGeneration, begin, invalidate]);
   const installedItems: InstalledItem[] = useMemo(() => {
-    const cache = readAuthorTokenEstimateCache();
+    const cache = readTokenEstimateCache();
     return instances.map((instance) => {
       const snapshot = installedProjects[instance.projectId];
       const project = snapshot && recoveredRelease(snapshot, refresh?.get(instance.projectId), readAt);
@@ -93,17 +89,23 @@ export function useInstalledProjects(
         instance,
         project,
         failed: Boolean(installedFailed[instance.projectId] || (snapshot && !project)),
-        authorTokenEstimate: resolveInstanceAuthorTokenEstimate(instance, project, cache),
+        ...resolveInstanceTokenEstimates(instance, project, cache),
       };
     });
   }, [instances, installedProjects, installedFailed, refresh, readAt]);
   useEffect(() => {
-    const updates = installedItems.flatMap(({ instance, project, authorTokenEstimate }) =>
-      project?.publishedVersionId === instance.version && project.authorTokenEstimate !== undefined
-        ? [{ projectId: instance.projectId, version: instance.version, estimate: authorTokenEstimate }]
-        : [],
-    );
-    writeCachedAuthorTokenEstimates(updates);
+    const updates = installedItems.flatMap(({ instance, project, authorTokenEstimate, aiTokenEstimate }) => {
+      if (project?.publishedVersionId !== instance.version) return [];
+      return [
+        {
+          projectId: instance.projectId,
+          version: instance.version,
+          authorTokenEstimate: project.authorTokenEstimate === undefined ? undefined : authorTokenEstimate,
+          aiTokenEstimate: project.aiTokenEstimate === undefined ? undefined : aiTokenEstimate,
+        },
+      ];
+    });
+    writeCachedTokenEstimates(updates);
   }, [installedItems]);
   const installedPending = installedItems.some((item) => item.project === undefined && !item.failed);
   const installedUpdateCount =

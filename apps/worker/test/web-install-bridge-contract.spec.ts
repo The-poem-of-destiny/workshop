@@ -267,6 +267,10 @@ describe("cw:scan contract validation (isInstallScan & bridge.scan)", () => {
         "authorTokenEstimate invalid payload",
         { ...base, instances: [{ ...baseInst, authorTokenEstimate: { schemaVersion: 1, entries: {} } }] },
       ],
+      [
+        "aiTokenEstimate invalid payload",
+        { ...base, instances: [{ ...baseInst, aiTokenEstimate: { schemaVersion: 1, entries: {} } }] },
+      ],
       // Prototype-key attack on ambiguous repair kinds & invalid optional projectId
       [
         "ambiguous prototype repair kind",

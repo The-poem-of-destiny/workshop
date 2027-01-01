@@ -73,11 +73,11 @@
 | GET `/projects` | `limit` 1–50 默认 25；`cursor`、`sort`、`period`、可重复的 `projectType`、`includeContained`、`onlyRecommended`、`authorId`、`collectionId`、可重复的 `tag`、`search`；组合语义和 12 词上限见[目录筛选与游标](#目录筛选与游标)。每项摘要含 `editorialRecommended` 及 `counts.recommendations`（近 90 天当前发布版非作者非空推荐数）。非法查询或 cursor 400。 |
 | GET `/collections/:id` | 公开合集摘要（含作者、公开已发布项目数量与更新时间，见 `collectionSummarySchema`）；无公开已发布项目或不存在时返回 404。 |
 | GET `/authors/:id` | 作者公开主页摘要（作者资料、公开已发布项目数及名下包含至少 1 个公开已发布项目的公开合集列表）；作者不存在或无公开已发布作品时返回 404。 |
-| GET `/projects/batch` | 唯一 `ids` 参数为逗号分隔的 1–50 个 ID，trim、去重并按字典序排列；响应 `{items,missingIds}`，隐藏或不存在的项目只列入 missingIds。空项、重复参数或未知非 tracking 参数为 400。项目可带逐条 Token 标注，每批合计最多 512 KiB。超出预算的作品只返回总量，另附 `tokenEntriesOmitted: true`。 |
+| GET `/projects/batch` | 唯一 `ids` 参数为逗号分隔的 1–50 个 ID，trim、去重并按字典序排列；响应 `{items,missingIds}`，隐藏或不存在的项目只列入 missingIds。空项、重复参数或未知非 tracking 参数为 400。作者标注和 AI 估算可包含逐条数据，两者每批合计最多 512 KiB。超出预算的作品只返回总量，另附 `tokenEntriesOmitted: true`。 |
 | GET `/projects/:id` | 已发布项目详情不含变量清单（含该项目所属的公开合集徽标 `collections`）；不存在或不可公开访问 404。 |
 | GET `/projects/:id/entries` | 已发布项目条目索引；不存在 404。 |
 | GET `/projects/:id/preview/:kind` | Bearer；kind 为 `worldbook`、`regex` 或 `start` 时返回条目预览，`variables` 返回当前发布版的 `{versionId, variableUsage}`；无会话 401，启用 Turnstile 且缺少或校验失败 `X-Turnstile-Token` 时返回 403 `turnstile_required`，验证服务异常返回 503 `turnstile_unavailable`，kind 无效 400，不存在 404。 |
-| POST `/projects/:id/acquisitions` | Bearer、`Idempotency-Key` UUID v4，头 `X-Client-Version`、`X-Client-Channel: stable\|staging` 与非公开构建令牌头 `X-Client-Build-Token` 必须同时匹配当前频道；201 返回 project、release、downloads。若有作者标注，project 包含所选发布版的总量及逐条标注。新版网页用查询参数 `versionId` 指定选中的发布版。若已有其他发布版取代它，返回 409 且不计入获取次数；此时 `error.details.currentProject` 附当前公开详情，作品已不可公开访问时为 `null`。清单 404 和 409 的 `error.details.publicCacheSeconds` 给出公开缓存有效期上限。旧请求省略时取当前发布版。网页核对清单并按原始字节校验每个文件的大小和 SHA-256。启用 Turnstile 且缺少或校验失败 `X-Turnstile-Token` 时返回 403 `turnstile_required`，验证服务异常返回 503 `turnstile_unavailable`；版本或构建令牌缺失、不匹配均返回 426 且不计获取次数，发布版不可访问 404。 |
+| POST `/projects/:id/acquisitions` | Bearer、`Idempotency-Key` UUID v4，头 `X-Client-Version`、`X-Client-Channel: stable\|staging` 与非公开构建令牌头 `X-Client-Build-Token` 必须同时匹配当前频道；201 返回 project、release、downloads。project 分别返回所选发布版的作者标注与 AI 估算，含已有的总量与逐条数据。新版网页用查询参数 `versionId` 指定选中的发布版。若已有其他发布版取代它，返回 409 且不计入获取次数；此时 `error.details.currentProject` 附当前公开详情，作品已不可公开访问时为 `null`。清单 404 和 409 的 `error.details.publicCacheSeconds` 给出公开缓存有效期上限。旧请求省略时取当前发布版。网页核对清单并按原始字节校验每个文件的大小和 SHA-256。启用 Turnstile 且缺少或校验失败 `X-Turnstile-Token` 时返回 403 `turnstile_required`，验证服务异常返回 503 `turnstile_unavailable`；版本或构建令牌缺失、不匹配均返回 426 且不计获取次数，发布版不可访问 404。 |
 | GET `/turnstile/config` | 公开；返回 `{enabled, siteKey}`，仅在服务端同时配置 `TURNSTILE_SITE_KEY` 与 `TURNSTILE_SECRET_KEY` 时 `enabled` 为 `true`。 |
 | GET `/downloads/:projectId/:versionId/:kind` | Bearer；直接实时验证登录、可见性、当前发布版和文件关联，返回文件流；无登录 401，启用 Turnstile 且缺少或校验失败 `X-Turnstile-Token` 时返回 403 `turnstile_required`，验证服务异常返回 503 `turnstile_unavailable`，不可访问／文件缺失 404。读取可重复，不签发或消费授权票据。 |
 | GET `/recommendations` | `{items}` 推荐列表；按更新时间倒序取最多 20 项，不适用下述 discovery 专有的 90 天、非作者、非空评语条件。 |
@@ -157,6 +157,8 @@ CURSOR=$(jq -r '.nextCursor // empty' /tmp/workshop-page.json)
 项目元数据中的建议搭配 `recommended` 最多 50 项，每项可选 `note` 经 trim 后最多 300 字符，见 [catalog.ts](../../packages/contracts/src/catalog.ts)。这些是输入校验上限；“软关系”只表示建议搭配不阻断安装，客户端不会沿该关系自动解析或下载目标。
 
 创建项目、保存草稿或创建新版本时，若新填或改动 `authorTokenEstimate` 中同一项目级或条目级的常态与最高占用，最高上限不得小于常态上限（单值的上下限相同，允许范围交叠）。只填一项或留空仍可；旧标注若未修改可继续读取、保存其他资料或随版本继承。新标注不符合该边界返回 400，`error.details` 指明对应字段，不写入数据。
+
+发布版详情分别返回系统估算 `tokenEstimate`、作者标注 `authorTokenEstimate` 和只读的 AI 估算 `aiTokenEstimate`。后两者的范围与条目标识格式一致。常态和最高占用分别优先使用作者值，其次使用 AI 值，缺项时使用系统估算。系统按静态文本近似计算 Gemini 的 Token 数，不读取词表或向模型发送正文。AI 估算只对应本次补标的发布版本，存放在该版本的 `token_estimate` JSON 内，不随作者标注复制到新版本。
 
 提交审核时，若有逐条标注但缺少总量，系统用送审版本的世界书补齐可计算的常态或最高占用。已有总量保留。纯动态内容缺少对应估算或合计不符合上述规则时，缺项留空。
 

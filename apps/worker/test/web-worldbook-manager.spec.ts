@@ -146,6 +146,7 @@ describe("worldbookManagerModel pure logic", () => {
         tokenEntries: [token],
       },
       authorTokenEstimate: { schemaVersion: 1, entries: { k: { constant: { min: 200, max: 300 } } } },
+      aiTokenEstimate: { schemaVersion: 1, entries: { k: { peak: { min: 400, max: 500 } } } },
     };
     const tree = (entries: WorldbookManagerEntrySummary[], pending = new Map<string, boolean>()) =>
       buildWorldbookTree(applyPendingWorldbookToggles(matchWorldbookTokenEstimates(entries, [item]), pending), {
@@ -154,17 +155,19 @@ describe("worldbookManagerModel pure logic", () => {
     expect(tree([entry]).stats.normalTokens).toEqual({ min: 200, max: 300, dynamic: false });
     const off = tree([entry], new Map([[worldbookEntryKey(entry.bookName, entry.uid), false]]));
     expect(off.stats.normalTokens.max).toBe(0);
-    expect(off.roots[0]?.stats.peakTokens).toMatchObject({ min: 200, max: 300 });
+    expect(off.roots[0]?.stats.peakTokens).toMatchObject({ min: 400, max: 500 });
     for (const copy of [
       [{ ...entry, workshopVersionId: "v2" }],
       [{ ...entry, contentHash: "edited" }],
       [{ ...entry, workshopEntryKey: undefined }],
       [entry, { ...entry, uid: 2 }],
     ]) {
-      expect(tree(copy).stats.normalTokens).toEqual({ min: 0, max: 0, dynamic: true });
+      const { normalTokens, peakTokens } = tree(copy).stats;
+      expect(normalTokens).toEqual({ min: 0, max: 0, dynamic: true });
+      expect(peakTokens).toEqual(normalTokens);
     }
     token.contentMatches = false;
-    expect(tree([entry]).stats.annotatedEntries).toBe(0);
+    expect(tree([entry]).stats).toMatchObject({ annotatedEntries: 0, aiEntries: 0 });
   });
 
   it("reconciles pending toggle drafts back to clean state and collects subtree toggles", () => {

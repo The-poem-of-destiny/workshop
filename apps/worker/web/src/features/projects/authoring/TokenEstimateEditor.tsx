@@ -1,6 +1,7 @@
 import type { AuthorTokenEstimateContract, EntryAuthorTokenEstimateContract } from "@workshop/contracts";
 import {
   changedTokenPeakIsTooLow,
+  knownTokenTotals,
   mergeWorldbookEntryTokenEstimates,
   TOKEN_PEAK_BOUND_ERROR,
   type WorldbookEntryTokenSummary,
@@ -12,22 +13,19 @@ import { createPortal } from "react-dom";
 import { Badge } from "../../../components/ui/badge";
 import { FieldError, FieldHint } from "../../../components/ui/field";
 import { Input } from "../../../components/ui/input";
+import { formatTokenRange } from "../../../lib/token-format";
 import {
   type AuthorTokenEstimateForm,
   EMPTY_ENTRY_TOKEN_ESTIMATE_FORM,
   type EntryTokenEstimateForm,
   parseEntryTokenEstimateForm,
+  rangesToForm,
   type TokenEstimateFieldKey,
   type TokenEstimateIssue,
   tokenEstimateError,
 } from "../projectMetadata";
 
 const NUM_FMT = new Intl.NumberFormat("zh-CN");
-
-function formatRange(range: { min: number; max: number }): string {
-  if (range.min === range.max) return `约 ${NUM_FMT.format(range.min)}`;
-  return `${NUM_FMT.format(range.min)} ~ ${NUM_FMT.format(range.max)}`;
-}
 
 function isEmptyEntryForm(form: EntryTokenEstimateForm): boolean {
   return !form.constantMin.trim() && !form.constantMax.trim() && !form.peakMin.trim() && !form.peakMax.trim();
@@ -188,10 +186,7 @@ export function TokenEstimateEditor({
 
     const nextMerged = mergeWorldbookEntryTokenEstimates(entries, nextParsed);
     onChange({
-      constantMin: String(nextMerged.constant.min),
-      constantMax: nextMerged.constant.max !== nextMerged.constant.min ? String(nextMerged.constant.max) : "",
-      peakMin: String(nextMerged.peak.min),
-      peakMax: nextMerged.peak.max !== nextMerged.peak.min ? String(nextMerged.peak.max) : "",
+      ...rangesToForm(knownTokenTotals(nextMerged)),
       entries: nextEntries,
     });
   }
@@ -268,8 +263,10 @@ export function TokenEstimateEditor({
         <div className="token-estimate-system-ref flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 rounded-lg border border-border bg-surface-muted px-2.5 py-2 text-xs tabular-nums text-muted">
           <span>
             项目级合并结果{tokenError ? "（未保存）" : ""}：常态{" "}
-            <strong className="text-ink">{formatRange(merged.constant)}</strong>（开启 {merged.enabledCount} 条）· 最高{" "}
-            <strong className="text-ink">{formatRange(merged.peak)}</strong>（全部 {merged.totalCount} 条）
+            <strong className="text-ink">{formatTokenRange(merged.constant, merged.constantDynamic)}</strong>（开启{" "}
+            {merged.enabledCount} 条）· 最高{" "}
+            <strong className="text-ink">{formatTokenRange(merged.peak, merged.peakDynamic)}</strong>（全部{" "}
+            {merged.totalCount} 条）
           </span>
           {merged.annotatedCount > 0 ? <span className="text-warning">已手填 {merged.annotatedCount} 条</span> : null}
         </div>

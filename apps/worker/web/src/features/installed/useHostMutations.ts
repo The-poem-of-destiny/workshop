@@ -13,7 +13,6 @@ import {
 import type { ToastInput } from "../../components/ui/toast";
 import type { InstallBridge, InstallCompletion } from "../../lib/install-bridge";
 import { newId } from "../../lib/newId";
-import { writeCachedAuthorTokenEstimate } from "./authorTokenEstimateCache";
 import {
   type BatchInstallTarget,
   type BatchOperationProgress,
@@ -25,6 +24,7 @@ import { updateBatchItem } from "./batchUpdate";
 import { formatConflictCompletionToast } from "./conflictSelection";
 import type { InstalledItem } from "./Installed";
 import { downloadRelease } from "./releaseFiles";
+import { writeCachedTokenEstimates } from "./tokenEstimateCache";
 
 type HostMutationOptions = {
   instances: InstallInstance[] | undefined;
@@ -119,11 +119,11 @@ async function fetchProjectFiles(
     }
     throw reason;
   }
-  const authorTokenEstimate =
-    payload.project.authorTokenEstimate === undefined
-      ? (project.authorTokenEstimate ?? null)
-      : payload.project.authorTokenEstimate;
-  writeCachedAuthorTokenEstimate(payload.project.id, payload.project.version, authorTokenEstimate);
+  const { authorTokenEstimate = project.authorTokenEstimate, aiTokenEstimate = project.aiTokenEstimate } =
+    payload.project;
+  writeCachedTokenEstimates([
+    { projectId: payload.project.id, version: payload.project.version, authorTokenEstimate, aiTokenEstimate },
+  ]);
   return {
     project: {
       ...payload.project,
@@ -133,6 +133,7 @@ async function fetchProjectFiles(
       author: { id: project.author.id, name: project.author.name },
       versionLabel: project.versionLabel ?? null,
       authorTokenEstimate: projectAuthorTokenEstimateSummary(authorTokenEstimate),
+      aiTokenEstimate: projectAuthorTokenEstimateSummary(aiTokenEstimate),
       ...(payload.project.conflicts?.length ? { conflicts: payload.project.conflicts } : {}),
     },
     files,

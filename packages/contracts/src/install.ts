@@ -50,6 +50,7 @@ export type InstallProject = {
   version: string;
   versionLabel?: string | null;
   authorTokenEstimate?: AuthorTokenEstimateContract | null;
+  aiTokenEstimate?: AuthorTokenEstimateContract | null;
   conflicts?: InstallConflictDeclaration[];
 };
 export type InstallLocation = { worldbook: string | null; character: string | null };
@@ -81,6 +82,7 @@ export type InstallInstance = {
     contentHash: string;
   }>;
   authorTokenEstimate?: AuthorTokenEstimateContract | null;
+  aiTokenEstimate?: AuthorTokenEstimateContract | null;
 };
 export type InstallAmbiguousRepairKind =
   | "rebuild-index"

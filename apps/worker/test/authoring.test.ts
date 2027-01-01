@@ -801,7 +801,7 @@ describe("authoring write paths", () => {
   });
 
   it("keeps only matching unambiguous estimates from preannotated metadata on first upload", async () => {
-    const note = { name: "Wind", content: "海风" };
+    const note = { name: "Wind", content: "海风起" };
     const matched = { constant: { min: 20, max: 20 }, peak: { min: 30, max: 30 } };
     const stale = { constant: { min: 400, max: 400 }, peak: { min: 500, max: 500 } };
     const initial = {
@@ -837,7 +837,7 @@ describe("authoring write paths", () => {
       await (await upload(version, saved.rowVersion, [{ content: "潮汐", name: "Harbor", uid: 2 }, first])).json(),
     );
     expect(reordered.authorTokenEstimate).toEqual(initial);
-    const changed = { ...first, content: "白帆" };
+    const changed = { ...first, content: "白帆船" };
     expect((await upload(version, saved.rowVersion, [changed, second])).status).toBe(412);
     const replaced = uploadResponseSchema.parse(
       await (await upload(version, reordered.rowVersion, [changed, second])).json(),

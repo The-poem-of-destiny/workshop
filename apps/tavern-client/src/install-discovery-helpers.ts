@@ -400,20 +400,30 @@ export function cardFingerprint(regex: Row[], start: Group["start"]) {
   };
 }
 
+type EstimateSource = { authorTokenEstimate?: unknown; aiTokenEstimate?: unknown };
+
+function tokenSummaries(source?: EstimateSource) {
+  const authorTokenEstimate = projectAuthorTokenEstimateSummary(parseAuthorTokenEstimate(source?.authorTokenEstimate));
+  const aiTokenEstimate = projectAuthorTokenEstimateSummary(parseAuthorTokenEstimate(source?.aiTokenEstimate));
+  return {
+    ...(authorTokenEstimate ? { authorTokenEstimate } : {}),
+    ...(aiTokenEstimate ? { aiTokenEstimate } : {}),
+  };
+}
+
 export function installFingerprint(
   { book, regex, start }: RecordSet["baseline"],
-  estimate?: InstallFingerprint["authorTokenEstimate"],
+  estimates?: EstimateSource,
   character?: string | null,
 ): InstallFingerprint {
   const items = book.map((row) => [readTokenIdentity(row)?.key, canonicalWorldbookPayload(row)] as const);
   items.sort(([a], [b]) => (a === b ? 0 : (a ?? "") < (b ?? "") ? -1 : 1));
-  const authorTokenEstimate = projectAuthorTokenEstimateSummary(estimate ?? null);
   return {
     book: digest(items),
     contents: items.map(([key, row]) => fnv1aHex(stable([key, fnv1aHex(String(row.content ?? ""))]))),
     ...(character && (regex.length || start) ? { character: digest(character) } : {}),
     ...cardFingerprint(regex, start ?? null),
-    ...(authorTokenEstimate ? { authorTokenEstimate } : {}),
+    ...tokenSummaries(estimates),
   };
 }
 
@@ -429,14 +439,13 @@ export function readFingerprint(value: unknown): InstallFingerprint | undefined 
     !contents.every((h) => typeof h === "string" && /^[a-f0-9]{8}$/.test(h))
   )
     return;
-  const estimate = projectAuthorTokenEstimateSummary(parseAuthorTokenEstimate(value.authorTokenEstimate));
   return {
     book,
     regex,
     start,
     contents,
     ...(typeof value.character === "string" ? { character: value.character } : {}),
-    ...(estimate ? { authorTokenEstimate: estimate } : {}),
+    ...tokenSummaries(value),
   };
 }
 
@@ -444,8 +453,7 @@ function legacyComparison(group: Group, snapshot: Snapshot, legacy?: LegacyCompa
   const { instance, book, regex, start } = group;
   const record = snapshot.records[instance.instanceId];
   const baseline = recordedBaseline(record, instance.version);
-  if (baseline)
-    return installFingerprint(baseline, record?.instance.authorTokenEstimate, record?.instance.location.character);
+  if (baseline) return installFingerprint(baseline, record?.instance, record?.instance.location.character);
   if (record && !isBookHistory(record)) return;
   const previous = legacy?.(group);
   if (previous) {
@@ -471,7 +479,7 @@ function legacyComparison(group: Group, snapshot: Snapshot, legacy?: LegacyCompa
   if (matches.length !== 1) return;
   const original = matches[0]!;
   instance.version = original.instance.version;
-  return installFingerprint(original.baseline, original.instance.authorTokenEstimate, snapshot.character);
+  return installFingerprint(original.baseline, original.instance, snapshot.character);
 }
 
 export function compareGroup(
@@ -488,8 +496,10 @@ export function compareGroup(
   const original = group.comparison;
   instance.state = "baselineUnknown";
   delete instance.authorTokenEstimate;
+  delete instance.aiTokenEstimate;
   if (original) {
     if (original.authorTokenEstimate) instance.authorTokenEstimate = copy(original.authorTokenEstimate);
+    if (original.aiTokenEstimate) instance.aiTokenEstimate = copy(original.aiTokenEstimate);
     const current = installFingerprint(group);
     group.worldbookUnchanged = current.book === original.book;
     const crossCharacter = original.character && original.character !== digest(snapshot.character);
@@ -508,6 +518,7 @@ export function compareGroup(
   if (record?.scriptSnapshot && !instance.location.worldbook && regex.length && instance.state !== "clean") {
     instance.version = "unknown";
     delete instance.authorTokenEstimate;
+    delete instance.aiTokenEstimate;
   }
 }
 

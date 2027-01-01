@@ -2,7 +2,7 @@ import type { ProjectPreviewKind } from "@workshop/contracts";
 import { acquisitionResponseSchema, regexKeysSchema, storedRequirementsSchema } from "@workshop/contracts";
 import type { DataEnv } from "../env";
 import { deleteAdminRecommendation, updateAdminRecommendation } from "../storage/admin-recommendations.js";
-import { parseAuthorTokenEstimate, parseIncludedTypes, parseTags } from "../storage/authoring-model.js";
+import { parseIncludedTypes, parseTags } from "../storage/authoring-model.js";
 import { getProjectEntryIndex, resolveProjectPreviewTarget } from "../storage/content-index.js";
 import {
   getClientChannel,
@@ -16,6 +16,7 @@ import {
   getPublishedVariablePreview,
   isValidProjectListCursor,
   listPublishedProjects,
+  publishedTokenEstimates,
 } from "../storage/projects.js";
 import { getSessionByToken } from "../storage/sessions.js";
 import { parseStoredJson } from "../storage/stored-json.js";
@@ -131,7 +132,8 @@ export async function projectAcquisition(
   const project = await env.DB.prepare(`
     SELECT p.id, r.title, r.project_type, r.included_types,
            COALESCE(p.published_updated_at, p.published_at, r.created_at) AS updated_at, r.tags,
-           r.author_token_estimate, r.requirements, r.regex_count, r.regex_keys
+           r.author_token_estimate, json_extract(r.token_estimate, '$.aiTokenEstimate') AS ai_token_estimate,
+           r.requirements, r.regex_count, r.regex_keys
     FROM projects p JOIN project_versions r ON r.project_id = p.id
     WHERE p.id = ? AND r.id = ?
   `)
@@ -144,6 +146,7 @@ export async function projectAcquisition(
       updated_at: string;
       tags: string;
       author_token_estimate: string | null;
+      ai_token_estimate: string | null;
       requirements: string | null;
       regex_count: number;
       regex_keys: string | null;
@@ -162,6 +165,7 @@ export async function projectAcquisition(
     }
     regexKeys = keys;
   }
+  const estimates = publishedTokenEstimates(project, release.versionId);
   const recorded = await recordAcquisition(env.DB, session, projectId, release.versionId, acquisitionId);
   if (recorded !== "ok") return { ok: false as const, error: recorded };
   const parsedRequirements =
@@ -196,12 +200,7 @@ export async function projectAcquisition(
         manifestHash: release.manifestHash,
         updatedAt: project.updated_at,
         tags: parseTags(project.tags),
-        authorTokenEstimate: parseAuthorTokenEstimate(project.author_token_estimate, {
-          table: "project_versions",
-          column: "author_token_estimate",
-          rowId: release.versionId,
-          versionId: release.versionId,
-        }),
+        ...estimates,
         ...(conflicts ? { conflicts } : {}),
       },
       release: {

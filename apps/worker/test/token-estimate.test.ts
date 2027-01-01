@@ -8,6 +8,7 @@ import { createProject, listAuthorProjects } from "../src/storage/authoring";
 import { submitVersion } from "../src/storage/authoring-submissions";
 import { patchProject } from "../src/storage/authoring-versions";
 import { getPublishedProject, getPublishedProjectsByIds } from "../src/storage/projects";
+import { seedClientChannel } from "./support/client-channel";
 import { applySchema } from "./support/schema";
 
 const bindings = env as unknown as DataEnv;
@@ -150,7 +151,7 @@ describe("project token estimates", () => {
     }
   });
 
-  it("preserves normalized legacy estimates on reads, unrelated edits, and inherited revisions", async () => {
+  it("inherits legacy author estimates but keeps read-only AI annotations on their published revision", async () => {
     const constant = { min: 230, max: 320 };
     const peak = { min: 240, max: 240 };
     const legacy = { schemaVersion: 1 as const, constant, peak, entries: { "array:0": { constant, peak } } };
@@ -174,9 +175,10 @@ describe("project token estimates", () => {
     );
     expect(unrelated.status).toBe(200);
     const { rowVersion } = (await unrelated.json()) as { rowVersion: number };
-    const inherited = await writeProject(path + "/versions", "POST", {}, rowVersion);
-    expect(inherited.status).toBe(201);
-    expect(await latest()).toMatchObject({ project: { summary: "只改简介" }, authorTokenEstimate: legacy });
+    const aiPeak = { min: 400, max: 500 };
+    const ai = { schemaVersion: 1, peak: aiPeak, entries: { "array:0": { peak: aiPeak } } };
+    const forged = await writeProject(path, "PATCH", { aiTokenEstimate: ai }, rowVersion);
+    expect(forged.status).toBe(400);
     const original = await bindings.DB.prepare("SELECT author_token_estimate FROM project_versions WHERE id=?")
       .bind(created.workingVersionId)
       .first<string>("author_token_estimate");
@@ -186,17 +188,49 @@ describe("project token estimates", () => {
     )
       .bind(created.workingVersionId, "2026-12-01T00:00:00.000Z", created.project.id)
       .run();
+    const { estimate: system } = summarizeWorldbookTokens({ entries: [{ content: "世界书正文" }] });
+    await bindings.DB.prepare("UPDATE project_versions SET token_estimate = ? WHERE id = ?")
+      .bind(JSON.stringify({ ...system, aiTokenEstimate: ai }), created.workingVersionId)
+      .run();
+    expect((await latest())?.tokenEstimate).toEqual(system);
+    await bindings.DB.prepare(
+      "INSERT INTO assets (id, project_id, version_id, kind, r2_key, sha256, bytes, mime) VALUES ('wb', ?, ?, 'worldbook', 'wb.json', ?, 100, 'application/json')",
+    )
+      .bind(created.project.id, created.workingVersionId, "a".repeat(64))
+      .run();
+    const inherited = await writeProject(path + "/versions", "POST", {}, rowVersion);
+    expect(inherited.status).toBe(201);
+    expect(await latest()).toMatchObject({ project: { summary: "只改简介" }, authorTokenEstimate: legacy });
+    const estimates = { authorTokenEstimate: legacy, aiTokenEstimate: ai };
     const publicDetail = await SELF.fetch(`https://workshop.test/api/v1/projects/${created.project.id}`);
     expect(publicDetail.status).toBe(200);
-    await expect(publicDetail.json()).resolves.toMatchObject({ authorTokenEstimate: legacy });
+    const detail = await publicDetail.json<{ tokenEstimate: unknown }>();
+    expect(detail).toMatchObject(estimates);
+    expect(detail.tokenEstimate).toEqual(system);
     const batch = await SELF.fetch(`https://workshop.test/api/v1/projects/batch?ids=${created.project.id}`);
-    await expect(batch.json()).resolves.toMatchObject({ items: [{ authorTokenEstimate: legacy }] });
+    await expect(batch.json()).resolves.toMatchObject({ items: [estimates] });
+    const client = await seedClientChannel(bindings.DB, "2026-12-01T00:00:00.000Z");
+    const acquired = await SELF.fetch(`https://workshop.test/api/v1/projects/${created.project.id}/acquisitions`, {
+      method: "POST",
+      headers: { ...client, authorization: `Bearer ${token}`, "Idempotency-Key": crypto.randomUUID() },
+    });
+    await expect(acquired.json()).resolves.toMatchObject({ project: estimates });
     const limited = await getPublishedProjectsByIds(bindings.DB, [created.project.id], undefined, {
-      entryEstimateBytes: 1,
+      entryEstimateBytes: 100, // Each map fits alone. Their combined size exceeds the batch budget.
     });
     const summary = limited.get(created.project.id);
     expect(summary).toMatchObject({ tokenEntriesOmitted: true });
     expect(summary?.authorTokenEstimate).toEqual({ schemaVersion: 1, constant, peak });
+    expect(summary?.aiTokenEstimate).toEqual({ schemaVersion: 1, peak: aiPeak });
+    const catalogue = await getPublishedProjectsByIds(bindings.DB, [created.project.id]);
+    expect(catalogue.get(created.project.id)?.aiTokenEstimate).toEqual({ schemaVersion: 1, peak: aiPeak });
+    await bindings.DB.prepare("UPDATE projects SET published_version_id = working_version_id WHERE id = ?")
+      .bind(created.project.id)
+      .run();
+    expect(await getPublishedProject(bindings.DB, created.project.id)).toMatchObject({
+      authorTokenEstimate: legacy,
+      aiTokenEstimate: null,
+    });
   });
 
   it.each([undefined, 850])("fills valid totals on submit with author peak %s", async (peak) => {

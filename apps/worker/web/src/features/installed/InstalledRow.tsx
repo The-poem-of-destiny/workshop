@@ -1,5 +1,5 @@
 import { Button } from "../../components/ui/button";
-import { formatTokenRange } from "../../lib/token-format";
+import { formatTokenRange, TOKEN_SOURCE_LABEL } from "../../lib/token-format";
 import { TokenEstimateSourceBadge } from "./InstalledTokenOverview";
 import {
   computeInstanceShare,
@@ -11,10 +11,18 @@ import {
   type InstanceShareInfo,
   isInstanceAllDisabled,
   resolveEffectiveTokenEstimate,
+  type TokenEstimateSource,
 } from "./installedStats";
 import { hasPublishedUpdate, isInstalledVersionCurrent, isInstalledVersionUnknown } from "./version-match";
 
 const BADGE_BASE = "rounded-full border border-border px-2 py-0.5 text-xs";
+
+function sourceLabel(sources: ReadonlySet<TokenEstimateSource>) {
+  return (["author", "ai", "system"] as const)
+    .filter((source) => sources.has(source))
+    .map((source) => TOKEN_SOURCE_LABEL[source])
+    .join("、");
+}
 
 function InstalledTokenEstimateBlock({
   effective,
@@ -26,6 +34,9 @@ function InstalledTokenEstimateBlock({
   const isAuthor = effective.source === "author";
   const { reference } = effective;
   const systemEstimate = effective.systemEstimate;
+  const normalLabel = sourceLabel(effective.normalSources);
+  const peakLabel = sourceLabel(effective.peakSources);
+  const split = normalLabel && peakLabel && normalLabel !== peakLabel;
 
   return (
     <div
@@ -37,11 +48,11 @@ function InstalledTokenEstimateBlock({
     >
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5 text-xs">
         <div className="flex flex-wrap items-center gap-2">
-          <TokenEstimateSourceBadge source={effective.source} label={effective.merged ? "条目合并" : undefined} />
+          {!split && <TokenEstimateSourceBadge source={effective.source} label={normalLabel || peakLabel} />}
           <span className="text-ink tabular-nums">
-            常态{effective.systemFallback === "normal" ? "（系统）" : " "}
+            常态{split ? `（${normalLabel}）` : " "}
             <strong>{formatTokenRange(effective.normal, effective.normalDynamic)}</strong> · 最高
-            {effective.systemFallback === "peak" ? "（系统）" : " "}
+            {split ? `（${peakLabel}）` : " "}
             <strong>{formatTokenRange(effective.peak, effective.peakDynamic)}</strong> token
           </span>
         </div>
@@ -54,9 +65,13 @@ function InstalledTokenEstimateBlock({
       </div>
       {reference ? (
         <span className="text-xs text-muted">
-          已按本地内容估算。作者标注仅供默认设置参考
-          {reference.constant ? ` · 常态 ${formatTokenRange(reference.constant)}` : ""}
-          {reference.peak ? ` · 最高 ${formatTokenRange(reference.peak)}` : ""}
+          已按本地内容估算。默认设置参考
+          {reference.constant
+            ? ` · ${TOKEN_SOURCE_LABEL[reference.constantSource]}常态 ${formatTokenRange(reference.constant)}`
+            : ""}
+          {reference.peak
+            ? ` · ${TOKEN_SOURCE_LABEL[reference.peakSource]}最高 ${formatTokenRange(reference.peak)}`
+            : ""}
         </span>
       ) : null}
       {share ? (

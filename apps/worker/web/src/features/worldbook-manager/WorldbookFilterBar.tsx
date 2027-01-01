@@ -185,7 +185,7 @@ export function WorldbookFilterBar({
 
       <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 pt-2 text-xs text-muted tabular-nums">
         <span>
-          匹配 {stats.totalEntries} 条 · 已启用 {stats.enabledEntries} 条 · 采用作者标注 {stats.annotatedEntries} 条
+          匹配 {stats.totalEntries} 条 · 已启用 {stats.enabledEntries} 条
         </span>
         <strong className="text-ink">Token · {formatWorldbookTokenTotals(stats)}</strong>
         <span>

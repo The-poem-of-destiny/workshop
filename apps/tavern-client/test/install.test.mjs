@@ -2869,7 +2869,7 @@ test("scan computes per-instance and scope token estimates reusing domain rules"
   assert.notEqual(edited.tokenEntries[1].contentHash, inst.tokenEntries[1].contentHash);
 });
 
-test("persists version-scoped authorTokenEstimate across scan, migrate, and update", async () => {
+test("keeps author and AI summaries independent across scan, migrate, and version updates", async () => {
   const h = harness();
   const worldbook = JSON.stringify({
     entries: [{ uid: 1, comment: "测试条目", enabled: true, constant: true, content: "正文内容" }],
@@ -2885,7 +2885,8 @@ test("persists version-scoped authorTokenEstimate across scan, migrate, and upda
     peak: { min: 2000, max: 2400 },
   };
 
-  // Install v1 with authorTokenEstimate (including per-entry entries that must be stripped from local records).
+  const aiEstimate = { schemaVersion: 1, peak: { min: 900, max: 1300 } };
+  // The host stores only project ranges for each source.
   const installPreview = await h.manager.preview({
     action: "install",
     project: {
@@ -2893,6 +2894,7 @@ test("persists version-scoped authorTokenEstimate across scan, migrate, and upda
       version: "v1",
       title: "作者估算测试",
       authorTokenEstimate: { ...v1Estimate, entries: { "entry-1": { constant: { min: 500, max: 800 } } } },
+      aiTokenEstimate: { ...aiEstimate, entries: { "entry-1": { peak: { min: 900, max: 1300 } } } },
     },
     files: { worldbook },
     targetWorldbook: "A",
@@ -2900,6 +2902,7 @@ test("persists version-scoped authorTokenEstimate across scan, migrate, and upda
   const installed = await h.manager.confirm(installPreview.previewId);
   const inst1 = installed.scan.instances.find((i) => i.projectId === "author-tok");
   assert.deepEqual(inst1?.authorTokenEstimate, v1Estimate);
+  assert.deepEqual(inst1.aiTokenEstimate, aiEstimate);
 
   // Subsequent scan preserves v1's authorTokenEstimate.
   const rescanned = await h.manager.scan(["A", "B"]);
@@ -2914,9 +2917,10 @@ test("persists version-scoped authorTokenEstimate across scan, migrate, and upda
   const migrated = await h.manager.confirm(migratePreview.previewId);
   const destination = migrated.scan.instances.find((i) => i.projectId === "author-tok" && i.location.worldbook === "B");
   assert.deepEqual(destination?.authorTokenEstimate, v1Estimate);
+  assert.deepEqual(destination.aiTokenEstimate, aiEstimate);
   const { instanceId } = destination;
 
-  // Updating to v2 replaces with v2's authorTokenEstimate.
+  // An older payload without the AI field must not carry v1's estimate into v2.
   const updatePreview = await h.manager.preview({
     action: "update",
     instanceId,
@@ -2924,7 +2928,9 @@ test("persists version-scoped authorTokenEstimate across scan, migrate, and upda
     files: { worldbook },
   });
   const updated = await h.manager.confirm(updatePreview.previewId);
-  assert.deepEqual(updated.scan.instances.find((i) => i.projectId === "author-tok")?.authorTokenEstimate, v2Estimate);
+  const next = updated.scan.instances.find((i) => i.projectId === "author-tok");
+  assert.deepEqual(next?.authorTokenEstimate, v2Estimate);
+  assert.equal(next.aiTokenEstimate, undefined);
 
   // Updating to v3 without authorTokenEstimate clears stale estimate.
   const clearPreview = await h.manager.preview({

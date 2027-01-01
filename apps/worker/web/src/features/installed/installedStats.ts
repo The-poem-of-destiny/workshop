@@ -1,5 +1,4 @@
 import type {
-  AuthorTokenEstimateContract,
   InstallInstance,
   InstallScan,
   InstallTokenSummary,
@@ -10,24 +9,23 @@ import { mergeWorldbookEntryTokenEstimates, resolveProjectTokenRanges } from "@w
 import type { ProjectSummary } from "../../api";
 import { hasPublishedUpdate } from "./version-match";
 
-export interface InstalledItem {
+export interface InstalledItem extends Pick<InstallInstance, "authorTokenEstimate" | "aiTokenEstimate"> {
   instance: InstallInstance;
   project: ProjectSummary | null | undefined;
   failed: boolean;
-  authorTokenEstimate?: AuthorTokenEstimateContract | null;
 }
 
 export type InstalledSortKey = "default" | "constant-desc" | "total-desc" | "entries-desc";
 export type InstalledFilterKey = "all" | "updates" | "local-changed" | "legacy" | "disabled";
-export type TokenEstimateSource = "author" | "system";
+export type TokenEstimateSource = ReturnType<typeof resolveProjectTokenRanges>["constantSource"];
 
 export interface EffectiveInstanceTokenEstimate {
   source: TokenEstimateSource;
   normal: TokenRangeContract | undefined;
   peak: TokenRangeContract | undefined;
-  reference?: AuthorTokenEstimateContract;
-  merged: boolean;
-  systemFallback?: "normal" | "peak";
+  normalSources: ReadonlySet<TokenEstimateSource>;
+  peakSources: ReadonlySet<TokenEstimateSource>;
+  reference?: ReturnType<typeof resolveProjectTokenRanges>;
   normalDynamic: boolean;
   peakDynamic: boolean;
   systemEstimate?: WorldbookTokenEstimateContract;
@@ -37,6 +35,7 @@ export interface InstalledOverviewStats {
   summary: InstallTokenSummary;
   hasSourceSplit: boolean;
   authorCount: number;
+  aiCount: number;
   normalDynamic: boolean;
   peakDynamic: boolean;
   systemCount: number;
@@ -117,6 +116,7 @@ export function sumTokenEstimates(
     acc.conditionalCount += item.conditionalCount;
     acc.disabledCount += item.disabledCount;
     acc.ejsEntryCount += item.ejsEntryCount;
+    if (item.hasDisabledDynamic) acc.hasDisabledDynamic = true;
   }
   acc.hasEjs = acc.ejsEntryCount > 0;
   return acc;
@@ -124,33 +124,58 @@ export function sumTokenEstimates(
 
 export function resolveEffectiveTokenEstimate(item: InstalledItem): EffectiveInstanceTokenEstimate | null {
   const { instance } = item;
+  if (instance.entryCount === 0) return null;
   const author = item.authorTokenEstimate === undefined ? instance.authorTokenEstimate : item.authorTokenEstimate;
+  const ai = item.aiTokenEstimate === undefined ? instance.aiTokenEstimate : item.aiTokenEstimate;
   const { tokenEstimate: system, tokenEntries } = instance;
   const unchanged =
     (instance.worldbookUnchanged ?? instance.state === "clean") &&
     (!tokenEntries || tokenEntries.every((row) => row.contentMatches));
-  const defaults = unchanged ? author : null;
-  const entries = tokenEntries?.length ? mergeWorldbookEntryTokenEstimates(tokenEntries, author?.entries) : null;
-  const merged = Boolean(entries?.annotatedCount && (!defaults?.constant || !defaults.peak));
-  const ranges = resolveProjectTokenRanges(system, defaults);
+  const entries = tokenEntries?.length
+    ? mergeWorldbookEntryTokenEstimates(tokenEntries, author?.entries, ai?.entries)
+    : null;
+  const ranges = resolveProjectTokenRanges(system, unchanged ? author : null, unchanged ? ai : null);
   if (!ranges.constant && !ranges.peak && !entries) return null;
-  const disabled = system && system.disabledCount > 0 && estimateEnabledCount(system) === 0;
-  const zero = { min: 0, max: 0 };
-  const normal = disabled ? zero : (defaults?.constant ?? entries?.constant ?? ranges.constant);
-  const peak = defaults?.peak ?? entries?.peak ?? ranges.peak;
+  function select(field: "constant" | "peak") {
+    const source = ranges[`${field}Source`];
+    // Only an explicit author value for this field supersedes an AI total, never a peak inferred from normal.
+    const authorEntries = source === "ai" && author?.entries;
+    const authorField =
+      authorEntries &&
+      tokenEntries?.some((row) => (field === "peak" || row.enabled) && authorEntries[row.entryKey]?.[field]);
+    if (entries && (source === "system" || authorField)) {
+      return { range: entries[field], dynamic: entries[`${field}Dynamic`], sources: entries[`${field}Sources`] };
+    }
+    const range = ranges[field];
+    // Older automatic totals could report zero for unestimated dynamic rows.
+    const dynamic =
+      (field === "peak" && source === "system" && system?.hasDisabledDynamic === true) ||
+      (range?.max === 0 &&
+        Boolean(
+          source === "system"
+            ? system?.hasEjs
+            : (source === "author" ? author : ai)?.entries && entries?.[`${field}Dynamic`],
+        ));
+    return { range, dynamic, sources: new Set(range ? [source] : []) };
+  }
+  const disabled = entries
+    ? entries.enabledCount === 0
+    : system && system.disabledCount > 0 && estimateEnabledCount(system) === 0;
+  const normal = disabled
+    ? { range: { min: 0, max: 0 }, dynamic: false, sources: new Set<TokenEstimateSource>() }
+    : select("constant");
+  const peak = select("peak");
+  const has = (source: TokenEstimateSource) => normal.sources.has(source) || peak.sources.has(source);
+  const reference = !unchanged ? resolveProjectTokenRanges(undefined, author, ai) : null;
   return {
-    source: defaults?.constant || defaults?.peak || merged ? "author" : "system",
-    normal,
-    peak,
-    systemFallback:
-      merged || !system || !defaults ? undefined : !defaults.constant ? "normal" : !defaults.peak ? "peak" : undefined,
-    merged,
-    normalDynamic:
-      !disabled &&
-      (!defaults?.constant || !normal?.max) &&
-      (entries?.constantDynamic ?? (system?.hasEjs && !normal?.max) ?? false),
-    peakDynamic: (!defaults?.peak || !peak?.max) && (entries?.peakDynamic ?? (system?.hasEjs && !peak?.max) ?? false),
-    reference: !unchanged && (author?.constant || author?.peak) ? author : undefined,
+    source: has("author") ? "author" : has("ai") ? "ai" : "system",
+    normal: normal.range,
+    peak: peak.range,
+    normalSources: normal.sources,
+    peakSources: peak.sources,
+    normalDynamic: normal.dynamic,
+    peakDynamic: peak.dynamic,
+    reference: reference?.constant || reference?.peak ? reference : undefined,
     systemEstimate: system,
   };
 }
@@ -180,6 +205,7 @@ export function resolveInstalledOverviewStats(
   if (!scan) return null;
   const summary = resolveInstalledTokenSummary(scan, items);
   let authorCount = 0;
+  let aiCount = 0;
   let normalDynamic = false;
   let peakDynamic = false;
   let systemCount = 0;
@@ -190,7 +216,8 @@ export function resolveInstalledOverviewStats(
     const effective = resolveEffectiveTokenEstimate(item);
     if (!effective) continue;
     if (effective.source === "author") authorCount += 1;
-    else systemCount += 1;
+    if (effective.normalSources.has("ai") || effective.peakSources.has("ai")) aiCount += 1;
+    if (effective.source === "system") systemCount += 1;
 
     normalDynamic ||= effective.normalDynamic;
     peakDynamic ||= effective.peakDynamic;
@@ -198,7 +225,7 @@ export function resolveInstalledOverviewStats(
     installedPeak = addTokenRanges(installedPeak, effective.peak);
   }
 
-  if (!summary && authorCount === 0) return null;
+  if (!summary && authorCount === 0 && aiCount === 0) return null;
   const resolvedSummary = summary ?? {
     total: emptyTokenEstimate(),
     installed: emptyTokenEstimate(),
@@ -213,6 +240,7 @@ export function resolveInstalledOverviewStats(
     summary: resolvedSummary,
     hasSourceSplit: Boolean(scan.tokenSummary),
     authorCount,
+    aiCount,
     normalDynamic,
     peakDynamic,
     systemCount,

@@ -10,6 +10,7 @@ import {
   extractWorldbookEntryTokenSummaries,
   getProjectEntryKey,
   isProjectRegexEntry,
+  knownTokenTotals,
   mergeWorldbookEntryTokenEstimates,
   type ProjectEntryKind,
   removeStartPackEntry,
@@ -85,8 +86,12 @@ async function reconcileWorldbookEstimate(
 
 function mergedWorldbookEstimate(next: unknown, retained: EntryEstimates): AuthorTokenEstimateContract | null {
   if (Object.keys(retained).length === 0) return null;
-  const { constant, peak } = mergeWorldbookEntryTokenEstimates(extractWorldbookEntryTokenSummaries(next), retained);
-  const merged = authorTokenEstimateSchema.safeParse({ schemaVersion: 1, constant, peak, entries: retained });
+  const totals = mergeWorldbookEntryTokenEstimates(extractWorldbookEntryTokenSummaries(next), retained);
+  const merged = authorTokenEstimateSchema.safeParse({
+    schemaVersion: 1,
+    ...knownTokenTotals(totals),
+    entries: retained,
+  });
   if (merged.success) return merged.data;
   // The existing bounds can exclude a merged total, but must not erase valid individual annotations
   // or emit an invalid/empty estimate object.

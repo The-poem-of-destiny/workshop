@@ -30,6 +30,7 @@ export interface WorldbookTreeEntryInput {
   tokenEstimate: number;
   isPureDynamic?: boolean;
   tokenOverride?: EntryTokenOverride;
+  aiTokenOverride?: EntryTokenOverride;
   workshopProjectId?: string | null;
   destinedMeta?: DestinedMeta | null;
   destinedMetaError?: string | null;
@@ -62,6 +63,7 @@ export interface WorldbookTreeStats {
   totalEntries: number;
   enabledEntries: number;
   annotatedEntries: number;
+  aiEntries: number;
   constantTokens: WorldbookTreeTokenRange;
   conditionalTokens: WorldbookTreeTokenRange;
   disabledTokens: WorldbookTreeTokenRange;
@@ -147,6 +149,7 @@ function createEmptyStats(): WorldbookTreeStats {
     totalEntries: 0,
     enabledEntries: 0,
     annotatedEntries: 0,
+    aiEntries: 0,
     constantTokens: { min: 0, max: 0, dynamic: false },
     conditionalTokens: { min: 0, max: 0, dynamic: false },
     disabledTokens: { min: 0, max: 0, dynamic: false },
@@ -168,7 +171,8 @@ function addEntryToStats(
   tokens: ReturnType<typeof resolveWorldbookEntryTokenRanges>,
 ): void {
   stats.totalEntries += 1;
-  if (entry.tokenOverride) stats.annotatedEntries += 1;
+  if (tokens.constantSource === "author" || tokens.peakSource === "author") stats.annotatedEntries += 1;
+  if (tokens.constantSource === "ai" || tokens.peakSource === "ai") stats.aiEntries += 1;
   addTokens(stats.peakTokens, tokens.peak, tokens.peakDynamic);
   if (entry.enabled) {
     stats.enabledEntries += 1;
@@ -299,7 +303,12 @@ export function buildWorldbookTree(
     }
 
     const staticTokens = Number.isFinite(entry.tokenEstimate) && entry.tokenEstimate > 0 ? entry.tokenEstimate : 0;
-    const tokens = resolveWorldbookEntryTokenRanges(staticTokens, entry.tokenOverride, entry.isPureDynamic);
+    const tokens = resolveWorldbookEntryTokenRanges(
+      staticTokens,
+      entry.tokenOverride,
+      entry.isPureDynamic,
+      entry.aiTokenOverride,
+    );
     addEntryToStats(totalStats, entry, tokens);
 
     const basePath = parsed.segments.length > 0 ? parsed.segments : [UNGROUPED_LABEL];

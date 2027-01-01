@@ -20,9 +20,11 @@ describe("token-estimate", () => {
   });
 
   it("estimates Chinese, English, and mixed text reasonably", () => {
+    // Gemini-style estimates for prose, and numbers counted digit by digit.
     const zh = estimateTextTokens("这是一段用于测试的世界书设定内容，包含人物背景与规则说明。");
-    expect(zh).toBeGreaterThanOrEqual(20);
-    expect(zh).toBeLessThanOrEqual(35);
+    expect(zh).toBeGreaterThanOrEqual(16);
+    expect(zh).toBeLessThanOrEqual(21);
+    expect(estimateTextTokens("20261231")).toBe(8);
 
     const en = estimateTextTokens("The quick brown fox jumps over the lazy dog.");
     expect(en).toBeGreaterThanOrEqual(8);
@@ -128,6 +130,20 @@ describe("token-estimate", () => {
     // Peak: entry 0 (400~600) + entry 1 (fallback to constant 50~50) + entry 2 (200~500).
     expect(merged.peak).toEqual({ min: 650, max: 1150 });
     expect(merged.annotatedCount).toBe(3);
+  });
+
+  it("uses author then AI per range and ignores both after local content changes", () => {
+    const rows = [
+      { entryKey: "a", enabled: true, staticTokens: 0, isPureDynamic: true },
+      { entryKey: "b", enabled: true, staticTokens: 5, isPureDynamic: false, contentMatches: false },
+    ];
+    const author = { constant: { min: 0, max: 10 } };
+    const ai = { constant: { min: 20, max: 40 }, peak: { min: 50, max: 70 } };
+    const result = mergeWorldbookEntryTokenEstimates(rows, { a: author, b: author }, { a: ai, b: ai });
+    expect(result.constant).toEqual({ min: 5, max: 15 });
+    expect(result.peak).toEqual({ min: 55, max: 75 });
+    expect(result.peakDynamic).toBe(false);
+    expect(result.annotatedCount).toBe(1);
   });
 });
 

@@ -10,7 +10,6 @@ import type {
   WorldbookToggleResult,
 } from "@workshop/contracts";
 import {
-  type EntryTokenOverride,
   hasWorkshopRegexPrefix,
   resolveEffectiveWorldbookRoles,
   resolveWorldbookEntryTokenRanges,
@@ -26,12 +25,13 @@ import {
   type WorldbookEntryStrategyType,
   type WorldbookToggleImpact,
   type WorldbookTogglePendingChange,
+  type WorldbookTreeEntryInput,
   type WorldbookTreeNode,
   type WorldbookTreeStats,
   type WorldbookTreeTokenRange,
 } from "@workshop/domain/worldbook-tree";
 import type { UserFacingError } from "../../api";
-import { formatTokenRange } from "../../lib/token-format";
+import { formatEntryTokenRanges, formatTokenRange } from "../../lib/token-format";
 import type { InstalledItem } from "../installed/installedStats";
 import type { HostWorldbooks } from "../installed/scanScope";
 
@@ -147,7 +147,8 @@ export function formatRelationModeLabel(mode: "conflict" | "override"): string {
   return mode === "override" ? "覆盖替代" : "互斥";
 }
 
-export type WorldbookTokenEntry = WorldbookManagerEntrySummary & { tokenOverride?: EntryTokenOverride };
+type EntryOverrides = Pick<WorldbookTreeEntryInput, "tokenOverride" | "aiTokenOverride">;
+export type WorldbookTokenEntry = WorldbookManagerEntrySummary & EntryOverrides;
 
 function tokenIdentity(entry: WorldbookManagerEntrySummary) {
   return JSON.stringify([entry.bookName, entry.workshopProjectId, entry.workshopVersionId, entry.workshopEntryKey]);
@@ -165,34 +166,37 @@ export function matchWorldbookTokenEstimates(
     const key = tokenIdentity(entry);
     candidates.set(key, candidates.has(key) ? null : entry);
   }
-  const overrides = new Map<WorldbookManagerEntrySummary, EntryTokenOverride | undefined>();
-  for (const { instance, authorTokenEstimate } of items) {
+  const overrides = new Map<WorldbookManagerEntrySummary, EntryOverrides>();
+  for (const { instance, authorTokenEstimate, aiTokenEstimate } of items) {
     if (!instance.location.worldbook || !instance.version || instance.version === "unknown") continue;
     for (const { entryKey, contentHash, contentMatches } of instance.tokenEntries ?? []) {
       const key = JSON.stringify([instance.location.worldbook, instance.projectId, instance.version, entryKey]);
       const entry = candidates.get(key);
       if (!entry) continue;
       const matches = !overrides.has(entry) && contentMatches && contentHash && entry.contentHash === contentHash;
-      overrides.set(entry, matches ? authorTokenEstimate?.entries?.[entryKey] : undefined);
+      overrides.set(entry, {
+        tokenOverride: matches ? authorTokenEstimate?.entries?.[entryKey] : undefined,
+        aiTokenOverride: matches ? aiTokenEstimate?.entries?.[entryKey] : undefined,
+      });
     }
   }
-  return entries.map((entry) => ({ ...entry, tokenOverride: overrides.get(entry) }));
+  return entries.map((entry) => {
+    const match = overrides.get(entry);
+    return { ...entry, tokenOverride: match?.tokenOverride, aiTokenOverride: match?.aiTokenOverride };
+  });
 }
 
 export function formatWorldbookEntryTokens(summary: WorldbookTokenEntry, detail?: WorldbookManagerEntrySummary | null) {
   const item = detail ?? summary;
-  const override =
-    !detail || (detail.contentHash === summary.contentHash && tokenIdentity(detail) === tokenIdentity(summary))
-      ? summary.tokenOverride
-      : undefined;
-  const tokens = resolveWorldbookEntryTokenRanges(item.tokenEstimate, override, item.isPureDynamic);
-  const peak = formatTokenRange(tokens.peak, tokens.peakDynamic);
-  const normal = formatTokenRange(tokens.constant, tokens.constantDynamic);
-  const source = override ? "作者标注" : "系统估算";
-  if (!summary.enabled) return `${source} · 开启后最高 ${peak}`;
-  if (!override?.peak) return `${source} ${normal}`;
-  if (!override.constant) return `系统估算常态 ${normal} · 作者标注最高 ${peak}`;
-  return `作者标注常态 ${normal} · 最高 ${peak}`;
+  const matches =
+    !detail || (detail.contentHash === summary.contentHash && tokenIdentity(detail) === tokenIdentity(summary));
+  const tokens = resolveWorldbookEntryTokenRanges(
+    item.tokenEstimate,
+    matches ? summary.tokenOverride : undefined,
+    item.isPureDynamic,
+    matches ? summary.aiTokenOverride : undefined,
+  );
+  return formatEntryTokenRanges(tokens, summary.enabled);
 }
 
 export function formatWorldbookTokenRange(range: WorldbookTreeTokenRange) {
@@ -200,7 +204,13 @@ export function formatWorldbookTokenRange(range: WorldbookTreeTokenRange) {
 }
 
 export function formatWorldbookTokenTotals(stats: WorldbookTreeStats) {
-  return `常态 ${formatWorldbookTokenRange(stats.normalTokens)} · 全开最高 ${formatWorldbookTokenRange(stats.peakTokens)}`;
+  const sources = [
+    stats.annotatedEntries && `作者标注 ${stats.annotatedEntries} 条`,
+    stats.aiEntries && `AI 估算 ${stats.aiEntries} 条`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+  return `常态 ${formatWorldbookTokenRange(stats.normalTokens)} · 全开最高 ${formatWorldbookTokenRange(stats.peakTokens)} · ${sources || "系统估算"}`;
 }
 
 export function applyPendingWorldbookToggles(

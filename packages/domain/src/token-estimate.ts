@@ -20,6 +20,7 @@ export interface WorldbookTokenEstimate {
   disabledCount: number;
   hasEjs: boolean;
   ejsEntryCount: number;
+  hasDisabledDynamic?: boolean;
 }
 
 export interface EntryTokenEstimate {
@@ -221,14 +222,26 @@ export function invalidTokenPeakField(
   return changedTokenPeakIsTooLow(value, previous) ? "authorTokenEstimate.peak" : null;
 }
 
+type TokenSource = "author" | "ai" | "system";
+
 export interface MergedProjectTokenEstimate {
   constant: EntryTokenRangeInput;
   peak: EntryTokenRangeInput;
   enabledCount: number;
   totalCount: number;
   annotatedCount: number;
+  constantSources: ReadonlySet<TokenSource>;
+  peakSources: ReadonlySet<TokenSource>;
   constantDynamic: boolean;
   peakDynamic: boolean;
+}
+
+// A partial sum can guide the UI but must not be saved as an author's complete estimate.
+export function knownTokenTotals(merged: MergedProjectTokenEstimate): EntryTokenOverride {
+  return {
+    ...(!merged.constantDynamic && { constant: merged.constant }),
+    ...(!merged.peakDynamic && { peak: merged.peak }),
+  };
 }
 
 export interface StrippedEjsResult {
@@ -312,86 +325,45 @@ export function stripEjsForTokenEstimate(content: string): StrippedEjsResult {
   return { staticText, hasEjs, hasDynamicOutput };
 }
 
-function isCjkIdeographOrKana(cp: number): boolean {
-  return (
-    (cp >= 0x4e00 && cp <= 0x9fff) || // CJK Unified Ideographs
-    (cp >= 0x3400 && cp <= 0x4dbf) || // CJK Extension A
-    (cp >= 0x3040 && cp <= 0x30ff) || // Hiragana & Katakana
-    (cp >= 0xac00 && cp <= 0xd7af) || // Hangul Syllables
-    (cp >= 0xf900 && cp <= 0xfaff) || // CJK Compatibility Ideographs
-    (cp >= 0x20000 && cp <= 0x2ebef) // CJK Extensions B-F
-  );
-}
-
-function isCjkPunctuation(cp: number): boolean {
-  return (cp >= 0x3000 && cp <= 0x303f) || (cp >= 0xff00 && cp <= 0xffef);
-}
-
-function isAsciiWordChar(cp: number): boolean {
-  return (
-    (cp >= 0x30 && cp <= 0x39) || // 0-9
-    (cp >= 0x41 && cp <= 0x5a) || // A-Z
-    (cp >= 0x61 && cp <= 0x7a) || // a-z
-    cp === 0x5f // _
-  );
-}
-
-function isWhitespace(cp: number): boolean {
-  return cp === 0x20 || cp === 0x09 || cp === 0x0a || cp === 0x0d || cp === 0x0c || cp === 0x0b;
+function estimateNonLetter(cp: number): number {
+  if (cp >= 48 && cp <= 57) return 1;
+  if (cp === 13) return 0;
+  if (cp === 10) return 0.8;
+  if ((cp >= 0x3400 && cp <= 0x9fff) || (cp >= 0xf900 && cp <= 0xfaff)) return 0.63;
+  if ((cp >= 0x3000 && cp <= 0x303f) || (cp >= 0xff00 && cp <= 0xffef)) return 0.65;
+  if ((cp >= 0x3040 && cp <= 0x30ff) || (cp >= 0xac00 && cp <= 0xd7af)) return 0.85;
+  if (cp > 0xffff) return 1.5;
+  return cp < 128 ? 0.82 : 0.55;
 }
 
 /**
- * Lightweight zero-dependency token estimator for mixed CJK/English/Markdown text.
- * Calibrated as a middle-ground approximation across mainstream LLM tokenizers.
+ * Approximate Gemini text lengths locally without a vocabulary or network requests.
+ * Coarse weights from mixed Chinese, English, code and JSON samples. Round once per entry.
  */
 export function estimateTextTokens(text: string): number {
-  if (!text || text.trim().length === 0) return 0;
-
-  let estimate = 0;
-  let asciiWordLen = 0;
-
-  const flushAsciiWord = () => {
-    if (asciiWordLen > 0) {
-      estimate += Math.max(0.75, asciiWordLen / 4);
-      asciiWordLen = 0;
+  if (!text || !text.trim()) return 0;
+  let total = 0;
+  let letters = 0;
+  let spaces = 0;
+  for (const char of text) {
+    const cp = char.codePointAt(0)!;
+    const letter = (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122);
+    if (!letter && letters) {
+      total += Math.max(0.8, letters / 5);
+      letters = 0;
     }
-  };
-
-  for (let i = 0; i < text.length; ) {
-    const cp = text.codePointAt(i)!;
-    const step = cp > 0xffff ? 2 : 1;
-
-    if (isAsciiWordChar(cp)) {
-      asciiWordLen += 1;
-      i += step;
+    if (cp === 32 || cp === 9) {
+      spaces++;
       continue;
     }
-
-    flushAsciiWord();
-
-    if (isCjkIdeographOrKana(cp)) {
-      estimate += 0.85;
-    } else if (isCjkPunctuation(cp)) {
-      estimate += 0.65;
-    } else if (cp === 0x0a) {
-      estimate += 0.4;
-    } else if (isWhitespace(cp)) {
-      estimate += 0.1;
-    } else if (cp > 0xffff) {
-      estimate += 1.5;
-    } else if (cp < 0x80) {
-      // ASCII punctuation / Markdown / HTML / JSON syntax characters
-      estimate += 0.6;
-    } else {
-      // Other non-ASCII letters/symbols (Latin extended, Cyrillic, etc.)
-      estimate += 0.55;
-    }
-
-    i += step;
+    if (spaces > 1) total += 0.6;
+    spaces = 0;
+    if (letter) letters++;
+    else total += estimateNonLetter(cp);
   }
-
-  flushAsciiWord();
-  return Math.max(1, Math.round(estimate));
+  if (letters) total += Math.max(0.8, letters / 5);
+  if (spaces > 1) total += 0.6;
+  return Math.max(1, Math.round(total));
 }
 
 export function estimateWorldbookEntryTokens(content: string): EntryTokenEstimate {
@@ -429,6 +401,7 @@ export function resolveWorldbookEntryStrategy(entry: Record<string, unknown>): "
 export interface WorldbookRowTokenContribution {
   tokens: number;
   bucket: "constant" | "conditional" | "disabled";
+  isPureDynamic: boolean;
   hasEjs: boolean;
 }
 
@@ -449,7 +422,7 @@ export function createWorldbookTokenEstimate(): WorldbookTokenEstimate {
 export function estimateWorldbookRowTokenContribution(
   entry: Record<string, unknown>,
   contentOverride?: string,
-): WorldbookRowTokenContribution & Pick<EntryTokenEstimate, "isPureDynamic"> {
+): WorldbookRowTokenContribution {
   const content = contentOverride ?? (typeof entry.content === "string" ? entry.content : "");
   const estimate = estimateWorldbookEntryTokens(content);
   if (!resolveWorldbookEntryEnabled(entry)) {
@@ -469,6 +442,7 @@ export function addWorldbookRowTokenContribution(
   if (contribution.bucket === "disabled") {
     target.disabledTokens += contribution.tokens;
     target.disabledCount += 1;
+    if (contribution.isPureDynamic) target.hasDisabledDynamic = true;
     return;
   }
   if (contribution.hasEjs) {
@@ -510,7 +484,7 @@ export function summarizeWorldbookTokens(raw: unknown): WorldbookTokenPreview {
       : resolveWorldbookEntryStrategy(entry) === "constant"
         ? "constant"
         : "conditional";
-    addWorldbookRowTokenContribution(estimate, { tokens, bucket, hasEjs: enabled && hasEjs });
+    addWorldbookRowTokenContribution(estimate, { tokens, bucket, hasEjs: enabled && hasEjs, isPureDynamic });
     const name =
       [entry.comment, entry.name].find(
         (value): value is string => typeof value === "string" && value.trim().length > 0,
@@ -529,18 +503,26 @@ export function extractWorldbookEntryTokenSummaries(raw: unknown): WorldbookEntr
   return summarizeWorldbookTokens(raw).entries;
 }
 
+function tokenRangeSource(author?: EntryTokenRangeInput, ai?: EntryTokenRangeInput): TokenSource {
+  return author ? "author" : ai ? "ai" : "system";
+}
+
 export function resolveWorldbookEntryTokenRanges(
   staticTokens: number,
   override?: EntryTokenOverride,
   isPureDynamic = false,
+  ai?: EntryTokenOverride,
 ) {
-  const constant = override?.constant ?? { min: staticTokens, max: staticTokens };
-  const constantDynamic = isPureDynamic && !override?.constant;
+  const constant = override?.constant ?? ai?.constant ?? { min: staticTokens, max: staticTokens };
+  const constantSource = tokenRangeSource(override?.constant, ai?.constant);
+  const constantDynamic = isPureDynamic && constantSource === "system";
   return {
     constant,
-    peak: override?.peak ?? constant,
+    peak: override?.peak ?? ai?.peak ?? constant,
+    constantSource,
+    peakSource: override?.peak || ai?.peak ? tokenRangeSource(override?.peak, ai?.peak) : constantSource,
     constantDynamic,
-    peakDynamic: constantDynamic && !override?.peak,
+    peakDynamic: constantDynamic && !override?.peak && !ai?.peak,
   };
 }
 
@@ -548,17 +530,20 @@ export function resolveWorldbookEntryTokenRanges(
 export function resolveProjectTokenRanges(
   system?: WorldbookTokenEstimate | null,
   author?: AuthorTokenEstimateSummary | null,
+  ai?: AuthorTokenEstimateSummary | null,
 ) {
   const normal = (system?.constantTokens ?? 0) + (system?.conditionalTokens ?? 0);
   const peak = normal + (system?.disabledTokens ?? 0);
   return {
-    constant: author?.constant ?? (system ? { min: normal, max: normal } : undefined),
-    peak: author?.peak ?? (system ? { min: peak, max: peak } : undefined),
+    constant: author?.constant ?? ai?.constant ?? (system ? { min: normal, max: normal } : undefined),
+    peak: author?.peak ?? ai?.peak ?? (system ? { min: peak, max: peak } : undefined),
+    constantSource: tokenRangeSource(author?.constant, ai?.constant),
+    peakSource: tokenRangeSource(author?.peak, ai?.peak),
   };
 }
 
 /**
- * Merges per-entry token estimates (author overrides falling back to static estimates)
+ * Merges per-entry token estimates (author, then AI, then static)
  * into project-level Normal (constant) and Peak ranges:
  * - Normal (constant): sums enabled entries only, regardless of blue/green activation mode.
  * - Peak: sums ALL entries regardless of enabled/disabled state or activation mode.
@@ -568,6 +553,7 @@ export function mergeWorldbookEntryTokenEstimates(
     contentMatches?: boolean;
   })[],
   overrides?: Readonly<Record<string, EntryTokenOverride | undefined>>,
+  aiOverrides?: Readonly<Record<string, EntryTokenOverride | undefined>>,
 ): MergedProjectTokenEstimate {
   let constantMin = 0;
   let constantMax = 0;
@@ -575,16 +561,19 @@ export function mergeWorldbookEntryTokenEstimates(
   let peakMax = 0;
   let enabledCount = 0;
   let annotatedCount = 0;
+  const constantSources = new Set<TokenSource>();
+  const peakSources = new Set<TokenSource>();
   let constantDynamic = false;
   let peakDynamic = false;
 
   for (const entry of entries) {
     const override = entry.contentMatches === false ? undefined : overrides?.[entry.entryKey];
-    const hasOverride = Boolean(override && (override.constant || override.peak));
-    if (hasOverride) annotatedCount += 1;
-
-    const ranges = resolveWorldbookEntryTokenRanges(entry.staticTokens, override, entry.isPureDynamic);
+    const ai = entry.contentMatches === false ? undefined : aiOverrides?.[entry.entryKey];
+    const ranges = resolveWorldbookEntryTokenRanges(entry.staticTokens, override, entry.isPureDynamic, ai);
+    if (ranges.constantSource !== "system" || ranges.peakSource !== "system") annotatedCount++;
+    peakSources.add(ranges.peakSource);
     if (entry.enabled) {
+      constantSources.add(ranges.constantSource);
       enabledCount += 1;
       constantMin += ranges.constant.min;
       constantMax += ranges.constant.max;
@@ -602,6 +591,8 @@ export function mergeWorldbookEntryTokenEstimates(
     enabledCount,
     totalCount: entries.length,
     annotatedCount,
+    constantSources,
+    peakSources,
     constantDynamic,
     peakDynamic,
   };

@@ -1,4 +1,3 @@
-import { parseAuthorTokenEstimate } from "@workshop/domain";
 import { installFingerprint } from "./install-discovery-helpers.js";
 import {
   type ComparisonCache,
@@ -67,8 +66,7 @@ function legacyLookup(storage: Pick<Storage, "getItem">, scriptId: string): Lega
         (start !== null && !isPlainRecord(start))
       )
         return;
-      const estimate = parseAuthorTokenEstimate(item.authorTokenEstimate) ?? undefined;
-      const fingerprint = installFingerprint(item.baseline as RecordSet["baseline"], estimate, location.character);
+      const fingerprint = installFingerprint(item.baseline as RecordSet["baseline"], item, location.character);
       if (!direct && fingerprint.book !== installFingerprint(group).book) return;
       return { version: item.version, fingerprint };
     } catch {
