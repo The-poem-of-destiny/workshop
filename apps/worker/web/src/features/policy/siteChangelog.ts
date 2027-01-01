@@ -25,6 +25,23 @@ export const SITE_CHANGELOG_KIND_LABELS: Record<SiteChangelogItemKind, string> =
  */
 export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
   {
+    id: "v1.0.0-rc.36",
+    version: "v1.0.0-rc.36",
+    date: "2027-01-01",
+    items: [
+      {
+        kind: "fix",
+        title: "下载中断后重试不再重复计数",
+        detail: "安装或更新单个模组时，在原弹窗里点击「重新下载」，同一次下载只计一次。",
+      },
+      {
+        kind: "improve",
+        title: "版本失效时可刷新作品信息",
+        detail: "刷新后由你确认是否下载新版本。若有未保存的心得或推荐内容，刷新前会先提醒你。",
+      },
+    ],
+  },
+  {
     id: "v1.0.0-rc.35",
     version: "v1.0.0-rc.35",
     date: "2027-01-01",
