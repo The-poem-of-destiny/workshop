@@ -22,7 +22,6 @@ interface TurnstileRenderOptions {
 }
 
 export interface TurnstileApi {
-  ready?: (callback: () => void) => void;
   render: (container: HTMLElement, options: TurnstileRenderOptions) => string;
   remove: (widgetId: string) => void;
 }
@@ -93,12 +92,8 @@ function injectScript(signal: AbortSignal): Promise<TurnstileApi> {
     const onLoad = () => {
       const api = window.turnstile;
       if (!api) return onError();
-      try {
-        if (api.ready) api.ready(() => finish(api));
-        else finish(api);
-      } catch {
-        onError();
-      }
+      // Async scripts signal readiness via load; Turnstile.ready() throws 3857.
+      finish(api);
     };
     if (signal.aborted) return onAbort();
     signal.addEventListener("abort", onAbort, { once: true });

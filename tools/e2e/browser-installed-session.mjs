@@ -451,6 +451,9 @@ export async function runInstalledCopyCheck({ base, browser, observePage, check,
             ? route.fulfill({
                 contentType: "application/javascript",
                 body: `window.turnstile = {
+                ready: document.currentScript.async || document.currentScript.defer
+                  ? () => { throw new Error("Turnstile 3857: ready() requires a synchronous script"); }
+                  : (callback) => callback(),
                 render(container, options) {
                   const button = document.createElement("button");
                   button.textContent = "模拟安全验证";
