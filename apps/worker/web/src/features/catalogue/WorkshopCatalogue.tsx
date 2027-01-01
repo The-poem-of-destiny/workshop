@@ -12,6 +12,7 @@ import { CATALOGUE_HEADING_CLASS } from "../projects/CardMetaParts";
 import { CollectionAuthorBanner } from "../projects/CollectionAuthorBanner";
 import { type DiscoveryPool, ProjectCard } from "../projects/ProjectCard";
 import type { SubscriptionMutations } from "../projects/subscriptionUpdates";
+import { useExpiryTick } from "../projects/useDiscoveryPresentationTime";
 import { CatalogueLoadMoreFooter } from "./CatalogueLoadMore";
 import { CatalogueSkeletonCards } from "./CatalogueSkeleton";
 import {
@@ -303,6 +304,23 @@ export function WorkshopCatalogue({
     hasUpdate,
     applyUpdate,
   } = catalogue;
+  const now = Date.now();
+  const newWorkWindow = 7 * 24 * 60 * 60 * 1000;
+  let nextExpiry = Number.POSITIVE_INFINITY;
+  const cards = !listLoading && loadedQuery === queryKey ? projects : [];
+  function catalogueBadge(project: ProjectSummary) {
+    if (compact) return null;
+    const pool = discoveryPoolById.get(project.id);
+    if (pool) return pool;
+    if (pool === undefined && project.editorialRecommended) return "recommended";
+    if (sort === "published" || !project.publishedAt) return null;
+    const published = Date.parse(project.publishedAt);
+    if (published <= now && now < published + newWorkWindow) {
+      nextExpiry = Math.min(nextExpiry, published + newWorkWindow);
+      return "recent";
+    }
+    return null;
+  }
   const searchTerm = search.trim();
   const installHintScope = JSON.stringify([queryKey, layout, compact, installGuidance]);
   const [installHint, setInstallHint] = useState<{ projectId: string; message: string; scope: string } | null>(null);
@@ -418,7 +436,7 @@ export function WorkshopCatalogue({
     [me, onLogin, subscriptionRead, reloadSubscriptions, subscribedIds, subscriptionMutations, pushToast, setError],
   );
 
-  return (
+  const section = (
     <section className="catalogue-section flex min-w-0 flex-col" aria-label="作品目录">
       <CollectionAuthorBanner
         author={author}
@@ -619,7 +637,7 @@ export function WorkshopCatalogue({
         {listLoading ? (
           <CatalogueSkeletonCards layout={layout} compact={compact} count={layout === "list" ? 6 : 8} />
         ) : (
-          (loadedQuery === queryKey ? projects : []).map((project) => {
+          cards.map((project) => {
             const isAuthor = me?.id === project.author.id;
             const canHide = canHideProject(project, me);
             return (
@@ -632,7 +650,7 @@ export function WorkshopCatalogue({
                 subscribing={subscriptionMutations.pendingWrites.has(project.id)}
                 installState={installationState(project)}
                 installing={installing}
-                discoveryPool={discoveryPoolById.get(project.id)}
+                catalogueBadge={catalogueBadge(project)}
                 canEdit={isAuthor}
                 canHide={canHide}
                 onOpen={handleOpenProject}
@@ -715,4 +733,6 @@ export function WorkshopCatalogue({
       />
     </section>
   );
+  useExpiryTick(nextExpiry);
+  return section;
 }

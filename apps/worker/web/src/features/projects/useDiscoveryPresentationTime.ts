@@ -2,9 +2,13 @@ import { useEffect, useState } from "react";
 import { nextEditorialExpiry } from "./discoveryPresentation";
 
 export function useDiscoveryPresentationTime(items: Parameters<typeof nextEditorialExpiry>[0]): number {
-  const [, setExpiryTick] = useState(0);
   const now = Date.now();
-  const nextExpiry = nextEditorialExpiry(items, now);
+  useExpiryTick(nextEditorialExpiry(items, now));
+  return now;
+}
+
+export function useExpiryTick(nextExpiry: number) {
+  const [, setExpiryTick] = useState(0);
   useEffect(() => {
     if (!Number.isFinite(nextExpiry)) return;
     let timer: number | undefined;
@@ -16,5 +20,4 @@ export function useDiscoveryPresentationTime(items: Parameters<typeof nextEditor
     schedule();
     return () => window.clearTimeout(timer);
   }, [nextExpiry]);
-  return now;
 }

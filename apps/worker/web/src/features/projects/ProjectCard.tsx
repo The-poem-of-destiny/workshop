@@ -30,7 +30,7 @@ const SPOTLIGHT_MEDIA_QUERY = "(hover: hover) and (pointer: fine) and (prefers-r
 const cleanExcerpt = (text: string | null | undefined) => plainMarkdownExcerpt(text, "暂无简介");
 
 function ProjectCardStandard(props: ProjectCardProps) {
-  const { project, onAuthor, installHint, subscribed = false, discoveryPool } = props;
+  const { project, onAuthor, installHint, subscribed = false, catalogueBadge: effectivePool } = props;
   const { layout, installState, open, typeAccentClass, menuOpen, hasCover, onCoverError, moreMenu } =
     useProjectCardPresentation(props);
   const spotBoundsRef = useRef<DOMRect | null>(null);
@@ -87,8 +87,6 @@ function ProjectCardStandard(props: ProjectCardProps) {
   const { full: updatedDate, short: updatedShort } = projectDate(project.updatedAt);
   const publishedIso = project.publishedAt ?? undefined;
   const { full: publishedDate, short: publishedShort } = projectDate(publishedIso);
-  const effectivePool: DiscoveryPool | null =
-    discoveryPool !== undefined ? discoveryPool : project.editorialRecommended ? "recommended" : null;
 
   const authorNode = <CardAuthorByline author={project.author} layout={layout} onAuthor={onAuthor} />;
 

@@ -8,6 +8,7 @@ import { projectCoverStyle } from "./projectCoverStyle";
 import { ProjectTypeIcon } from "./projectTypeIcons";
 
 export type DiscoveryPool = DiscoveryResponse["items"][number]["pool"];
+type CatalogueBadge = DiscoveryPool | "recent";
 
 export interface ProjectCardProps {
   project: ProjectSummary;
@@ -18,7 +19,7 @@ export interface ProjectCardProps {
   subscribing?: boolean;
   installState?: InstallState;
   installing?: boolean;
-  discoveryPool?: DiscoveryPool | null;
+  catalogueBadge: CatalogueBadge | null;
   canEdit?: boolean;
   canHide?: boolean;
   onOpen: (p: ProjectSummary, opener: HTMLElement) => void;
@@ -44,27 +45,30 @@ export const CARD_LIST_STYLE =
 export const TITLE_BUTTON_CLASS =
   "card-title block w-full max-w-full overflow-hidden border-0 bg-transparent p-0 text-left [font:inherit] text-ink [overflow-wrap:anywhere] hover:text-accent-strong focus:outline-none focus-visible:bg-surface-muted focus-visible:text-accent";
 
-export const POOL_LABELS: Record<DiscoveryPool, string> = {
+export const POOL_LABELS: Record<CatalogueBadge, string> = {
   recommended: "编辑推荐",
   verified: "口碑佳作",
   hot: "近期热门",
   new: "新鲜上架",
+  recent: "新作",
   underexposed: "小众发掘",
 };
 
-export const POOL_CARD_BADGE_CLASSES: Record<DiscoveryPool, string> = {
+export const POOL_CARD_BADGE_CLASSES: Record<CatalogueBadge, string> = {
   recommended: "border-accent/55 bg-[#16120c]/88 font-semibold text-accent-strong",
   verified: "border-[#58b7fa]/48 bg-[#0c141e]/88 text-[#82cafb]",
   hot: "border-[#f28452]/52 bg-[#1c100c]/88 text-[#f6a47b]",
   new: "border-[#3ecfa0]/48 bg-[#0a1814]/88 text-[#70e0ba]",
+  recent: "border-[#62ce8b]/48 bg-[#0c1911]/88 text-[#92e6aa]",
   underexposed: "border-[#b092f8]/50 bg-[#14101e]/88 text-[#cab4fc]",
 };
 
-export const POOL_LIST_BADGE_CLASSES: Record<DiscoveryPool, string> = {
+export const POOL_LIST_BADGE_CLASSES: Record<CatalogueBadge, string> = {
   recommended: "border-accent/40 bg-accent/18 font-medium text-accent-strong",
   verified: "border-[#58b7fa]/38 bg-[#58b7fa]/15 text-[#82cafb]",
   hot: "border-[#f28452]/42 bg-[#f28452]/17 text-[#f6a47b]",
   new: "border-[#3ecfa0]/38 bg-[#3ecfa0]/15 text-[#70e0ba]",
+  recent: "border-[#62ce8b]/38 bg-[#62ce8b]/15 text-[#92e6aa]",
   underexposed: "border-[#b092f8]/40 bg-[#b092f8]/16 text-[#cab4fc]",
 };
 
@@ -299,7 +303,7 @@ export function CardCoverMedia({
   hasCover: boolean;
   subscribed: boolean | "loading" | "failed";
   installState: InstallState;
-  effectivePool: DiscoveryPool | null;
+  effectivePool: CatalogueBadge | null;
   moreMenu: ReactNode;
   onOpen: (event: MouseEvent<HTMLElement>) => void;
   onCoverError: () => void;
