@@ -3,6 +3,7 @@ import {
   changedTokenPeakIsTooLow,
   knownTokenTotals,
   mergeWorldbookEntryTokenEstimates,
+  resolveProjectTokenRanges,
   TOKEN_PEAK_BOUND_ERROR,
   type WorldbookEntryTokenSummary,
   type WorldbookTokenEstimate,
@@ -33,12 +34,13 @@ function isEmptyEntryForm(form: EntryTokenEstimateForm): boolean {
 
 export function SystemTokenEstimate({ estimate }: { estimate?: WorldbookTokenEstimate | null }) {
   if (!estimate) return null;
-  const normal = estimate.constantTokens + estimate.conditionalTokens;
+  const { constant, peak } = resolveProjectTokenRanges(estimate);
+  const dynamic = estimate.hasEjs && !constant?.max;
   return (
     <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1.5 rounded-lg border border-border bg-surface-muted px-2.5 py-2 text-xs tabular-nums text-muted">
       <span>
-        系统估算：常态约 <strong className="text-ink">{NUM_FMT.format(normal)}</strong> · 最高约{" "}
-        <strong className="text-ink">{NUM_FMT.format(normal + estimate.disabledTokens)}</strong> Token
+        系统估算（Token）：常态 <strong className="text-ink">{formatTokenRange(constant, dynamic)}</strong> · 最高{" "}
+        <strong className="text-ink">{formatTokenRange(peak, dynamic || estimate.hasDisabledDynamic)}</strong>
       </span>
       {estimate.hasEjs ? <span className="text-warning">不含动态脚本展开后的用量</span> : null}
     </div>
