@@ -5,6 +5,7 @@ import authorSubmissionTokens from "../../migrations/0004_author_submission_toke
 import projectRegexKeys from "../../migrations/0005_project_regex_keys.sql?raw";
 import recommendationEligibilityKeepOnUpdate from "../../migrations/0006_recommendation_eligibility_keep_on_update.sql?raw";
 import startupBlockDaily from "../../migrations/0007_startup_block_daily.sql?raw";
+import publicUpdatedCatalog from "../../migrations/0008_public_updated_catalog.sql?raw";
 import { splitSql } from "./sql";
 
 const migrations = [
@@ -15,6 +16,7 @@ const migrations = [
   projectRegexKeys,
   recommendationEligibilityKeepOnUpdate,
   startupBlockDaily,
+  publicUpdatedCatalog,
 ];
 
 export async function applySchema(db: D1Database): Promise<void> {

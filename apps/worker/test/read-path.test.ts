@@ -548,21 +548,57 @@ describe("public read path", () => {
     await expect(other.json()).resolves.toMatchObject({ items: [], nextCursor: null });
   });
 
-  it("keeps the public list within a bounded rows-read budget", async () => {
+  it("keeps simple public lists within a bounded rows-read budget as the catalog grows", async () => {
     await seed();
-    const meta = { rows_read: Infinity, rows_written: Infinity };
-    const page = await listPublishedProjects(
-      bindings.DB,
-      projectListQuerySchema.parse({ limit: 24, sort: "updated" }),
-      undefined,
-      (value) => {
-        meta.rows_read = value.rows_read;
-        meta.rows_written = value.rows_written;
-      },
-    );
-    expect(page.items.length).toBeGreaterThan(0);
-    expect(meta.rows_read).toBeLessThan(200);
-    expect(meta.rows_written).toBe(0);
+    const readPage = async (query: Parameters<typeof listPublishedProjects>[1]) => {
+      let rowsRead = Infinity;
+      const page = await listPublishedProjects(bindings.DB, query, undefined, (meta) => {
+        rowsRead = meta.rows_read;
+        expect(meta.rows_written).toBe(0);
+      });
+      expect(rowsRead).toBeLessThan(350);
+      return page;
+    };
+
+    const simpleQuery = projectListQuerySchema.parse({ limit: 25, sort: "updated" });
+    expect((await readPage(simpleQuery)).items.map((item) => item.id)).toEqual(["p1"]);
+
+    // Dates overlap in pairs; the downloads/likes counts are tied across all bulk projects.
+    await bindings.DB.batch([
+      bindings.DB.prepare(`
+        WITH RECURSIVE seq(n) AS (VALUES (1) UNION ALL SELECT n + 1 FROM seq WHERE n < 600)
+        INSERT INTO projects (id, author_id, visibility, published_at, published_updated_at)
+        SELECT printf('bulk-%04d', n), 'u1', 'public',
+          strftime('%Y-%m-%dT%H:%M:%fZ', '2026-11-01', printf('+%d minutes', n / 2)),
+          CASE WHEN n % 2 = 0 THEN
+            strftime('%Y-%m-%dT%H:%M:%fZ', '2026-11-01', printf('+%d minutes', n / 2))
+          END
+        FROM seq
+      `),
+      bindings.DB.prepare(`
+        INSERT INTO project_versions (id, project_id, version_no, title, project_type, created_by)
+        SELECT 'r-' || id, id, 1, id,
+          CASE WHEN CAST(substr(id, 6) AS INTEGER) % 2 = 0 THEN '角色' ELSE '世界与事件' END, 'u1'
+        FROM projects WHERE id LIKE 'bulk-%'
+      `),
+      bindings.DB.prepare("UPDATE projects SET published_version_id = 'r-' || id WHERE id LIKE 'bulk-%'"),
+    ]);
+
+    const bulkIds = Array.from({ length: 600 }, (_, i) => `bulk-${String(600 - i).padStart(4, "0")}`);
+    for (const [query, expected] of [
+      [simpleQuery, [...bulkIds, "p1"]],
+      [projectListQuerySchema.parse({ ...simpleQuery, projectType: ["角色"] }), bulkIds.filter((_, i) => i % 2 === 0)],
+      [projectListQuerySchema.parse({ ...simpleQuery, sort: "likes", period: "all" }), ["p1", ...bulkIds]],
+    ] as const) {
+      let cursor: string | undefined;
+      for (let offset = 0; offset < expected.length; offset += query.limit) {
+        const page = await readPage({ ...query, cursor });
+        expect(page.total).toBe(expected.length);
+        expect(page.items.map((item) => item.id)).toEqual(expected.slice(offset, offset + query.limit));
+        cursor = page.nextCursor ?? undefined;
+        expect(Boolean(cursor)).toBe(offset + query.limit < expected.length);
+      }
+    }
   });
 
   it("paginates with a stable keyset cursor", async () => {

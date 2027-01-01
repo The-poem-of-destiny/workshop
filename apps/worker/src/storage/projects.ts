@@ -69,6 +69,8 @@ interface ProjectRow {
 }
 
 const PUBLIC_UPDATED_AT = "COALESCE(p.published_updated_at, p.published_at, r.created_at)";
+// Migration 0008 fills the last fallback; published versions written by the application carry a publication date.
+const INDEXED_PUBLIC_UPDATED_AT = "COALESCE(p.published_updated_at, p.published_at)";
 
 const SELECT_PROJECT_FIELDS = `
   SELECT
@@ -609,7 +611,7 @@ function catalogCounterKeys(query: ProjectListQuery): string[] | null {
     query.collectionId ||
     query.onlyRecommended ||
     query.includeContained ||
-    query.sort === "updated"
+    (query.sort === "updated" && query.projectType.length > 1)
   ) {
     return null;
   }
@@ -658,6 +660,18 @@ function buildCatalogCountStatement(db: D1Database, counterKeys: string[] | null
     .bind(...counterKeys);
 }
 
+function catalogCursorBoundary(column: string, cursor: CatalogCursor, indexed: boolean) {
+  if (indexed && typeof cursor.value === "number") {
+    return { sql: `(${column}, p.id) < (?, ?)`, bindings: [cursor.value, cursor.id] };
+  }
+  return {
+    sql: indexed
+      ? `(${column} <= ? AND (${column} < ? OR p.id < ?))`
+      : `(${column} < ? OR (${column} = ? AND p.id < ?))`,
+    bindings: [cursor.value, cursor.value, cursor.id],
+  };
+}
+
 export async function listPublishedProjects(
   db: D1Database,
   query: ProjectListQuery,
@@ -674,17 +688,20 @@ export async function listPublishedProjects(
   const tagGroupList = groupTags(query.tag);
   const source = buildCatalogSource(query, search, tagGroupList);
   const needsVersionInFilter = (query.projectType.length > 0 && query.includeContained) || Boolean(search?.extraWhere);
-  const needsVersionInPage = needsVersionInFilter || (!periodic && query.sort === "updated");
+  const counterKeys = catalogCounterKeys(query);
+  const indexedUpdated = query.sort === "updated" && counterKeys !== null;
+  const needsVersionInPage = needsVersionInFilter || (query.sort === "updated" && !indexedUpdated);
   const versionJoin = " JOIN project_versions r ON r.id = p.published_version_id";
   const pageFrom = `FROM ${source.from}${needsVersionInPage ? versionJoin : ""}`;
   const { where, bindings } = buildCatalogWhere(query, asOf, search, tagGroupList, source);
-  const counterKeys = catalogCounterKeys(query);
   const useWindowCount = !cursor && counterKeys === null;
   const count = buildCatalogCountStatement(db, counterKeys, cursor);
   const column =
     period !== "all" && (query.sort === "likes" || query.sort === "downloads")
       ? PERIOD_SORT_COLUMN[query.sort][period]
-      : SORT_COLUMN[query.sort];
+      : indexedUpdated
+        ? INDEXED_PUBLIC_UPDATED_AT
+        : SORT_COLUMN[query.sort];
   const outerExtras: string[] = [];
   if (periodic) outerExtras.push("paged.sort_val AS catalog_score");
   if (useWindowCount) outerExtras.push("paged.total_count AS catalog_total");
@@ -699,8 +716,9 @@ export async function listPublishedProjects(
     pageBindings = multi.bindings;
   } else {
     if (cursor) {
-      where.push(`(${column} < ? OR (${column} = ? AND p.id < ?))`);
-      bindings.push(cursor.value, cursor.value, cursor.id);
+      const boundary = catalogCursorBoundary(column, cursor, counterKeys !== null);
+      where.push(boundary.sql);
+      bindings.push(...boundary.bindings);
     }
     pagedSql = `SELECT p.id, ${column} AS sort_val${useWindowCount ? ", COUNT(*) OVER() AS total_count" : ""}
         ${pageFrom}
