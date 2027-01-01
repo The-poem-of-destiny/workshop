@@ -164,10 +164,9 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
   await review.waitFor();
   await checkMixedTokenEstimate(editor);
   await openEditorTab(editor, "版本更新与文件");
-  await editor
-    .getByRole("tabpanel", { name: /^版本更新与文件/ })
-    .getByText(/系统估算：常态约/)
-    .waitFor();
+  const systemEstimate = (region) =>
+    region.getByRole("tabpanel", { name: /^版本更新与文件/ }).getByText(/系统估算.*常态\s*约\s*\d+/);
+  await systemEstimate(editor).waitFor();
   await editor.locator("summary").filter({ hasText: "补充整包 Token 实测" }).click();
   const wholeNormal = (region) => region.getByRole("textbox", { name: "常态占用下限或单值", exact: true });
   await wholeNormal(editor).fill("321");
@@ -207,10 +206,7 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
   await editor.waitFor({ state: "hidden" });
   await page.locator(".workspace-project-row").filter({ hasText: "E2E 联动[新]" }).click();
   await openEditorTab(editor, "版本更新与文件");
-  await editor
-    .getByRole("tabpanel", { name: /^版本更新与文件/ })
-    .getByText(/系统估算：常态约/)
-    .waitFor();
+  await systemEstimate(editor).waitFor();
   await editor.locator("summary").filter({ hasText: "补充整包 Token 实测" }).click();
   assert((await wholeNormal(editor).inputValue()) === "321", "the whole estimate survives reopening");
   await wholeNormal(editor).fill("");
