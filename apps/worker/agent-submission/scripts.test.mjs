@@ -533,6 +533,130 @@ describe("submit.mjs local check, optimistic locking, and idempotency", () => {
     assert.equal(parsed.data.gate, "pass");
   });
 
+  it("pulls a frozen original into a new local workspace, reports edits offline and resumes after a partial save", async () => {
+    const dir = path.join(createTempDir(), "workspace");
+    const draft = {
+      project: {
+        id: "p1",
+        title: "旧作品",
+        author: { id: "u1" },
+        visibility: "public",
+        publishedVersionId: null,
+        entries: { worldbook: 2, regex: 0, start: 0 },
+        coverUrl: null,
+        projectType: "角色",
+      },
+      rowVersion: 7,
+      workingVersionId: "v1",
+      latestSubmission: { versionId: "v1", status: "superseded" },
+    };
+    let original = {
+      entries: [
+        { uid: 1, comment: "旧名", content: "a" },
+        { uid: 2, comment: "删除", content: "b" },
+      ],
+    };
+    let failUpload = true;
+    await withMockServer(
+      (req) => {
+        if (req.method === "GET" && req.url === "/api/v1/me/projects") return { json: { items: [draft] } };
+        if (req.method === "GET" && req.url === "/api/v1/projects/p1/draft")
+          return { json: { ...draft, latestSubmission: { version_id: "v1", status: "superseded" } } };
+        if (req.method === "GET" && req.url.endsWith("/files/worldbook")) return { json: original };
+        if (req.headers["if-match"] !== String(draft.rowVersion)) return { status: 412 };
+        if (req.method === "POST" && req.url === "/api/v1/projects/p1/versions") {
+          Object.assign(draft.project, JSON.parse(req.body));
+          draft.workingVersionId = "v2";
+          return { status: 201, json: { versionId: "v2", rowVersion: ++draft.rowVersion } };
+        }
+        if (req.method === "PUT" && req.url === "/api/v1/projects/p1/versions/v2/files/worldbook") {
+          if (failUpload) {
+            failUpload = false;
+            return { status: 500 };
+          }
+          original = JSON.parse(req.body);
+          draft.authorTokenEstimate = null;
+          return { json: { kind: "worldbook", rowVersion: ++draft.rowVersion } };
+        }
+        if (req.method === "PATCH" && req.url === "/api/v1/projects/p1") {
+          draft.authorTokenEstimate = JSON.parse(req.body).authorTokenEstimate;
+          return { json: { versionId: "v2", rowVersion: ++draft.rowVersion } };
+        }
+        return { status: 500 };
+      },
+      async ({ baseUrl, requests }) => {
+        const env = { WORKSHOP_BASE_URL: baseUrl, WORKSHOP_SUBMISSION_TOKEN: "cw_sub_test" };
+        const run = async (args, overrides = env) => {
+          const result = await runNodeScriptAsync(SUBMIT_SCRIPT, args, overrides);
+          assert.equal(result.ok, true, result.stderr);
+          return JSON.parse(result.stdout).data;
+        };
+        const projects = await run(["projects"]);
+        assert.equal(projects.items[0].draftState, "fork");
+        assert.equal(projects.items[0].title, "旧作品");
+        await run(["pull", "p1", "--dir", dir, "--only", "metadata,worldbook"]);
+        const metaPath = path.join(dir, "metadata.json");
+        const bookPath = path.join(dir, "worldbook.json");
+        const metadata = JSON.parse(readFileSync(metaPath, "utf8"));
+        const estimate = { schemaVersion: 1, entries: { "uid:3": { constant: { min: 10, max: 15 } } } };
+        writeFileSync(metaPath, JSON.stringify({ ...metadata, summary: "新简介", authorTokenEstimate: estimate }));
+        writeFileSync(
+          bookPath,
+          JSON.stringify({
+            entries: [
+              { uid: 1, comment: "新名", content: "a" },
+              { uid: 3, comment: "新增", content: "c" },
+            ],
+          }),
+        );
+        const count = requests.length;
+        const conflictPull = await runNodeScriptAsync(SUBMIT_SCRIPT, ["pull", "p1", "--dir", dir], env);
+        assert.equal(conflictPull.ok, false);
+        assert.equal(JSON.parse(readFileSync(metaPath, "utf8")).summary, "新简介");
+        const diff = await run(["diff", "--dir", dir], { WORKSHOP_BASE_URL: "", WORKSHOP_SUBMISSION_TOKEN: "" });
+        assert.equal(requests.length, count);
+        assert.equal(diff.needsNewVersion, true);
+        const book = diff.changes.find((change) => change.kind === "worldbook");
+        assert.equal(book.modified[0].previousName, "旧名");
+        assert.equal(book.modified[0].name, "新名");
+        assert.equal(book.added[0].id, 3);
+        assert.equal(book.deleted[0].id, 2);
+        const partial = await runNodeScriptAsync(SUBMIT_SCRIPT, ["save-draft", "--dir", dir], env);
+        assert.equal(partial.ok, false);
+        assert.equal(draft.rowVersion, 8);
+        const saved = await run(["save-draft", "--dir", dir]);
+        assert.deepEqual(saved.saved, ["worldbook", "metadata"]);
+        assert.equal(saved.rowVersion, 10);
+        assert.deepEqual(draft.authorTokenEstimate, estimate);
+        assert.deepEqual(
+          (await run(["diff", "--dir", dir], { WORKSHOP_BASE_URL: "", WORKSHOP_SUBMISSION_TOKEN: "" })).changes,
+          [],
+        );
+        const writes = requests.filter((req) => req.method !== "GET");
+        assert.deepEqual(
+          writes.map((req) => [req.method, req.headers["if-match"]]),
+          [
+            ["POST", "7"],
+            ["PUT", "8"],
+            ["PUT", "8"],
+            ["PATCH", "9"],
+          ],
+        );
+        assert.deepEqual(JSON.parse(writes[0].body), { summary: "新简介" });
+        assert.deepEqual(JSON.parse(writes[3].body), { authorTokenEstimate: estimate });
+
+        // A webpage update after pull blocks every later write until the author
+        // reconciles changes in a new directory.
+        writeFileSync(metaPath, JSON.stringify({ ...metadata, summary: "再次本地修改" }));
+        draft.rowVersion++;
+        const rejected = await runNodeScriptAsync(SUBMIT_SCRIPT, ["save-draft", "--dir", dir], env);
+        assert.equal(rejected.ok, false);
+        assert.match(rejected.stderr, /服务端草稿已改变/);
+        assert.equal(requests.filter((req) => req.method !== "GET").length, writes.length);
+      },
+    );
+  });
+
   it("requires explicit --row-version on mutations without silently refetching draft and honors --idempotency-key", async () => {
     const dir = createTempDir();
     const payloadPath = path.join(dir, "payload.json");

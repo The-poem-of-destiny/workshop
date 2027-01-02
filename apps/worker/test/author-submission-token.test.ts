@@ -304,7 +304,12 @@ describe("author submission token API and manifest", () => {
     const createdRes = await SELF.fetch(`${ORIGIN}/api/v1/projects`, {
       method: "POST",
       headers: { Authorization: `Bearer ${subToken}`, "Content-Type": "application/json" },
-      body: JSON.stringify({ title: "AI 投稿测试", projectType: "角色", summary: "简介" }),
+      body: JSON.stringify({
+        title: "AI 投稿测试",
+        projectType: "角色",
+        summary: "简介",
+        authorTokenEstimate: { schemaVersion: 1, constant: { min: 20, max: 30 } },
+      }),
     });
     expect(createdRes.status).toBe(201);
     const created = (await createdRes.json()) as {
@@ -312,6 +317,14 @@ describe("author submission token API and manifest", () => {
       rowVersion: number;
       workingVersionId: string;
     };
+
+    const originalRes = await SELF.fetch(`${ORIGIN}/api/v1/projects/${created.project.id}/draft`, {
+      headers: { Authorization: `Bearer ${subToken}` },
+    });
+    expect(originalRes.status).toBe(200);
+    await expect(originalRes.json()).resolves.toMatchObject({
+      authorTokenEstimate: { schemaVersion: 1, constant: { min: 20, max: 30 } },
+    });
 
     // 2. Patch draft metadata
     const patchRes = await SELF.fetch(`${ORIGIN}/api/v1/projects/${created.project.id}`, {
