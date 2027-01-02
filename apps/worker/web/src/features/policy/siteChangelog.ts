@@ -25,6 +25,51 @@ export const SITE_CHANGELOG_KIND_LABELS: Record<SiteChangelogItemKind, string> =
  */
 export const SITE_CHANGELOG: readonly SiteChangelogEntry[] = [
   {
+    id: "v1.0.0-rc.38",
+    version: "v1.0.0-rc.38",
+    date: "2027-01-02",
+    items: [
+      {
+        kind: "feature",
+        title: "批量更新时可挑选副本",
+        detail: "可以逐个勾选要更新的副本，也可以按风险分组全选。订阅批量安装会在下载前跳过找不到安装目标的项目。",
+      },
+      {
+        kind: "feature",
+        title: "保存前可检查并撤销单项改动",
+        detail: "调整世界书或角色正则后，可以先预览待保存的改动，再逐项撤销不想保留的修改。",
+      },
+      {
+        kind: "feature",
+        title: "更容易找到已安装的副本和关联模组",
+        detail: "在「已安装」里可按模组、世界书或角色卡名称搜索。也可以从作品详情打开关联模组，返回时继续从原处阅读。",
+      },
+      {
+        kind: "fix",
+        title: "修复世界书条目错位和开关误写",
+        detail:
+          "修复条目编号异常或保存失败后编号被复用时，详情或开关改动可能对应到另一条目的问题。安装和迁移也会保留世界书名称首尾的空白。",
+      },
+      {
+        kind: "improve",
+        title: "改进标签筛选和编辑推荐",
+        detail:
+          "筛选时可查看标签匹配规则。输入标签时会提示格式问题，并保留尚未添加的内容。编辑推荐的有效期可设为 1～90 天。",
+      },
+      {
+        kind: "fix",
+        title: "修复手机上说明和标题显示不全的问题",
+        detail:
+          "修复酒馆首次使用说明和工坊顶栏标题被裁切的问题。横屏时帮助内容的阅读区域更大，世界书批量开关也更容易点按。",
+      },
+      {
+        kind: "improve",
+        title: "减少浏览作品列表时的数据库读取量",
+        detail: "优化「最近更新」排序和列表翻页，减少重复读取已浏览的作品。排序规则不变。",
+      },
+    ],
+  },
+  {
     id: "v1.0.0-rc.37",
     version: "v1.0.0-rc.37",
     date: "2027-01-01",
