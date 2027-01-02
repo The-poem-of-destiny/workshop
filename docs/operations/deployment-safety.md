@@ -115,6 +115,8 @@ Download a response before asserting on it (`curl -o file` then `grep`). Piping 
 
 Both environments check health, the public catalog, anonymous `/me` rejection, exact served Web entrypoint, `/robots.txt` allowances, `/api/v1/agent/submission/manifest` + exact `browser-checker.js` bytes, and exact client bytes. They separately compare `/api/v1/client/version` against the expected channel and build manifest. The publish step checks both aliases; public smoke does not prove OAuth or authorized writes.
 
+Both environments also request the default Web home (`/api/v1/home?sort=updated`). HTTP 200 alone is insufficient: site, discovery and projects must each succeed. Empty discovery and project lists are valid.
+
 ## Backup verification
 
 The verification job uses the protected `production` environment, whose configured ref policy permits `v*` tags. Select an existing authorized `v*` tag containing the verification workflow when dispatching it. If none is suitable, arrange an authorized verification path; do not create a release tag merely for verification.

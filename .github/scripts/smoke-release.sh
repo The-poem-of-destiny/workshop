@@ -39,6 +39,17 @@ check_health() {
     jq -e '.ok and .bindings.db and .bindings.r2 and .bindings.assets' "$probe/health.json" >/dev/null
 }
 
+check_home() {
+  curl -fsS --max-time 20 "$base/api/v1/home?sort=updated" -o "$probe/home.json" &&
+    jq -es '
+      if length != 1 then error("Expected one home response") else .[0] end |
+      if .site.ok != true or (.site.data | has("siteContent") | not) then error("Invalid home.site")
+      elif .discovery.ok != true or (.discovery.data.items | type != "array") then error("Invalid home.discovery")
+      elif .projects.ok != true or (.projects.data.items | type != "array") then error("Invalid home.projects")
+      else true end
+    ' "$probe/home.json" >/dev/null
+}
+
 check_index() {
   curl -fsS --max-time 20 "$base/" -o "$probe/index.html" &&
     cmp "$probe/index.html" apps/worker/web/dist/index.html
@@ -79,6 +90,7 @@ check_robots() {
 }
 
 retry_check check_health
+retry_check check_home
 curl -fsS --max-time 20 "$base/api/v1/projects" -o "$probe/projects.json"
 jq -e '.items | type == "array"' "$probe/projects.json" >/dev/null
 retry_check check_index
