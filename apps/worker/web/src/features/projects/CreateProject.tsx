@@ -321,7 +321,7 @@ export function CreateProject({
             <div className="font-semibold text-ink">发布流程两步走</div>
             <p className="m-0 leading-[1.55] text-muted">1. 填好标题与主要分类，点击右上角「创建草稿」。</p>
             <p className="m-0 leading-[1.55] text-muted">
-              2. 自动进入「版本更新与文件」，上传世界书 / 正则 / 开局设定后核对送审。
+              2. 创建后进入分类与标签，按左侧目录补充封面、内容文件和发布资料，最后核对送审。
             </p>
           </div>
 

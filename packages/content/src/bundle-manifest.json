@@ -1,7 +1,7 @@
 {
-  "revision": "da1936b50b9790f92d6e4a19d21071032716d8ea2210fa719fda5960d7930ef9",
+  "revision": "b5156d94e28da3371c782305692cc2518e672bd6b441952f5681a1e4d4a3be9e",
   "files": {
-    "browser-checker.js": "897921f2b66ed532e3ee6afe80b9e767c7e941a8280d589d1552eea373756ece",
+    "browser-checker.js": "0cebf625896d6b61e090ff569cd1abfe75388d2edb89bd5acd576493c3c7fdab",
     "NOTICES.txt": "159b09596f246d2251555c3730cf6e0c4232d4d616e273b641448aeee3880260"
   }
 }

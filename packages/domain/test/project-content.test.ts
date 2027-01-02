@@ -80,6 +80,37 @@ describe("worldbook DLC name formatting", () => {
     expect(WORLDBOOK_DLC_CATEGORIES).toEqual(["系统核心", "角色", "世界与事件", "玩法机制", "美化与优化", "其他"]);
 
     const cases: Array<[string, { projectType?: string | null; projectTitle?: string | null }, string]> = [
+      [
+        "[角色页][DLC][角色][北境][<港口]莉亚",
+        { projectType: "其他", projectTitle: "总包" },
+        "[工坊][DLC][角色][北境][角色页][<港口]莉亚",
+      ],
+      [
+        "[DLC][角色页][角色][北境][<港口]莉亚",
+        { projectType: "玩法机制", projectTitle: "总包" },
+        "[工坊][DLC][角色][北境][角色页][<港口]莉亚",
+      ],
+      [
+        "[DLC][角色][角色页][北境][<港口]莉亚",
+        { projectType: "玩法机制", projectTitle: "总包" },
+        "[工坊][DLC][角色][北境][角色页][<港口]莉亚",
+      ],
+      [
+        "[DLC][角色][角色页][<港口]莉亚",
+        { projectType: "玩法机制", projectTitle: "总包" },
+        "[工坊][DLC][角色][总包][角色页][<港口]莉亚",
+      ],
+      [
+        "[DLC][角色][北境][<港口][角色页]莉亚",
+        { projectType: "玩法机制", projectTitle: "总包" },
+        "[工坊][DLC][角色][北境][<港口][角色页]莉亚",
+      ],
+      [
+        "[DLC][角色][北境]莉亚[角色页]",
+        { projectType: "玩法机制", projectTitle: "总包" },
+        "[工坊][DLC][角色][北境]莉亚[角色页]",
+      ],
+      ["莉亚", { projectType: "角色", projectTitle: "角色页" }, "[工坊][DLC][角色][角色页（项目）]莉亚"],
       ["薇薇拉-核心设定", { projectType: "角色", projectTitle: "薇薇拉" }, "[工坊][DLC][角色][薇薇拉]薇薇拉-核心设定"],
       ["", { projectType: "世界与事件", projectTitle: "北境[测试]篇" }, "[工坊][DLC][世界与事件][北境【测试】篇]"],
       ["开局补充条目", { projectType: "开局设定", projectTitle: "  " }, "[工坊][DLC][其他][未命名项目]开局补充条目"],

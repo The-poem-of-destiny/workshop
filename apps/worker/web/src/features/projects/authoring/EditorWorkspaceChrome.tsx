@@ -1,29 +1,63 @@
+import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { clsx } from "clsx";
-import { ArrowLeft, Eye, ShieldCheck } from "lucide-react";
-import { type ReactNode, type RefObject, useEffect, useRef } from "react";
+import { ArrowLeft, ChevronDown, ChevronRight, Eye, Menu, ShieldCheck } from "lucide-react";
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from "react";
 import { handleTabListKeyDown, TabButton } from "../../../components/ui/tabs";
 import type { Recovery } from "./draftWrite";
 import type { EditorActions, EditorTabId } from "./editorState";
 import type { SubmissionReadiness } from "./submissionReadiness";
 
-const DRAFT_TABS: ReadonlyArray<{ id: EditorTabId; label: string }> = [
-  { id: "profile", label: "作品资料" },
-  { id: "release", label: "版本更新与文件" },
-  { id: "visuals", label: "封面与展示图" },
-  { id: "advanced", label: "进阶声明" },
+export const EDITOR_GROUPS: ReadonlyArray<{
+  label: string;
+  hint?: string;
+  tabs: ReadonlyArray<{ id: EditorTabId; label: string }>;
+}> = [
+  {
+    label: "作品信息",
+    tabs: [
+      { id: "profile", label: "基本资料" },
+      { id: "classification", label: "分类与标签" },
+      { id: "visuals", label: "作品封面" },
+    ],
+  },
+  {
+    label: "内容文件",
+    hint: "至少一种",
+    tabs: [
+      { id: "worldbook", label: "世界书" },
+      { id: "regex", label: "正则" },
+      { id: "start", label: "开局设定" },
+    ],
+  },
+  {
+    label: "发布前",
+    tabs: [
+      { id: "requirements", label: "搭配与冲突" },
+      { id: "advanced", label: "变量与 Token" },
+      { id: "release", label: "版本说明" },
+      { id: "check", label: "核对送审" },
+    ],
+  },
+  {
+    label: "项目管理",
+    hint: "立即生效",
+    tabs: [
+      { id: "gallery", label: "详情展示图" },
+      { id: "manage", label: "合集、记录与管理" },
+    ],
+  },
 ];
-
-const LIVE_TABS: ReadonlyArray<{ id: EditorTabId; label: string }> = [{ id: "manage", label: "合集、记录与管理" }];
-const ALL_EDITOR_TABS: ReadonlyArray<{ id: EditorTabId; label: string }> = [...DRAFT_TABS, ...LIVE_TABS];
+export const DRAFT_TABS = EDITOR_GROUPS.slice(0, 3).flatMap((group) => group.tabs);
+const ALL_EDITOR_TABS = EDITOR_GROUPS.flatMap((group) => group.tabs);
 
 export const EDITOR_INPUT_CLASS =
   "rounded-[7px] border-white/[0.16] bg-[#12151c] placeholder:text-[#6e7382] focus-visible:border-accent focus-visible:ring-[3px] focus-visible:ring-accent/16";
 
 export const EDITOR_CARD_CLASS =
-  "flex flex-col gap-[18px] rounded-[10px] border border-white/[0.09] bg-surface px-4 py-4 sm:px-[22px] sm:py-5";
+  "flex min-w-0 flex-col gap-4 rounded-lg border border-border/60 bg-surface px-3 py-3 sm:gap-5 sm:p-5";
 
 export const EDITOR_PRIMARY_BTN_CLASS =
-  "inline-flex h-8 sm:h-9 shrink-0 items-center justify-center rounded-[7px] border border-[#e4c791] bg-[linear-gradient(180deg,#dcba80_0%,#c69d5f_100%)] px-3 sm:px-3.5 text-compact font-semibold text-[#151619] transition-colors hover:border-[#f0d7a8] hover:bg-[linear-gradient(180deg,#e5c68f_0%,#cfa76a_100%)] disabled:opacity-50";
+  "inline-flex h-8 sm:h-9 shrink-0 items-center justify-center rounded-[7px] border border-[#e4c791] bg-[#e5c58a] px-3 sm:px-3.5 text-compact font-semibold text-[#151619] transition-colors hover:border-[#f0d7a8] hover:bg-[#efd39f] disabled:opacity-50";
 
 export const EDITOR_SCROLL_MARGIN_CLASS =
   "scroll-mt-[calc(var(--header-height)_+_var(--author-topbar-height,76px)_+_20px)]";
@@ -58,28 +92,24 @@ export function EditorSectionHeader({
   title: string;
   scopeLabel?: string;
   scopeTone?: "neutral" | "live" | "accent";
-  description: string;
+  description?: string;
 }) {
   return (
-    <header className="border-b border-white/[0.09] pb-3.5">
-      <div className="flex flex-wrap items-center gap-2.5">
-        <h3 className="m-0 text-[20px] font-semibold leading-[1.3] tracking-normal text-ink">{title}</h3>
+    <header className="border-b border-border/70 pb-2.5 lg:pb-4">
+      <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+        <h3 className="m-0 text-[22px] font-semibold leading-[1.25] tracking-tight text-ink lg:text-2xl">{title}</h3>
         {scopeLabel ? (
           <span
             className={clsx(
-              "rounded-full border px-[9px] py-[2px] text-[11px]",
-              scopeTone === "live"
-                ? "border-[rgba(230,186,101,0.45)] bg-[rgba(230,186,101,0.13)] text-warning"
-                : scopeTone === "accent"
-                  ? "border-[rgba(207,169,110,0.38)] bg-[rgba(207,169,110,0.13)] text-accent-strong"
-                  : "border-white/[0.16] bg-surface-raised text-muted",
+              "text-xs font-normal",
+              scopeTone === "live" ? "text-warning" : scopeTone === "accent" ? "text-accent-strong" : "text-muted",
             )}
           >
             {scopeLabel}
           </span>
         ) : null}
       </div>
-      <p className="m-0 mt-1.5 text-compact text-muted">{description}</p>
+      {description ? <p className="m-0 mt-1.5 text-xs leading-relaxed text-muted sm:text-sm">{description}</p> : null}
     </header>
   );
 }
@@ -93,6 +123,7 @@ export function AuthoringHeaderFrame({
   subtitle,
   actions,
   mobileTabs,
+  editor = false,
 }: {
   headerRef?: RefObject<HTMLElement | null>;
   title: string;
@@ -102,36 +133,51 @@ export function AuthoringHeaderFrame({
   subtitle: ReactNode;
   actions: ReactNode;
   mobileTabs: ReactNode;
+  editor?: boolean;
 }) {
   return (
     <header
       ref={headerRef}
-      className="sticky top-[var(--header-height)] z-20 -mx-[var(--workshop-main-px)] -mt-[var(--workshop-main-pt)] border-b border-white/[0.16] bg-[#14171e]/94 backdrop-blur-[10px]"
+      className="sticky top-[var(--header-height)] z-20 -mx-[var(--workshop-main-px)] -mt-[var(--workshop-main-pt)] border-b border-white/[0.16] bg-[#14171e] lg:backdrop-blur-[10px]"
     >
-      <div className="mx-auto flex w-full max-w-[calc(1220px_+_2_*_var(--workshop-main-px))] flex-wrap items-center justify-between gap-x-3 gap-y-2 px-[var(--workshop-main-px)] py-2 sm:py-2.5 lg:gap-4 lg:py-3">
-        <div className="flex min-w-0 flex-1 items-start gap-2.5 max-sm:basis-full sm:items-center sm:gap-3">
+      <div
+        className={clsx(
+          "mx-auto flex w-full max-w-[calc(1220px_+_2_*_var(--workshop-main-px))] flex-wrap items-center justify-between gap-x-3 gap-y-2 px-[var(--workshop-main-px)] py-2 sm:py-2.5 lg:gap-4 lg:py-2",
+          editor && "max-lg:py-1.5 lg:py-2.5",
+        )}
+      >
+        <div className="flex min-w-0 flex-1 items-center gap-2 max-sm:basis-full sm:gap-3">
           <button
             type="button"
             disabled={backDisabled}
             onClick={onBack}
-            className="inline-flex h-[30px] shrink-0 items-center gap-1.5 rounded-[7px] border border-[#f0c76e]/70 bg-[#f0c76e]/16 px-2.5 text-xs font-semibold text-[#ffd97d] transition-colors hover:border-[#ffd97d] hover:bg-[#f0c76e]/26 hover:text-[#ffebb5] disabled:opacity-50 sm:px-[11px]"
+            className="inline-flex h-[30px] shrink-0 items-center gap-1.5 rounded-md px-1.5 text-xs font-medium text-muted transition-colors hover:bg-surface-raised hover:text-ink disabled:opacity-50 sm:px-2"
           >
             <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
-            <span>返回我的项目</span>
+            <span className="hidden sm:inline">返回我的项目</span>
+            <span className="sr-only sm:hidden">返回我的项目</span>
           </button>
           <span className="hidden h-[22px] w-px shrink-0 bg-white/[0.16] sm:block" aria-hidden="true" />
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 sm:gap-x-2.5">
-              <h2 className="m-0 max-w-full truncate text-[15px] font-semibold tracking-normal text-ink sm:max-w-[360px] sm:text-base">
+            <div className={clsx("flex items-center gap-x-2 gap-y-1 sm:gap-x-2.5", editor ? "min-w-0" : "flex-wrap")}>
+              <h2 className="m-0 min-w-0 flex-initial truncate text-[15px] font-semibold tracking-normal text-ink sm:max-w-[360px] sm:text-base">
                 {title}
               </h2>
               {titleMeta}
             </div>
-            <p className="m-0 mt-0.5 hidden truncate text-xs text-muted lg:block">{subtitle}</p>
+            <p className="m-0 mt-0.5 hidden truncate text-[11px] leading-4 text-dim lg:block">{subtitle}</p>
           </div>
         </div>
 
-        <div className="flex shrink-0 flex-wrap items-center gap-2 max-sm:w-full max-sm:justify-end">{actions}</div>
+        <div
+          className={clsx(
+            "flex shrink-0 flex-wrap items-center gap-2 max-sm:w-full max-sm:justify-end",
+            editor &&
+              "max-lg:fixed max-lg:inset-x-0 max-lg:bottom-0 max-lg:z-30 max-lg:justify-center max-lg:border-t max-lg:border-border max-lg:bg-surface max-lg:px-2 max-lg:py-2 max-lg:pb-[max(8px,env(safe-area-inset-bottom))] max-lg:gap-1.5",
+          )}
+        >
+          {actions}
+        </div>
       </div>
 
       {mobileTabs}
@@ -164,20 +210,29 @@ export function AuthoringTabButtons<T extends string>({
   return tabs.map((tab) => {
     const active = activeTab === tab.id;
     const dirty = dirtyTabs?.has(tab.id);
-    const badge = badgeFor(tab);
+    const summary = badgeFor(tab);
+    const badge = mode === "editor" && (summary === "选填" || summary === "选填标签") ? null : summary;
     return (
       <TabButton
         key={tab.id}
         id={`${idPrefix}-${tab.id}`}
         active={active}
-        variant={mobile ? "pill" : "rail"}
+        variant={mobile && mode === "create" ? "pill" : "rail"}
+        className={mode === "editor" ? "border-0 border-l-2 px-3 py-2 text-[13px]" : undefined}
         panelId={`${mode}-panel-${tab.id}`}
         onClick={() => onSelect(tab.id)}
         onKeyDown={(event) =>
-          handleTabListKeyDown(event, keyboardTabs, tab.id, onSelect, mobile ? "horizontal" : "vertical", idPrefix)
+          handleTabListKeyDown(
+            event,
+            keyboardTabs,
+            tab.id,
+            onSelect,
+            mobile && mode === "create" ? "horizontal" : "vertical",
+            idPrefix,
+          )
         }
       >
-        {mobile ? (
+        {mobile && mode === "create" ? (
           <>
             {dirty ? <span aria-hidden="true">•</span> : null}
             <span>{tab.label}</span>
@@ -191,16 +246,8 @@ export function AuthoringTabButtons<T extends string>({
         {badge ? (
           <span
             className={clsx(
-              mobile
-                ? "rounded-full px-1.5 py-px text-[10px] font-normal"
-                : "shrink-0 rounded-full px-[7px] py-[1px] text-[11px] font-normal",
-              mobile
-                ? active
-                  ? "bg-[rgba(207,169,110,0.2)] text-accent-strong"
-                  : "bg-white/[0.06] text-dim"
-                : active
-                  ? "bg-[rgba(207,169,110,0.18)] text-accent-strong"
-                  : "bg-white/[0.06] text-muted",
+              mobile ? "rounded-full px-1.5 py-px text-[10px] font-normal" : "shrink-0 px-1 text-[11px] font-normal",
+              mobile ? (active ? "text-accent-strong" : "text-dim") : active ? "text-accent-strong" : "text-muted",
             )}
           >
             {badge}
@@ -220,6 +267,7 @@ export function AuthoringStatusPill({
   error,
   dirty = false,
   announce = false,
+  compact = false,
   onLocate,
 }: {
   tone: string;
@@ -227,11 +275,13 @@ export function AuthoringStatusPill({
   error: boolean;
   dirty?: boolean;
   announce?: boolean;
+  compact?: boolean;
   onLocate?: () => void;
 }) {
   const className = clsx(
-    "inline-flex max-w-full items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs sm:max-w-[360px]",
-    error ? "border-danger/45 bg-danger/12 text-danger" : "border-white/[0.16] bg-surface-raised text-ink",
+    "inline-flex min-w-0 max-w-full items-center gap-1.5 text-xs sm:max-w-[360px]",
+    compact ? "max-w-[46%] shrink-0 text-muted lg:max-w-[220px]" : "rounded-full border px-2.5 py-0.5",
+    error ? "text-danger" : !compact && "border-white/[0.16] bg-surface-raised text-ink",
     onLocate &&
       (error
         ? "transition-colors hover:border-danger"
@@ -243,7 +293,7 @@ export function AuthoringStatusPill({
         className={clsx(
           "h-[7px] w-[7px] shrink-0 rounded-full",
           tone,
-          dirty && !error && "shadow-[0_0_0_3px_rgba(230,186,101,0.22)]",
+          dirty && !error && !compact && "shadow-[0_0_0_3px_rgba(230,186,101,0.22)]",
         )}
         aria-hidden="true"
       />
@@ -259,6 +309,12 @@ export function AuthoringStatusPill({
       {content}
     </span>
   );
+}
+
+export function isOnlyMissingContent(readiness: SubmissionReadiness | null | undefined): boolean {
+  if (readiness?.outcome !== "cannot_submit") return false;
+  const missing = readiness.requirements.filter((requirement) => requirement.kind === "cannot_submit");
+  return missing.length === 1 && missing[0]?.id === "no-content";
 }
 
 export function EditorTopBar({
@@ -287,6 +343,7 @@ export function EditorTopBar({
   onCreateFirstVersion,
   onSubmit,
   onSelectTab,
+  firstFileTab = "worldbook",
 }: {
   headerRef?: RefObject<HTMLElement | null>;
   title: string;
@@ -313,7 +370,21 @@ export function EditorTopBar({
   onCreateFirstVersion: () => void;
   onSubmit: () => void;
   onSelectTab: (id: EditorTabId) => void;
+  firstFileTab?: "worldbook" | "start";
 }) {
+  const missing = readiness?.requirements.filter((req) => req.kind === "cannot_submit").length ?? 0;
+  const mobileReadinessLabel =
+    readiness?.outcome === "cannot_submit" ? (missing ? `缺 ${missing} 项` : "有待处理项") : "核对";
+  const activeIndex = DRAFT_TABS.findIndex((tab) => tab.id === activeTab);
+  const nextTab = activeIndex >= 0 ? DRAFT_TABS[activeIndex + 1] : undefined;
+  const needsFiles = isOnlyMissingContent(readiness);
+  const onFileTab = activeTab === "worldbook" || activeTab === "regex" || activeTab === "start";
+  const management = activeTab === "gallery" || activeTab === "manage";
+  const guideToFiles = actions.kind === "draft" && needsFiles && !onFileTab && !management;
+  const reviewPrimary = actions.kind === "draft" && !needsFiles && !management;
+  const secondaryAction =
+    "inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-md border border-border px-2.5 text-xs font-medium text-muted transition-colors hover:border-accent/55 hover:text-ink disabled:opacity-50 sm:px-3";
+
   return (
     <AuthoringHeaderFrame
       headerRef={headerRef}
@@ -322,12 +393,13 @@ export function EditorTopBar({
       subtitle={subtitle}
       titleMeta={
         <>
-          {badges}
+          {activeTab === "check" ? <span className="hidden items-center gap-1 lg:flex">{badges}</span> : null}
           <AuthoringStatusPill
             tone={statusTone}
             text={statusText}
             error={hasError}
             dirty={hasUnsavedDraftChanges}
+            compact
             announce
           />
           {!readOnly && hasError && onLocateError ? (
@@ -335,19 +407,22 @@ export function EditorTopBar({
               type="button"
               disabled={anyBusy}
               onClick={onLocateError}
-              className="inline-flex h-6 items-center rounded-full border border-danger/45 bg-danger/10 px-2.5 text-xs font-medium text-danger transition-colors hover:border-danger hover:bg-danger/20 disabled:opacity-50"
+              className="inline-flex h-6 shrink-0 items-center px-1 text-xs font-medium text-danger transition-colors hover:underline disabled:opacity-50"
             >
               去修改
             </button>
           ) : null}
-          {!readOnly && readiness && onOpenReadiness ? (
+          {!readOnly &&
+          readiness &&
+          onOpenReadiness &&
+          (activeTab === "check" || (readiness.outcome === "cannot_submit" && (missing > 1 || !needsFiles))) ? (
             <button
               type="button"
               disabled={anyBusy}
               onClick={onOpenReadiness}
               title="查看过审预判与待处理项（不会提交审核）"
               className={clsx(
-                "inline-flex h-6 items-center gap-1 rounded-full border px-2.5 text-xs font-medium transition-colors disabled:opacity-50",
+                "inline-flex h-6 shrink-0 items-center gap-1 rounded-full border px-2 text-[11px] font-medium transition-colors disabled:opacity-50",
                 readiness.outcome === "cannot_submit"
                   ? "border-danger/50 bg-danger/12 text-danger hover:border-danger hover:bg-danger/20"
                   : readiness.outcome === "manual_review"
@@ -358,7 +433,8 @@ export function EditorTopBar({
               )}
             >
               <ShieldCheck className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-              <span>{readiness.pillLabel}</span>
+              <span className="hidden lg:inline">{readiness.pillLabel}</span>
+              <span className="lg:hidden">{mobileReadinessLabel}</span>
             </button>
           ) : null}
         </>
@@ -370,29 +446,30 @@ export function EditorTopBar({
               type="button"
               title="以读者视角预览线上公开页"
               onClick={(event) => onPreview(event.currentTarget)}
-              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[7px] border border-white/[0.09] bg-transparent px-3 text-compact font-medium text-muted transition-colors hover:border-white/[0.16] hover:bg-white/[0.055] hover:text-ink sm:h-9 sm:px-3.5"
+              className={secondaryAction}
             >
               <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>预览公开页</span>
+              <span className="hidden lg:inline">预览公开页</span>
+              <span className="sr-only lg:hidden">预览公开页</span>
             </button>
           ) : null}
 
           {actions.kind === "draft" ? (
-            <button
-              type="button"
-              disabled={actions.saveDisabled}
-              onClick={onSave}
-              className={clsx(
-                "inline-flex h-8 shrink-0 items-center rounded-[7px] border px-3 text-compact font-medium transition-colors disabled:opacity-50 sm:h-9 sm:px-3.5",
-                hasUnsavedDraftChanges
-                  ? "border-[rgba(207,169,110,0.38)] bg-[rgba(207,169,110,0.13)] text-accent-strong hover:border-accent"
-                  : "border-white/[0.16] bg-surface-raised text-ink hover:border-white/[0.26] hover:bg-[#2a303f]",
-              )}
-            >
+            <button type="button" disabled={actions.saveDisabled} onClick={onSave} className={secondaryAction}>
               保存草稿
             </button>
           ) : null}
 
+          {actions.kind === "draft" && nextTab && !guideToFiles ? (
+            <button
+              type="button"
+              onClick={() => onSelectTab(nextTab.id)}
+              className={clsx(secondaryAction, "lg:hidden")}
+              aria-label={`下一项：${nextTab.label}`}
+            >
+              下一项 ›
+            </button>
+          ) : null}
           {actions.kind === "new" ? (
             <button
               type="button"
@@ -406,7 +483,7 @@ export function EditorTopBar({
             <button
               type="button"
               disabled={actions.disabled}
-              title={actions.missingProjectType ? "请先在「作品资料」中选择主要分类" : undefined}
+              title={actions.missingProjectType ? "请先在「分类与标签」中选择主要分类" : undefined}
               onClick={onCreateFirstVersion}
               className={EDITOR_PRIMARY_BTN_CLASS}
             >
@@ -417,59 +494,66 @@ export function EditorTopBar({
               type="button"
               disabled={actions.reviewDisabled}
               onClick={onSubmit}
-              className={EDITOR_PRIMARY_BTN_CLASS}
+              className={reviewPrimary ? EDITOR_PRIMARY_BTN_CLASS : secondaryAction}
             >
               核对送审
             </button>
           ) : null}
+          {guideToFiles ? (
+            <button
+              type="button"
+              disabled={anyBusy}
+              onClick={() => onSelectTab(firstFileTab)}
+              className={EDITOR_PRIMARY_BTN_CLASS}
+            >
+              添加内容文件 <ChevronRight size={14} aria-hidden="true" />
+            </button>
+          ) : null}
         </>
       }
+      editor
       mobileTabs={
-        <div role="tablist" aria-label="编辑分页" className={AUTHORING_MOBILE_TABS_CLASS}>
-          <AuthoringTabButtons
-            mobile
-            mode="editor"
-            tabs={ALL_EDITOR_TABS}
-            activeTab={activeTab}
-            onSelect={onSelectTab}
-            dirtyTabs={dirtyTabs}
-            badgeFor={(tab) => (tab.id === "release" ? tabBadge(tab.id) : null)}
-          />
-        </div>
+        <MobileEditorDirectory
+          activeTab={activeTab}
+          dirtyTabs={dirtyTabs}
+          tabBadge={tabBadge}
+          onSelectTab={onSelectTab}
+        />
       }
     />
   );
 }
 
-export function EditorSidebar({
-  activeTab,
-  dirtyTabs,
-  tabBadge,
-  publicStatusLabel,
-  isPublicLive,
-  draftVersionLabel,
-  onSelectTab,
-}: {
+type DirectoryProps = {
   activeTab: EditorTabId;
   dirtyTabs: ReadonlySet<EditorTabId>;
   tabBadge: (id: EditorTabId) => string | null;
-  publicStatusLabel: string;
-  isPublicLive: boolean;
-  draftVersionLabel: string;
   onSelectTab: (id: EditorTabId) => void;
-}) {
+};
+
+function EditorDirectory({
+  activeTab,
+  dirtyTabs,
+  tabBadge,
+  onSelectTab,
+  mobile = false,
+}: DirectoryProps & { mobile?: boolean }) {
   return (
-    <aside className={EDITOR_SIDEBAR_STICKY_CLASS}>
-      <nav aria-label="编辑分页导航" className="flex flex-col gap-4">
-        <div role="tablist" aria-orientation="vertical" aria-label="编辑分页导航" className="flex flex-col gap-3.5">
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center justify-between px-2.5 pb-1.5 text-xs">
-              <span className="font-semibold text-ink">当前草稿</span>
-              <span className="text-[11px] text-dim">送审后生效</span>
+    <nav aria-label="编辑分页导航">
+      <div role="tablist" aria-orientation="vertical" aria-label="编辑分页导航" className="flex flex-col gap-5">
+        {EDITOR_GROUPS.map((group) => (
+          <div
+            key={group.label}
+            className={clsx("flex flex-col gap-1", group.label === "项目管理" && "border-t border-border pt-4")}
+          >
+            <div className="mb-0.5 flex justify-between px-3 text-[11px] text-dim">
+              <span className="font-semibold tracking-[.025em] text-muted">{group.label}</span>
+              {group.hint ? <span>{group.hint}</span> : null}
             </div>
             <AuthoringTabButtons
               mode="editor"
-              tabs={DRAFT_TABS}
+              mobile={mobile}
+              tabs={group.tabs}
               keyboardTabs={ALL_EDITOR_TABS}
               activeTab={activeTab}
               onSelect={onSelectTab}
@@ -477,50 +561,89 @@ export function EditorSidebar({
               badgeFor={(tab) => tabBadge(tab.id)}
             />
           </div>
+        ))}
+      </div>
+    </nav>
+  );
+}
 
-          <div className="mx-1.5 h-px bg-white/[0.09]" />
-
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center justify-between px-2.5 pb-1.5 text-xs">
-              <span className="font-semibold text-ink">项目设置</span>
-              <span className="text-[11px] text-warning">立即生效</span>
-            </div>
-            <AuthoringTabButtons
-              mode="editor"
-              tabs={LIVE_TABS}
-              keyboardTabs={ALL_EDITOR_TABS}
-              activeTab={activeTab}
-              onSelect={onSelectTab}
-              dirtyTabs={dirtyTabs}
-            />
-          </div>
-        </div>
-      </nav>
-
-      <div className="flex flex-col gap-2.5 rounded-[10px] border border-white/[0.09] bg-surface p-4 text-xs">
-        <div className="font-semibold text-ink">版本状态对照</div>
-        <div className="flex items-center justify-between gap-2 text-muted">
-          <span>线上公开</span>
-          <span
-            className={clsx(
-              "rounded-[5px] border px-2 py-0.5 font-mono text-[11px]",
-              isPublicLive
-                ? "border-[rgba(121,201,133,0.3)] bg-[rgba(121,201,133,0.12)] text-[#79c985]"
-                : "border-white/[0.16] bg-surface-raised text-muted",
-            )}
+function MobileEditorDirectory(props: DirectoryProps) {
+  const [open, setOpen] = useState(false);
+  const activeLabel = ALL_EDITOR_TABS.find((tab) => tab.id === props.activeTab)?.label;
+  useEffect(() => {
+    const media = window.matchMedia("(min-width: 1024px)");
+    const close = () => {
+      if (media.matches) setOpen(false);
+    };
+    if (typeof media.addEventListener === "function") {
+      media.addEventListener("change", close);
+      return () => media.removeEventListener("change", close);
+    }
+    media.addListener(close);
+    return () => media.removeListener(close);
+  }, []);
+  return (
+    <div className="border-t border-border/60 px-[var(--workshop-main-px)] py-1 lg:hidden">
+      <DialogPrimitive.Root open={open} onOpenChange={setOpen}>
+        <DialogPrimitive.Trigger asChild>
+          <button
+            type="button"
+            className="flex min-h-8 w-full items-center gap-2 rounded-md px-1.5 text-sm font-medium text-ink hover:bg-surface-raised"
           >
-            {publicStatusLabel}
-          </span>
-        </div>
-        <div className="flex items-center justify-between gap-2 text-muted">
-          <span>当前草稿</span>
-          <span className="rounded-[5px] border border-[rgba(207,169,110,0.38)] bg-[rgba(207,169,110,0.13)] px-2 py-0.5 font-mono text-[11px] text-accent-strong">
-            {draftVersionLabel}
-          </span>
-        </div>
-        <p className="m-0 border-t border-white/[0.09] pt-2.5 leading-[1.55] text-dim">
-          上方「当前草稿」区的改动可随时保存，不会影响玩家正在使用的线上版本。
-        </p>
+            <Menu size={14} aria-hidden="true" />
+            <span className="text-xs font-normal text-muted">目录 ·</span> {activeLabel}
+            <ChevronDown size={14} className="ml-auto text-muted" aria-hidden="true" />
+          </button>
+        </DialogPrimitive.Trigger>
+        <DialogPrimitive.Portal>
+          <DialogPrimitive.Overlay className="fixed inset-0 z-[60] bg-black/60" />
+          <DialogPrimitive.Content className="fixed inset-y-0 left-0 z-[61] flex w-[min(300px,85vw)] min-w-0 flex-col border-r border-border bg-surface shadow-xl">
+            <header className="flex items-center justify-between border-b border-border px-4 py-3">
+              <DialogPrimitive.Title className="text-sm font-semibold text-ink">当前草稿</DialogPrimitive.Title>
+              <DialogPrimitive.Close className="rounded-md border border-border px-2.5 py-1.5 text-xs text-muted">
+                关闭
+              </DialogPrimitive.Close>
+            </header>
+            <DialogPrimitive.Description className="sr-only">选择需要编辑的部分。</DialogPrimitive.Description>
+            <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4">
+              <EditorDirectory
+                {...props}
+                mobile
+                onSelectTab={(id) => {
+                  props.onSelectTab(id);
+                  setOpen(false);
+                }}
+              />
+            </div>
+          </DialogPrimitive.Content>
+        </DialogPrimitive.Portal>
+      </DialogPrimitive.Root>
+    </div>
+  );
+}
+
+export function EditorSidebar({
+  publicStatusLabel,
+  isPublicLive,
+  draftVersionLabel,
+  ...props
+}: DirectoryProps & { publicStatusLabel: string; isPublicLive: boolean; draftVersionLabel: string }) {
+  return (
+    <aside
+      className={clsx(
+        EDITOR_SIDEBAR_STICKY_CLASS,
+        "max-h-[calc(100dvh_-_var(--header-height)_-_var(--author-topbar-height,76px)_-_32px)] overflow-y-auto pr-3",
+      )}
+    >
+      <div className="flex items-baseline justify-between gap-2 px-3 pt-0.5">
+        <h3 className="m-0 text-sm font-semibold text-ink">当前草稿</h3>
+        <span className="max-w-[100px] truncate text-xs text-dim" title={draftVersionLabel}>
+          {draftVersionLabel}
+        </span>
+      </div>
+      <EditorDirectory {...props} />
+      <div className="flex flex-col gap-1 border-t border-border px-3 pt-3 text-xs text-muted">
+        <span className={isPublicLive ? "text-ink" : undefined}>线上公开 · {publicStatusLabel}</span>
       </div>
     </aside>
   );

@@ -4,6 +4,7 @@ import { Select } from "../../../components/ui/select";
 export function PrimaryClassificationField({
   idPrefix,
   compact = false,
+  presentation = "select",
   projectType,
   includedTypes,
   disabled,
@@ -14,6 +15,7 @@ export function PrimaryClassificationField({
 }: {
   idPrefix: string;
   compact?: boolean;
+  presentation?: "select" | "chips";
   projectType: ProjectType | "";
   includedTypes: readonly ProjectType[];
   disabled: boolean;
@@ -23,6 +25,40 @@ export function PrimaryClassificationField({
   onChange: (projectType: ProjectType | "", includedTypes: ProjectType[]) => void;
 }) {
   const describedBy = [ariaDescribedBy, `${idPrefix}-classification-hint`].filter(Boolean).join(" ");
+  const changePrimary = (primary: ProjectType) =>
+    onChange(
+      primary,
+      includedTypes.filter((type) => type !== "系统核心" && type !== primary),
+    );
+  if (presentation === "chips") {
+    return (
+      <fieldset className="m-0 min-w-0 border-0 p-0" disabled={disabled}>
+        <legend className="mb-2 text-sm font-semibold text-ink">主要分类（必选）</legend>
+        <div className="flex flex-wrap gap-1.5 sm:gap-2">
+          {PROJECT_TYPES.map((type, index) => (
+            <label key={type} className="relative cursor-pointer text-sm">
+              <input
+                type="radio"
+                className="peer absolute inset-0 m-0 h-full w-full cursor-pointer opacity-0"
+                name={`${idPrefix}-project-type`}
+                id={type === projectType || (!projectType && index === 0) ? `${idPrefix}-project-type` : undefined}
+                checked={type === projectType}
+                aria-invalid={invalid || undefined}
+                aria-describedby={describedBy}
+                onChange={() => changePrimary(type)}
+              />
+              <span className="inline-flex min-h-9 items-center rounded-md border border-border bg-surface px-3 text-muted peer-checked:border-accent/60 peer-checked:bg-accent/12 peer-checked:font-medium peer-checked:text-accent-strong peer-focus-visible:ring-2 peer-focus-visible:ring-accent peer-disabled:opacity-50">
+                {type}
+              </span>
+            </label>
+          ))}
+        </div>
+        <p id={`${idPrefix}-classification-hint`} className="sr-only">
+          请按作品核心定位选择一项主要分类，可额外勾选兼有的其他类型。
+        </p>
+      </fieldset>
+    );
+  }
   return (
     <div className="flex flex-col gap-1.5">
       <label
@@ -40,10 +76,7 @@ export function PrimaryClassificationField({
           className="rounded-[7px] border-white/[0.16] bg-[#12151c] aria-invalid:border-danger"
           onChange={(event) => {
             const primary = event.target.value as ProjectType;
-            onChange(
-              primary,
-              includedTypes.filter((type) => type !== "系统核心" && type !== primary),
-            );
+            changePrimary(primary);
           }}
         >
           <option value="" disabled className="bg-surface text-muted">
@@ -68,8 +101,8 @@ export function PrimaryClassificationField({
 
 export function ClassificationGuideDetails() {
   return (
-    <details className="rounded-[6px] border border-border bg-surface-muted px-2.5 py-2 text-compact text-muted">
-      <summary className="cursor-pointer font-medium text-ink">查看六大分类边界说明</summary>
+    <details className="text-xs text-muted">
+      <summary className="cursor-pointer text-muted hover:text-accent-strong">查看六大分类边界说明</summary>
       <ul className="mt-2 mb-0 grid gap-1.5 pl-[18px] leading-[1.5]">
         <li>
           <strong>系统核心</strong>：陪伴并主持整局游戏的「命定核心」主控作品。
@@ -99,18 +132,47 @@ export function ClassificationGuideDetails() {
 
 export function IncludedTypesField({
   compact = false,
+  chips = false,
   projectType,
   includedTypes,
   disabled,
   onChange,
 }: {
   compact?: boolean;
+  chips?: boolean;
   projectType: ProjectType | "";
   includedTypes: readonly ProjectType[];
   disabled: boolean;
   onChange: (projectType: ProjectType | "", includedTypes: ProjectType[]) => void;
 }) {
   const availableTypes = PROJECT_TYPES.filter((type) => type !== "系统核心" && type !== projectType);
+  if (chips) {
+    return (
+      <fieldset className="m-0 min-w-0 border-0 p-0" disabled={disabled || !projectType}>
+        <legend className="mb-2 text-xs text-muted">包含的其他类型（可选）</legend>
+        <div className="flex flex-wrap gap-1.5">
+          {availableTypes.map((type) => (
+            <label key={type} className="relative cursor-pointer text-xs">
+              <input
+                type="checkbox"
+                className="peer absolute inset-0 m-0 h-full w-full cursor-pointer opacity-0"
+                checked={includedTypes.includes(type)}
+                onChange={(event) =>
+                  onChange(
+                    projectType,
+                    event.target.checked ? [...includedTypes, type] : includedTypes.filter((value) => value !== type),
+                  )
+                }
+              />
+              <span className="inline-flex min-h-7 items-center rounded-md border border-border bg-surface-raised px-2 text-muted peer-checked:border-accent/60 peer-checked:bg-accent/12 peer-checked:text-accent-strong peer-focus-visible:ring-2 peer-focus-visible:ring-accent peer-disabled:opacity-50">
+                {type}
+              </span>
+            </label>
+          ))}
+        </div>
+      </fieldset>
+    );
+  }
   const otherTypes = (
     <fieldset className="m-0 min-w-0 rounded-[6px] border border-border p-2.5" disabled={disabled || !projectType}>
       <legend className="px-1 text-compact text-muted">包含的其他类型（可选）</legend>

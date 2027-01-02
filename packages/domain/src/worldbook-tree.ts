@@ -10,6 +10,7 @@ import {
   type EntryTokenRangeInput,
   resolveWorldbookEntryTokenRanges,
 } from "./token-estimate.js";
+import { stripWorldbookCharacterPage } from "./worldbook-format.js";
 
 export type WorldbookEntryStrategyType = "constant" | "selective" | "vectorized";
 export type WorldbookEntryOriginKind = "base" | "builtin_dlc" | "workshop" | "custom";
@@ -198,15 +199,16 @@ export function parseWorldbookEntrySegments(
   const rawName = name.trim();
   const legacyRelations = extractLegacyTitleRelations(rawName);
 
+  const unmarked = stripWorldbookCharacterPage(rawName);
   const rawLeadingTokens: string[] = [];
   let cursor = 0;
-  while (cursor < rawName.length) {
-    const match = LEADING_BRACKET_RE.exec(rawName.slice(cursor));
+  while (cursor < unmarked.length) {
+    const match = LEADING_BRACKET_RE.exec(unmarked.slice(cursor));
     if (!match) break;
     rawLeadingTokens.push((match[1] ?? "").trim());
     cursor += match[0].length;
   }
-  const tail = rawName.slice(cursor).trim();
+  const tail = unmarked.slice(cursor).trim();
 
   let hasDividerTag = false;
   let hasWorkshopTag = false;

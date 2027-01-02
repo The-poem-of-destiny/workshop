@@ -66,10 +66,12 @@ describe("worldbook-tree parsing, multi-book tree building and diagnostics", () 
     const coreActive = parseWorldbookEntrySegments("[本体][命定系统]小夜莺核心(fishfish)");
     expect(coreActive.isCoreSystem).toBe(true);
 
-    const wsEntry = parseWorldbookEntrySegments("[工坊][DLC][角色][测试角色]简介", {
+    const wsEntry = parseWorldbookEntrySegments("[工坊][DLC][角色][角色页][角色页][<港口]简介", {
       workshopProjectId: "proj-1",
     });
     expect(wsEntry.originKind).toBe("workshop");
+    expect(wsEntry.segments).toEqual(["工坊", "DLC", "角色"]);
+    expect(wsEntry.legacyRelations.dependencies).toMatchObject([{ target: "[港口]" }]);
 
     const custom = parseWorldbookEntrySegments("玩家随手写的普通条目");
     expect(custom.originKind).toBe("custom");

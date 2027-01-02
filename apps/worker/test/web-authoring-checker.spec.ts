@@ -1,7 +1,7 @@
-import { evaluateBaselineBlockingExemption } from "@workshop/domain";
+import { evaluateBaselineBlockingExemption, normalizeUploadedProjectContent } from "@workshop/domain";
 import { describe, expect, it } from "vitest";
 import { runLocalCheck } from "../web/src/features/projects/authoring/checker";
-import { loadWorldbookAsset } from "../web/src/features/projects/authoring/preview";
+import { editCharacterPage, loadWorldbookAsset } from "../web/src/features/projects/authoring/preview";
 import { evaluateSubmissionReadiness } from "../web/src/features/projects/authoring/submissionReadiness";
 import { buildProjectExternalLinksSummaryAsync } from "../web/src/features/projects/project-external-links";
 import type { ProjectForm } from "../web/src/features/projects/projectMetadata";
@@ -29,6 +29,33 @@ function sampleForm(overrides: Partial<ProjectForm> = {}): ProjectForm {
 }
 
 describe("authoring local check synchronization and blocking separation", () => {
+  it("writes the selected character page to the upload without moving author tags or changing the saved book", async () => {
+    const original = { comment: "[DLC][角色][角色页][<港口]莉亚", content: "正文", uid: 2 };
+    const other = { name: "[角色页][剧情]露娜", content: "另一条" };
+    const saved = { entries: { a: original, b: other } };
+    const edited = editCharacterPage(saved, "object:a");
+    const name = "[DLC][角色][<港口]莉亚";
+    expect(JSON.parse(await edited.file.text())).toEqual({
+      entries: { a: { ...original, name, comment: name }, b: other },
+    });
+    const abbreviated = editCharacterPage(
+      { entries: [{ name: "[DLC][角色]莉亚" }, { name: "[DLC][角色][旧标题]露娜" }] },
+      "index:0",
+    );
+    const normalized = normalizeUploadedProjectContent(JSON.parse(await abbreviated.file.text()), "worldbook", {
+      projectType: "角色",
+      projectTitle: "新标题",
+    });
+    expect(normalized).toEqual({
+      entries: [{ name: "[工坊][DLC][角色][新标题][角色页]莉亚" }, { name: "[工坊][DLC][角色][旧标题]露娜" }],
+    });
+    expect(edited.entries[0]?.rawName).toBe(original.comment);
+    const toggledBack = editCharacterPage(edited.raw, "object:a", edited.file.name, edited.entries);
+    expect(toggledBack.entries[0]?.rawName).toBe(original.comment);
+    expect(original.comment).toBe("[DLC][角色][角色页][<港口]莉亚");
+    expect(editCharacterPage(edited.raw, "object:b").entries[1]?.name).toBe("[剧情]露娜");
+  });
+
   it("separates blocking findings, advisories, and info maintenance items while hiding reviewer-only details", async () => {
     const content = `<%
       function helper() { var localTmp = 1; return localTmp; }

@@ -90,7 +90,7 @@ export function useDraftChecks(
           message: changed
             ? "项目内容已在别处更新。请保留这里未保存的修改，重新打开项目核对最新版本。"
             : fileError
-              ? "请先在「版本更新与文件」重新选择读取失败的文件。"
+              ? "请先在对应内容文件页重新选择读取失败的文件。"
               : "暂时无法读取已保存文件，请重新检查。",
           retryable: !fileError,
         },

@@ -5,6 +5,7 @@ import {
   markWorldbookNames,
   normalizeStartContentPack,
   START_ITEM_KIND_LABELS,
+  toggleWorldbookCharacterPage,
   validateProjectContent,
   type WorldbookFormatContext,
 } from "@workshop/domain";
@@ -13,6 +14,8 @@ import { positionLabel } from "../positionLabel";
 export { positionLabel };
 
 type WorldbookEntryPreview = {
+  entryKey: string;
+  currentName: string;
   name: string;
   rawName: string;
   keys: string[];
@@ -40,6 +43,7 @@ export type WorldbookAsset = {
   text: string;
   raw: unknown;
   entries: WorldbookEntryPreview[];
+  savedContext?: WorldbookFormatContext;
 };
 
 export type RegexAsset = {
@@ -109,7 +113,12 @@ function readWorldbookEntryName(value: unknown): string {
   return comment || legacyName;
 }
 
-function normalizeWorldbookEntry(value: unknown, index: number, rawNameOverride?: string): WorldbookEntryPreview {
+function normalizeWorldbookEntry(
+  value: unknown,
+  index: number,
+  entryKey: string,
+  rawNameOverride?: string,
+): WorldbookEntryPreview {
   const entry = asRecord(value) ?? {};
   const position = asRecord(entry.position);
   const contentCandidate = entry.content ?? entry.text;
@@ -119,6 +128,8 @@ function normalizeWorldbookEntry(value: unknown, index: number, rawNameOverride?
   const order = position?.order ?? entry.order;
   const depth = position?.depth ?? entry.depth;
   return {
+    entryKey,
+    currentName: originalName,
     name: originalName || `条目 ${index + 1}`,
     rawName: rawNameOverride ?? originalName,
     keys: stringItems(Array.isArray(entry.key) ? entry.key : entry.keys),
@@ -151,6 +162,10 @@ function normalizeRegexEntry(value: unknown, index: number): RegexEntryPreview {
     disabled: entry.disabled === true || entry.disable === true,
     source,
   };
+}
+
+export function previewRegexEntries(raw: unknown): RegexEntryPreview[] {
+  return extractProjectEntries(raw, "regex").map(({ entry, index }) => normalizeRegexEntry(entry, index));
 }
 
 function parseRegexText(
@@ -189,6 +204,49 @@ function parseRegexText(
   };
 }
 
+export function previewWorldbookEntries(
+  raw: unknown,
+  previous: readonly WorldbookEntryPreview[] = [],
+): WorldbookEntryPreview[] {
+  const rawNames = new Map(previous.map((entry) => [entry.entryKey, entry.rawName]));
+  return extractProjectEntries(raw, "worldbook").map(({ entry, index, entryKey }) =>
+    normalizeWorldbookEntry(entry, index, entryKey, rawNames.get(entryKey)),
+  );
+}
+
+export function editCharacterPage(
+  source: unknown,
+  key: string,
+  fileName = "草稿世界书.json",
+  previous?: readonly WorldbookEntryPreview[],
+): WorldbookAsset {
+  // Never mutate the verified draft or the previous selection used by a pending check.
+  const raw: unknown = JSON.parse(JSON.stringify(source));
+  const original = previous ?? previewWorldbookEntries(source);
+  const entries = extractProjectEntries(raw, "worldbook");
+  const { entry } = entries.find((item) => item.entryKey === key)!;
+  entry.name = toggleWorldbookCharacterPage(entry);
+  if ("comment" in entry) entry.comment = entry.name;
+  const text = JSON.stringify(raw);
+  return {
+    kind: "worldbook",
+    file: new File([text], fileName, { type: "application/json" }),
+    text,
+    raw,
+    entries: previewWorldbookEntries(raw, original),
+  };
+}
+
+/** A metadata patch can rename generated groups before the edited draft file is uploaded. */
+export function worldbookUpload(asset: WorldbookAsset, form: { title: string; projectType: string }): File {
+  const previous = asset.savedContext;
+  if (!previous || (previous.projectTitle === form.title && previous.projectType === form.projectType))
+    return asset.file;
+  const raw: unknown = JSON.parse(asset.text);
+  markWorldbookNames(raw, { projectTitle: form.title, projectType: form.projectType }, previous);
+  return new File([JSON.stringify(raw)], asset.file.name, { type: asset.file.type });
+}
+
 export async function loadWorldbookAsset(
   file: File,
   context?: WorldbookFormatContext,
@@ -209,7 +267,7 @@ export async function loadWorldbookAsset(
   const initialValidation = validateProjectContent(root, "worldbook");
   if (!initialValidation.valid) return { ok: false, error: `${file.name}：${initialValidation.error}` };
 
-  const rawEntries = extractProjectEntries(root, "worldbook");
+  const original = previewWorldbookEntries(root);
   if (!context) {
     return {
       ok: true,
@@ -218,19 +276,16 @@ export async function loadWorldbookAsset(
         file,
         text,
         raw: root,
-        entries: rawEntries.map(({ entry, index }) => normalizeWorldbookEntry(entry, index)),
+        entries: original,
       },
     };
   }
 
-  const rawNames = rawEntries.map(({ entry }) => readWorldbookEntryName(entry));
   markWorldbookNames(root, context);
   text = JSON.stringify(root);
   const postValidation = validateProjectContent(root, "worldbook");
   if (!postValidation.valid) return { ok: false, error: `${file.name}：${postValidation.error}` };
-  const entries = extractProjectEntries(root, "worldbook").map(({ entry, index }) =>
-    normalizeWorldbookEntry(entry, index, rawNames[index]),
-  );
+  const entries = previewWorldbookEntries(root, original);
   return { ok: true, value: { kind: "worldbook", file, text, raw: root, entries } };
 }
 
@@ -267,6 +322,10 @@ function toStartEntryPreview(item: ExtractedStartEntry): StartEntryPreview {
     contentChars: countCodePoints(item.content),
     content: item.content,
   };
+}
+
+export function previewStartEntries(raw: unknown): StartEntryPreview[] {
+  return extractStartPackEntries(raw).map(toStartEntryPreview);
 }
 
 export async function loadStartAsset(file: File, projectId?: string | null): Promise<ParseResult<StartAsset>> {

@@ -111,7 +111,8 @@ function useSingleAssetField<T>() {
 export function useDraftAssetSelection(
   workingVersionFrozen: boolean,
   onNotice: (message: string) => void,
-  projectId?: string | null,
+  projectId: string,
+  saved: { title: string; projectType: string },
 ) {
   const wb = useSingleAssetField<WorldbookAsset>();
   const start = useSingleAssetField<StartAsset>();
@@ -224,6 +225,7 @@ export function useDraftAssetSelection(
   return {
     reset,
     worldbook: wb.asset,
+    savedWorldbookContext: { projectTitle: saved.title, projectType: saved.projectType },
     setWorldbook: wb.setAsset,
     regexAssets,
     setRegexAssets,
@@ -248,6 +250,18 @@ export function useDraftAssetSelection(
     assetGeneration,
     selectionVersion,
     regexAssetsRef,
+    editWorldbook(asset: WorldbookAsset) {
+      if (workingVersionFrozen) return;
+      const savedContext =
+        wb.asset && !wb.uploaded
+          ? wb.asset.savedContext
+          : { projectTitle: saved.title, projectType: saved.projectType };
+      wb.setAsset({ ...asset, savedContext });
+      wb.setUploaded(false);
+      wb.setError(null);
+      setSubmitNotice(null);
+      selectionVersion.current += 1;
+    },
     pickWorldbook,
     pickRegex,
     pickStart,

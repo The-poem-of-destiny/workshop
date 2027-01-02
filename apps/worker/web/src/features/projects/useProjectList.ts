@@ -113,6 +113,16 @@ function useProjectCoverRows(
               ? "核对草稿并打开"
               : null,
       activate: () => {
+        const entries = item.project.entries;
+        const tab: EditorTabId = !item.project.publishedVersionId
+          ? "profile"
+          : entries?.worldbook
+            ? "worldbook"
+            : entries?.regex
+              ? "regex"
+              : entries?.start
+                ? "start"
+                : "worldbook";
         if (status === "pending") return;
         initialSelection.current = null;
         const request = ++openingRequest.current;
@@ -121,7 +131,7 @@ function useProjectCoverRows(
             if (openingRequest.current !== request || session !== getSessionGeneration()) return;
             if (snapshot) {
               selectionNonceRef.current += 1;
-              select({ id, tab: "profile", nonce: selectionNonceRef.current });
+              select({ id, tab, nonce: selectionNonceRef.current });
             } else onError("无法读取已保存的封面状态，请重试。");
           });
         } else if (verify) {
@@ -134,7 +144,7 @@ function useProjectCoverRows(
               }
               onRead(snapshot);
               selectionNonceRef.current += 1;
-              select({ id, tab: "profile", nonce: selectionNonceRef.current });
+              select({ id, tab, nonce: selectionNonceRef.current });
             })
             .catch(() => {
               if (openingRequest.current === request && session === getSessionGeneration())
@@ -142,7 +152,7 @@ function useProjectCoverRows(
             });
         } else {
           selectionNonceRef.current += 1;
-          select({ id, tab: "profile", nonce: selectionNonceRef.current });
+          select({ id, tab, nonce: selectionNonceRef.current });
         }
       },
     };

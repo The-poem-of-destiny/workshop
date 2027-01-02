@@ -28,8 +28,8 @@ import submitScriptSource from "../../../agent-submission/submit.mjs";
 import type { DataEnv, Env } from "../../env";
 import { jsonError } from "../helpers.js";
 
-export const AGENT_SUBMISSION_SKILL_VERSION = "2026-12-30.1";
-const AGENT_SUBMISSION_UPDATED_AT = "2026-12-30T18:05:00.000Z";
+export const AGENT_SUBMISSION_SKILL_VERSION = "2027-01-02.1";
+const AGENT_SUBMISSION_UPDATED_AT = "2027-01-02T11:36:00.000Z";
 
 const CARD_COMPATIBILITY = {
   cardName: "命定之诗与黄昏之歌",
@@ -72,7 +72,7 @@ const AGENT_REFERENCES: readonly AgentReferenceDefinition[] = [
     topics: ["taxonomy", "worldbook-naming", "destined-meta", "ejs-check", "external-links"],
     whenToRead: "首次投稿或核对分类边界、世界书命名、destined_meta 条目关系写法、过检红线与图床白名单时阅读。",
     targetCardVersion: TARGET_CARD_VERSION_LABEL,
-    updatedAt: "2026-12-23",
+    updatedAt: "2027-01-02",
     content: refWorkshopRules,
   },
   {

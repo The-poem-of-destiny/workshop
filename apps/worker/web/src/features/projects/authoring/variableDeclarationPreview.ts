@@ -117,7 +117,7 @@ export function previewVariableDeclarations(files: CheckerFile[], report: Checke
   ) {
     return {
       status: "incomplete",
-      message: "有文件无法完成检查。请在「版本更新与文件」查看提示，修正后重新检查。",
+      message: "有文件无法完成检查。请在对应内容文件页查看提示，修正后重新检查。",
     };
   }
   const hasParseError = report.findings.some(

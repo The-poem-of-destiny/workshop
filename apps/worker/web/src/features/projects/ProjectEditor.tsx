@@ -69,9 +69,10 @@ export function ProjectEditor(props: ProjectEditorProps) {
         onCreateFirstVersion={() => void state.actions.createFirstVersion()}
         onSubmit={state.actions.submit}
         onSelectTab={state.selectTab}
+        firstFileTab={state.form.projectType === "开局设定" ? "start" : "worldbook"}
       />
 
-      <div className="mx-auto grid w-full max-w-[1220px] grid-cols-1 items-start gap-7 pb-16 pt-6 lg:grid-cols-[248px_minmax(0,1fr)]">
+      <div className="mx-auto grid w-full max-w-[1220px] grid-cols-1 items-start gap-4 pb-12 pt-3 lg:gap-8 lg:pt-6 lg:grid-cols-[218px_minmax(0,1fr)]">
         <EditorSidebar
           activeTab={state.activeTab}
           dirtyTabs={state.dirtyTabs.all}
@@ -81,7 +82,10 @@ export function ProjectEditor(props: ProjectEditorProps) {
           draftVersionLabel={state.draftVersionLabel}
           onSelectTab={state.selectTab}
         />
-        <div ref={state.feedback.root} className="flex min-w-0 flex-col gap-5 pb-12">
+        <div
+          ref={state.feedback.root}
+          className="flex min-w-0 flex-col gap-4 pb-20 lg:gap-5 lg:border-l lg:border-border/60 lg:pl-8 lg:pb-12"
+        >
           {!canAuthor ? <AuthorGuildNotice communityInviteUrl={communityInviteUrl} /> : null}
           <ProjectStatusBanner
             entry={entry}
@@ -116,11 +120,11 @@ function EditorOverlays({ state, inputs }: { state: ProjectEditorState; inputs: 
       return;
     }
     if (action === "files") {
-      selectTab("release");
+      selectTab(state.assets.regexError ? "regex" : state.assets.startError ? "start" : "worldbook");
       return;
     }
     if (action === "check") {
-      issueFocus.focusTabField("release", "editor-sec-check");
+      issueFocus.focusTabField("check", "editor-sec-check");
       return;
     }
     if (action === "variables") {
@@ -128,7 +132,7 @@ function EditorOverlays({ state, inputs }: { state: ProjectEditorState; inputs: 
       return;
     }
     if (action === "visuals") {
-      selectTab("visuals");
+      selectTab("gallery");
       return;
     }
     state.refreshCheck();
@@ -169,16 +173,26 @@ function EditorOverlays({ state, inputs }: { state: ProjectEditorState; inputs: 
             pendingCover={Boolean(state.cover.pending)}
             pendingGallery={state.galleryPending}
             pendingFileLabels={state.pendingFileLabels}
+            pendingEntryCounts={{
+              worldbook: assets.worldbook && !assets.worldbookUploaded ? assets.worldbook.entries.length : undefined,
+              regex:
+                assets.regexAssets.length && !assets.regexUploaded
+                  ? assets.regexAssets.reduce((n, a) => n + a.entries.length, 0)
+                  : undefined,
+              start: assets.startAsset && !assets.startUploaded ? assets.startAsset.entries.length : undefined,
+            }}
             fileError={Boolean(assets.worldbookError || assets.regexError || assets.startError)}
             frozen={state.readOnly}
             hasWorkingVersion={Boolean(state.workingVersionId)}
             replacementWarning={state.confirm ? replacementWarning(entry, form.versionLabel) : null}
             confirm={state.confirm}
             onJumpToMetadataIssue={issueFocus.jumpToMetadataIssue}
-            onJumpToFiles={() => selectTab("release")}
-            onJumpToCheck={() => issueFocus.focusTabField("release", "editor-sec-check")}
+            onJumpToFiles={() =>
+              selectTab(state.assets.regexError ? "regex" : state.assets.startError ? "start" : "worldbook")
+            }
+            onJumpToCheck={() => issueFocus.focusTabField("check", "editor-sec-check")}
             onJumpToVariables={() => issueFocus.focusTabField("advanced", "editor-sec-variables")}
-            onJumpToVisuals={() => selectTab("visuals")}
+            onJumpToVisuals={() => selectTab("gallery")}
             onConfirm={() => void actions.sendSubmission()}
             onCancel={() => state.setConfirm(false)}
           />

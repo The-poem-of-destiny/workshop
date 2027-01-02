@@ -8,7 +8,7 @@ async function openTab(editor, name) {
 }
 
 export async function checkImageReplacement(page, editor) {
-  await openTab(editor, "封面与展示图");
+  await openTab(editor, "作品封面");
   const png = Buffer.from(
     "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAACXBIWXMAAAABAAAAAQBPJcTWAAAAEElEQVR4nGP8ywACLGCSAQANEQED1LYyQAAAAABJRU5ErkJggg==",
     "base64",
@@ -17,6 +17,7 @@ export async function checkImageReplacement(page, editor) {
     ["cover-file", "上传封面"],
     ["gallery-file-0", "上传展示图 1"],
   ]) {
+    await openTab(editor, id === "cover-file" ? "作品封面" : "详情展示图");
     const input = editor.locator(`#${id}`);
     const picker = editor.locator(".image-picker").filter({ has: page.locator(`#${id}`) });
     const button = picker.getByRole("button", { name: upload, exact: true });
@@ -30,6 +31,7 @@ export async function checkImageReplacement(page, editor) {
   }
 
   await checkGalleryRecovery(page, editor);
+  await openTab(editor, "作品封面");
   const cover = editor.locator(".image-picker-cover");
   const pick = async (name) => {
     await cover.locator("input[type=file]").setInputFiles({ name, mimeType: "image/png", buffer: png });
@@ -75,7 +77,7 @@ export async function checkImageReplacement(page, editor) {
     "upload saves its crop",
   );
   await row.click();
-  await openTab(editor, "封面与展示图");
+  await openTab(editor, "作品封面");
   assert((await zoom.inputValue()) === originalZoom, "reopening after a detached upload uses its saved crop");
   await cover.getByRole("button", { name: "取消选择" }).waitFor({ state: "hidden" });
   await pick("replacement.png");
@@ -130,7 +132,7 @@ async function checkUncertainCover(page, editor, row, cover, zoom, pick) {
   assert(committed.ok, `the original upload eventually commits (HTTP ${committed.status})`);
   await row.click();
   await editor.waitFor();
-  await openTab(editor, "封面与展示图");
+  await openTab(editor, "作品封面");
   assert(Number(await zoom.inputValue()) === newZoom, "opening the draft re-reads the late committed crop");
   return newZoom;
 }

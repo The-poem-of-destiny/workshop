@@ -252,7 +252,7 @@ export function WorkshopWorkspaces({
           onDirtyChange={onDirtyChange}
           onCreated={(projectId) => {
             onDirtyChange(false);
-            setInitialProjectSelection({ id: projectId, tab: "release", nonce: Date.now() });
+            setInitialProjectSelection({ id: projectId, tab: "classification", nonce: Date.now() });
             void setView("projects");
           }}
           onCancel={() => void setView("projects")}
