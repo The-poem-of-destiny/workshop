@@ -60,6 +60,32 @@ export function stripWorkshopEntryWrapper(rawName: string): string {
   return match ? trimmed.slice(match[0].length) : trimmed;
 }
 
+const CHARACTER_PAGE = "[角色页]";
+
+/** A DLC category or group named 角色页 is part of the wrapper, never a marker. */
+export function stripWorldbookCharacterPage(name: string): string {
+  if (!name.includes(CHARACTER_PAGE)) return name;
+  const rest = name.replace(LEADING_WORKSHOP_PREFIX, "").replace(DLC_INTERNAL_WORKSHOP_PREFIX, "[DLC]");
+  if (rest.startsWith("[角色页][DLC]")) return stripWorldbookCharacterPage(name.replace(CHARACTER_PAGE, ""));
+  const tail = DLC_CATEGORY_AND_GROUP.exec(rest)?.[3] ?? DLC_GROUP_ONLY.exec(rest)?.[2] ?? rest;
+  return (
+    name.slice(0, name.length - tail.length) + tail.replace(/\[[^\]]*\]/g, (tag) => (tag === CHARACTER_PAGE ? "" : tag))
+  );
+}
+
+export function toggleWorldbookCharacterPage(entry: Record<string, unknown>): string {
+  const name = readRawWorldbookEntryName(entry);
+  const stripped = stripWorldbookCharacterPage(name);
+  if (stripped !== name) return stripped;
+  const insert = (text: string) => text.replace(/^(?:\s*\[[^\]]*\])*/, (tags) => tags + CHARACTER_PAGE);
+  const tagged = insert(name);
+  // An abbreviated [DLC][类别] or [DLC][组名] would consume the marker as a group.
+  // Keep the original shorthand and let upload normalization place the marker after the final wrapper.
+  if (stripWorldbookCharacterPage(tagged) !== tagged) return tagged;
+  const prefix = LEADING_WORKSHOP_PREFIX.exec(name)?.[0] ?? "";
+  return prefix + CHARACTER_PAGE + name.slice(prefix.length);
+}
+
 /** Map project primary classification to a worldbook DLC category. */
 export function resolveWorldbookDlcCategory(projectType?: string | null): WorldbookDlcCategory {
   if (!projectType) return "其他";
@@ -112,6 +138,11 @@ export function formatWorldbookEntryName(
   let rest = raw.replace(LEADING_WORKSHOP_PREFIX, "");
   rest = rest.replace(DLC_INTERNAL_WORKSHOP_PREFIX, "[DLC]");
 
+  // Keep an author-supplied DLC wrapper structural even when the marker precedes it.
+  if (rest.startsWith("[角色页][DLC]")) {
+    const grouped = formatWorldbookEntryName(rest.slice(CHARACTER_PAGE.length), context);
+    return grouped.replace(WORKSHOP_DLC_WRAPPER, (prefix) => prefix + CHARACTER_PAGE);
+  }
   if (rest.startsWith("[DLC]")) {
     const fullMatch = DLC_CATEGORY_AND_GROUP.exec(rest);
     if (fullMatch) {

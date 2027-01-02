@@ -13,7 +13,7 @@ import {
 } from "./draftFlush";
 import { type DraftCommand, noteWrite, outcomeUnknown, readBack } from "./draftWrite";
 import type { EditableVersionTarget } from "./lazyVersionFork";
-import { mergedRegexUpload } from "./preview";
+import { mergedRegexUpload, worldbookUpload } from "./preview";
 import { draftFileErrorBlockReason, regexUploadBlockReason } from "./regexSelection";
 import type { MetadataFeedback } from "./useMetadataFeedback";
 
@@ -276,7 +276,10 @@ function useDraftUploadActions(options: DraftSubmissionOptions) {
       });
       if (!ok || session !== getSessionGeneration() || generation !== assets.assetGeneration.current) return;
     }
-    await runAssetUpload({ kind: "worldbook", file: assets.worldbook.file }, "世界书已保存到当前草稿版本。");
+    await runAssetUpload(
+      { kind: "worldbook", file: worldbookUpload(assets.worldbook, options.saved) },
+      "世界书已保存到当前草稿版本。",
+    );
   }
 
   async function uploadRegex(): Promise<void> {

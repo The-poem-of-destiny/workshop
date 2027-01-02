@@ -57,6 +57,7 @@ export function ProjectFilesSection({
             projectTitle={projectTitle}
             projectType={projectType}
             metadataUnsaved={metadataUnsaved}
+            savedWorldbook={inventory.verifiedFiles?.worldbook}
             savedRegexCount={inventory.entries.filter((entry) => entry.kind === "regex").length}
             busy={busy || frozen}
           />

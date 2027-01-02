@@ -5,6 +5,7 @@ import {
   markWorldbookNames,
   normalizeStartContentPack,
   START_ITEM_KIND_LABELS,
+  toggleWorldbookCharacterPage,
   validateProjectContent,
   type WorldbookFormatContext,
 } from "@workshop/domain";
@@ -40,6 +41,7 @@ export type WorldbookAsset = {
   text: string;
   raw: unknown;
   entries: WorldbookEntryPreview[];
+  savedContext?: WorldbookFormatContext;
 };
 
 export type RegexAsset = {
@@ -187,6 +189,33 @@ function parseRegexText(
       entries: raw.map((entry, index) => normalizeRegexEntry(entry, index)),
     },
   };
+}
+
+export function editCharacterPage(source: unknown, key: string, fileName = "草稿世界书.json"): WorldbookAsset {
+  // Never mutate the verified draft or the previous selection used by a pending check.
+  const raw: unknown = JSON.parse(JSON.stringify(source));
+  const entries = extractProjectEntries(raw, "worldbook");
+  const { entry } = entries.find((item) => item.entryKey === key)!;
+  entry.name = toggleWorldbookCharacterPage(entry);
+  if ("comment" in entry) entry.comment = entry.name;
+  const text = JSON.stringify(raw);
+  return {
+    kind: "worldbook",
+    file: new File([text], fileName, { type: "application/json" }),
+    text,
+    raw,
+    entries: entries.map(({ entry, index }) => normalizeWorldbookEntry(entry, index)),
+  };
+}
+
+/** A metadata patch can rename generated groups before the edited draft file is uploaded. */
+export function worldbookUpload(asset: WorldbookAsset, form: { title: string; projectType: string }): File {
+  const previous = asset.savedContext;
+  if (!previous || (previous.projectTitle === form.title && previous.projectType === form.projectType))
+    return asset.file;
+  const raw: unknown = JSON.parse(asset.text);
+  markWorldbookNames(raw, { projectTitle: form.title, projectType: form.projectType }, previous);
+  return new File([JSON.stringify(raw)], asset.file.name, { type: asset.file.type });
 }
 
 export async function loadWorldbookAsset(

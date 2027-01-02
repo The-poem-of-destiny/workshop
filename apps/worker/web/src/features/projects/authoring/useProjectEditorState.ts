@@ -264,7 +264,11 @@ export function useProjectEditorState(props: ProjectEditorProps) {
   });
   const { readOnly, ensureEditableVersion } = access;
   const lock = resolveEditorLockContext(entry, workingVersionId, access, canAuthor);
-  const assets = useDraftAssetSelection(readOnly || busy, onNotice, entry.project.id);
+  const { savedFormObj, savedEstimateForm, previousEstimate } = useMemo(
+    () => readSavedMetadata(savedForm),
+    [savedForm],
+  );
+  const assets = useDraftAssetSelection(readOnly || busy, onNotice, entry.project.id, savedFormObj);
   const { reset: resetAssets, worldbook, parsingAssets, assetGeneration } = assets;
   const hasPendingFiles = hasPendingDraftFiles({ cover, assets });
   const { openedCoverUrl, openedTokenEstimate } = useEditorWriteVersion(
@@ -287,10 +291,6 @@ export function useProjectEditorState(props: ProjectEditorProps) {
     readOnly && workingVersionId === entry.workingVersionId ? entry.tokenEstimate : null,
   );
   const metadataDirty = JSON.stringify(form) !== savedForm;
-  const { savedFormObj, savedEstimateForm, previousEstimate } = useMemo(
-    () => readSavedMetadata(savedForm),
-    [savedForm],
-  );
   const { check, variablePreview, checkPending, remoteCheckerEnabled, baseline, refreshCheck } =
     useEditorChecksAndBaseline(
       entry,

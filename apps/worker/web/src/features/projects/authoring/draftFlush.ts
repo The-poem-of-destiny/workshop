@@ -11,7 +11,7 @@ import {
   type Recovery,
   readBack,
 } from "./draftWrite";
-import { mergedRegexUpload } from "./preview";
+import { mergedRegexUpload, worldbookUpload } from "./preview";
 import { coverAssetUrl, type useCoverWrites } from "./useCoverWrites";
 import type { useDraftAssetSelection } from "./useDraftAssetSelection";
 import type { usePendingCover } from "./usePendingImage";
@@ -197,12 +197,13 @@ async function uploadDraftAsset(
 }
 
 function pendingAssetQueue(
+  metadata: ProjectForm,
   assets: ReturnType<typeof useDraftAssetSelection>,
   flushOptions?: DraftFlushOptions,
 ): Array<{ kind: DraftAssetKind; file: File }> {
   const queue: Array<{ kind: DraftAssetKind; file: File }> = [];
   if (!flushOptions?.skipWorldbook && assets.worldbook && !assets.worldbookUploaded) {
-    queue.push({ kind: "worldbook", file: assets.worldbook.file });
+    queue.push({ kind: "worldbook", file: worldbookUpload(assets.worldbook, metadata) });
   }
   if (!flushOptions?.skipRegex && assets.regexAssets.length > 0 && !assets.regexUploaded) {
     const merged = mergedRegexUpload(assets.regexAssets);
@@ -306,7 +307,7 @@ async function flushPendingDraftAssets(
     savedMetadata = true;
   }
 
-  for (const item of pendingAssetQueue(assets, flushOptions)) {
+  for (const item of pendingAssetQueue(currentSavedForm, assets, flushOptions)) {
     const before = currentRowVersion;
     const uploadResult = await uploadDraftAsset(
       entry.project.id,
