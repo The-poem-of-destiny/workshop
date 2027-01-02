@@ -34,7 +34,7 @@ describe("authoring local check synchronization and blocking separation", () => 
     const other = { name: "[角色页][剧情]露娜", content: "另一条" };
     const saved = { entries: { a: original, b: other } };
     const edited = editCharacterPage(saved, "object:a");
-    const name = "[DLC][角色][角色页][<港口][角色页]莉亚";
+    const name = "[DLC][角色][<港口]莉亚";
     expect(JSON.parse(await edited.file.text())).toEqual({
       entries: { a: { ...original, name, comment: name }, b: other },
     });

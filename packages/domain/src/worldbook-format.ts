@@ -62,29 +62,21 @@ export function stripWorkshopEntryWrapper(rawName: string): string {
 
 const CHARACTER_PAGE = "[角色页]";
 
-/** A DLC category or group named 角色页 is part of the wrapper, never a marker. */
+/** Reserved semantic tag, regardless of its position in the title. */
 export function stripWorldbookCharacterPage(name: string): string {
-  if (!name.includes(CHARACTER_PAGE)) return name;
-  const rest = name.replace(LEADING_WORKSHOP_PREFIX, "").replace(DLC_INTERNAL_WORKSHOP_PREFIX, "[DLC]");
-  if (rest.startsWith("[角色页][DLC]")) return stripWorldbookCharacterPage(name.replace(CHARACTER_PAGE, ""));
-  const tail = DLC_CATEGORY_AND_GROUP.exec(rest)?.[3] ?? DLC_GROUP_ONLY.exec(rest)?.[2] ?? rest;
-  return (
-    name.slice(0, name.length - tail.length) + tail.replace(/\[[^\]]*\]/g, (tag) => (tag === CHARACTER_PAGE ? "" : tag))
-  );
+  return name.replace(/\[[^\]]*\]/g, (tag) => (tag === CHARACTER_PAGE ? "" : tag));
 }
 
 export function toggleWorldbookCharacterPage(entry: Record<string, unknown>): string {
   const name = readRawWorldbookEntryName(entry);
   const stripped = stripWorldbookCharacterPage(name);
   if (stripped !== name) return stripped;
-  const insert = (text: string) => text.replace(/^(?:\s*\[[^\]]*\])*/, (tags) => tags + CHARACTER_PAGE);
-  const tagged = insert(name);
-  // An abbreviated [DLC][类别] or [DLC][组名] would consume the marker as a group.
-  // Keep the original shorthand and let upload normalization place the marker after the final wrapper.
-  if (stripWorldbookCharacterPage(tagged) !== tagged) return tagged;
-  const prefix = LEADING_WORKSHOP_PREFIX.exec(name)?.[0] ?? "";
-  return prefix + CHARACTER_PAGE + name.slice(prefix.length);
+  return name.replace(/^(?:\s*\[[^\]]*\])*/, (tags) => tags + CHARACTER_PAGE);
 }
+
+// Include only structural slots and markers interrupting them, not the descriptive tags after the group.
+const MARKED_DLC_PREFIX =
+  /^(?:(?:\[工坊\]|\[WS\]|\[角色页\])\s*)*\[DLC\](?:(?:\[工坊\]|\[WS\]|\[角色页\])\s*)*(?:\[[^!><[\]]+\](?:\[角色页\])*(?:\[[^!><[\]][^\]]*\])?)?/;
 
 /** Map project primary classification to a worldbook DLC category. */
 export function resolveWorldbookDlcCategory(projectType?: string | null): WorldbookDlcCategory {
@@ -95,7 +87,7 @@ export function resolveWorldbookDlcCategory(projectType?: string | null): Worldb
 /** Convert a project title into a bracket-safe fallback DLC group name. */
 export function sanitizeWorldbookGroupName(projectTitle?: string | null): string {
   const cleaned = (projectTitle ?? "").replace(/\[/g, "【").replace(/\]/g, "】").trim();
-  return cleaned || "未命名项目";
+  return cleaned === "角色页" ? "角色页（项目）" : cleaned || "未命名项目";
 }
 
 function readRawWorldbookEntryName(entryOrRaw: string | Record<string, unknown>): string {
@@ -132,17 +124,22 @@ export function formatWorldbookEntryName(
     return `[工坊]${stripped}`;
   }
 
+  // Normalize a marker in a structural slot without changing a marker's ordinary position.
+  const header = MARKED_DLC_PREFIX.exec(raw)?.[0];
+  if (header && stripWorldbookCharacterPage(header) !== header) {
+    const tail = raw.slice(header.length);
+    const grouped = formatWorldbookEntryName(stripWorldbookCharacterPage(header) + tail, context);
+    return stripWorldbookCharacterPage(grouped) === grouped
+      ? grouped.replace(WORKSHOP_DLC_WRAPPER, (prefix) => prefix + CHARACTER_PAGE)
+      : grouped;
+  }
+
   const targetCategory = resolveWorldbookDlcCategory(context?.projectType);
   const fallbackGroupName = sanitizeWorldbookGroupName(context?.projectTitle);
 
   let rest = raw.replace(LEADING_WORKSHOP_PREFIX, "");
   rest = rest.replace(DLC_INTERNAL_WORKSHOP_PREFIX, "[DLC]");
 
-  // Keep an author-supplied DLC wrapper structural even when the marker precedes it.
-  if (rest.startsWith("[角色页][DLC]")) {
-    const grouped = formatWorldbookEntryName(rest.slice(CHARACTER_PAGE.length), context);
-    return grouped.replace(WORKSHOP_DLC_WRAPPER, (prefix) => prefix + CHARACTER_PAGE);
-  }
   if (rest.startsWith("[DLC]")) {
     const fullMatch = DLC_CATEGORY_AND_GROUP.exec(rest);
     if (fullMatch) {
@@ -171,14 +168,14 @@ export function formatWorldbookEntryName(
 
 /** Return true when a worldbook entry name uses a canonical or legacy `[工坊]`/`[WS]` prefix tag. */
 export function hasWorkshopWorldbookPrefix(entryOrRaw: string | Record<string, unknown>): boolean {
-  const raw = readRawWorldbookEntryName(entryOrRaw);
+  const raw = stripWorldbookCharacterPage(readRawWorldbookEntryName(entryOrRaw));
   if (!raw || REGISTRY_ENTRY_NAMES.has(raw)) return false;
   return LEADING_WORKSHOP_PREFIX.test(raw) || DLC_INTERNAL_WORKSHOP_PREFIX.test(raw);
 }
 
 /** Extract the group label from a `[工坊]`/`[WS]` worldbook entry name, or null when ungrouped. */
 export function extractWorkshopWorldbookGroup(entryOrRaw: string | Record<string, unknown>): string | null {
-  const raw = readRawWorldbookEntryName(entryOrRaw);
+  const raw = stripWorldbookCharacterPage(readRawWorldbookEntryName(entryOrRaw));
   if (!hasWorkshopWorldbookPrefix(raw)) return null;
   if (raw.includes("[命定系统]")) return "命定系统";
   let rest = raw.replace(LEADING_WORKSHOP_PREFIX, "").trim();

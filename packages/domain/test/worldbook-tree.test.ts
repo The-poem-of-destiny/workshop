@@ -70,7 +70,7 @@ describe("worldbook-tree parsing, multi-book tree building and diagnostics", () 
       workshopProjectId: "proj-1",
     });
     expect(wsEntry.originKind).toBe("workshop");
-    expect(wsEntry.segments).toEqual(["工坊", "DLC", "角色", "角色页"]);
+    expect(wsEntry.segments).toEqual(["工坊", "DLC", "角色"]);
     expect(wsEntry.legacyRelations.dependencies).toMatchObject([{ target: "[港口]" }]);
 
     const custom = parseWorldbookEntrySegments("玩家随手写的普通条目");
