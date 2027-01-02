@@ -5,11 +5,11 @@ import {
   adminListQuerySchema,
   adminMemberListSchema,
   adminProjectListSchema,
-  adminRecommendationUpdateSchema,
   adminReviewRequestSchema,
   adminRoleRequestSchema,
   adminSubmissionDetailSchema,
   adminSubmissionListQuerySchema,
+  editorialUpdateSchema,
   submissionDiffSchema,
 } from "@workshop/contracts";
 import { ifMatchVersion } from "@workshop/domain";
@@ -266,7 +266,7 @@ adminRoutes.get("/audit-events", async (c) => {
 adminRoutes.put("/recommendations/:projectId", async (c) => {
   const auth = await requireReviewer(c);
   if (auth.kind !== "ok") return authError(c, auth.kind);
-  const parsed = adminRecommendationUpdateSchema.safeParse(await readJson(c));
+  const parsed = editorialUpdateSchema.safeParse(await readJson(c));
   if (!parsed.success) return jsonError(c, "bad_request", "Invalid recommendation", parsed.error.flatten());
   const response = await adminUpdateRecommendation(
     c.env,
@@ -281,6 +281,8 @@ adminRoutes.put("/recommendations/:projectId", async (c) => {
   if (result.kind === "not_found") return jsonError(c, "not_found", "Project not found");
   if (result.kind === "self_recommendation")
     return jsonError(c, "forbidden", "不能推荐自己的项目", { reason: "self_recommendation" });
+  if (result.kind === "recommendation_changed")
+    return jsonError(c, "conflict", "该版本已有推荐，或原精选已变更、到期。请刷新后核对，已到期的精选不能续期。");
   if (result.kind === "quota_exceeded")
     return jsonError(c, "conflict", "已达到编辑推荐上限（5 个有效项目）", {
       reason: "recommendation_quota_exceeded",

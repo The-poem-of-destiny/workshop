@@ -1,4 +1,4 @@
-import type { AdminRecommendationUpdate, MyRecommendationsResponse, Role } from "@workshop/contracts";
+import type { EditorialUpdate, MyRecommendationsResponse, Role } from "@workshop/contracts";
 import { projectRecommendedNotificationStatement } from "./notifications.js";
 
 const DAY_MS = 86_400_000;
@@ -9,7 +9,7 @@ export async function updateAdminRecommendation(
   projectId: string,
   actorId: string,
   actorRole: Role,
-  update: AdminRecommendationUpdate,
+  update: EditorialUpdate,
 ) {
   const isEditorial = actorRole === "reviewer" || actorRole === "owner";
   const requireSubscription = !isEditorial;
@@ -24,6 +24,16 @@ export async function updateAdminRecommendation(
   const auditId = crypto.randomUUID();
   const qualificationParts = ["p.author_id <> u.id"];
   const qualificationBindings: unknown[] = [];
+  const expectedId = update.expectedRecommendationId;
+  if (expectedId !== undefined) {
+    const current = "SELECT 1 FROM recommendations WHERE curator_id=u.id AND project_version_id=p.published_version_id";
+    if (expectedId === null) {
+      qualificationParts.push(`NOT EXISTS (${current})`);
+    } else {
+      qualificationParts.push(`EXISTS (${current} AND id=? AND expires_at > ?)`);
+      qualificationBindings.push(expectedId, now);
+    }
+  }
   if (requireSubscription) {
     qualificationParts.push(
       "EXISTS (SELECT 1 FROM project_subscriptions s WHERE s.project_id=p.id AND s.user_id=u.id)",
@@ -137,6 +147,9 @@ export async function updateAdminRecommendation(
   if (!row) return { kind: "not_found" as const };
   if (row.is_author) return { kind: "self_recommendation" as const };
   if (requireSubscription && !row.eligible) return { kind: "forbidden" as const };
+  if (expectedId !== undefined && !results[1]!.meta.changes && (row.id !== null || expectedId !== null)) {
+    return { kind: "recommendation_changed" as const };
+  }
   if (
     actorRole === "reviewer" &&
     row.other_active_editorial >= REVIEWER_EDITORIAL_RECOMMENDATION_LIMIT &&

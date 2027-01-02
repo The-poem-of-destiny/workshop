@@ -20,7 +20,7 @@ const MANAGEMENT_SECTIONS = [
   { id: "site", title: "站点设置", description: "管理社区邀请链接、站点公告与扩展配置，保存后立即生效。" },
   { id: "projects", title: "项目索引", description: "搜索项目，查看发布状态、可见性与作者。" },
   { id: "members", title: "成员权限", description: "按角色查看成员列表与权限状态。" },
-  { id: "recommendations", title: "编辑精选", description: "搜索、添加、编辑和移除首页精选。" },
+  { id: "recommendations", title: "编辑精选", description: "搜索作品，添加、编辑或移除我的精选。" },
   { id: "audit", title: "审计日志", description: "按操作筛选日志，逐页查看详细记录。" },
 ] as const;
 
@@ -215,7 +215,7 @@ export function AdminTools({
           saveRecommendation={async () => {
             setPendingWrite({
               title: "保存编辑精选",
-              description: "保存对当前公开版本的推荐及评语。",
+              description: `保存我对《${recommendationsState.selection?.projectTitle}》当前公开版本的精选评语。`,
               run: saveRecommendation,
             });
           }}

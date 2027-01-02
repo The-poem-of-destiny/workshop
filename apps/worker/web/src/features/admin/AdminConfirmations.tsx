@@ -89,7 +89,7 @@ export function AdminConfirmations({
         open={removeTarget !== null}
         title="移除编辑精选"
         description={
-          removeTarget ? `将把《${removeTarget.project.title}》从编辑精选中移除，站点首页不再展示这条推荐。` : undefined
+          removeTarget ? `确定移除我对《${removeTarget.projectTitle}》的精选评语吗？其他人的推荐不受影响。` : undefined
         }
         confirmLabel="移除"
         danger

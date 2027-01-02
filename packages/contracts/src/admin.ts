@@ -241,6 +241,12 @@ export const adminRecommendationUpdateSchema = z.object({
 
 export type AdminRecommendationUpdate = z.infer<typeof adminRecommendationUpdateSchema>;
 
+export const editorialUpdateSchema = adminRecommendationUpdateSchema.extend({
+  expectedRecommendationId: z.string().min(1).nullable().optional(),
+});
+
+export type EditorialUpdate = z.infer<typeof editorialUpdateSchema>;
+
 // ---------------------------------------------------------------------------
 // Admin DTOs (submission diffs, details, members, projects)
 // ---------------------------------------------------------------------------

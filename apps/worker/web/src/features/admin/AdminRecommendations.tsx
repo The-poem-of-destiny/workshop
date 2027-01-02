@@ -20,8 +20,8 @@ export function AdminRecommendations({
   comment,
   editRecommendation,
   setRemoveTarget,
-  editingId,
-  selectedProject,
+  selection,
+  myRecommendation,
   clearRecommendationForm,
   recSearch,
   setRecSearch,
@@ -59,12 +59,12 @@ export function AdminRecommendations({
   return (
     <Card className={ADMIN_CARD_CLASS}>
       <CardHeading>
-        <h2 className={ADMIN_SECTION_TITLE_CLASS}>编辑精选</h2>
+        <h2 className={ADMIN_SECTION_TITLE_CLASS}>我的编辑精选</h2>
         <span className="text-compact text-dim">{recommendations.length} 个</span>
       </CardHeading>
       <div className="grid gap-2">
         {recommendations.length === 0 ? (
-          <FieldHint>暂无编辑精选。</FieldHint>
+          <FieldHint>暂无生效中的精选。</FieldHint>
         ) : (
           recommendations.map((item) => (
             <div
@@ -72,8 +72,10 @@ export function AdminRecommendations({
               key={item.id}
             >
               <div className="min-w-0 flex-1">
-                <strong className="block truncate text-compact font-semibold text-ink">{item.project.title}</strong>
-                <small className="mt-0.5 block text-xs text-muted">{item.project.author.name}</small>
+                <strong className="block truncate text-compact font-semibold text-ink">{item.projectTitle}</strong>
+                <small className="mt-0.5 block text-xs text-muted">
+                  到期：{new Date(item.expiresAt).toLocaleDateString()}
+                </small>
                 {item.comment ? (
                   <p className="mb-0 mt-1.5 text-compact leading-normal text-muted [overflow-wrap:anywhere]">
                     {item.comment}
@@ -104,15 +106,11 @@ export function AdminRecommendations({
           ))
         )}
       </div>
-      <h3 className={ADMIN_SUBHEADING_CLASS}>{editingId ? "编辑精选" : "添加精选"}</h3>
-      {editingId || selectedProject ? (
+      <h3 className={ADMIN_SUBHEADING_CLASS}>{selection?.id ? "编辑精选" : "添加精选"}</h3>
+      {selection ? (
         <FieldHint>
           已选项目：
-          <strong className="text-ink">
-            {editingId
-              ? recommendations.find((item) => item.project.id === editingId)?.project.title
-              : selectedProject?.title}
-          </strong>
+          <strong className="text-ink">{selection.projectTitle}</strong>
           <button
             type="button"
             className="ml-2 cursor-pointer border-0 bg-transparent p-0 font-inherit text-accent underline hover:text-accent-strong"
@@ -156,7 +154,12 @@ export function AdminRecommendations({
                 <button
                   type="button"
                   className="flex w-full min-w-0 cursor-pointer items-center justify-between gap-2.5 rounded-md border border-transparent bg-surface-muted p-2.5 text-left font-inherit text-ink transition-colors hover:border-accent-border hover:bg-surface-raised max-sm:min-h-11"
-                  disabled={recBusy}
+                  disabled={
+                    recBusy ||
+                    !project.publishedVersionId ||
+                    project.visibility !== "public" ||
+                    Boolean(project.archivedAt)
+                  }
                   key={project.id}
                   onClick={() => pickProject(project)}
                 >
@@ -167,7 +170,7 @@ export function AdminRecommendations({
                     </small>
                   </span>
                   <span className="status shrink-0 whitespace-nowrap text-xs text-muted">
-                    {recommendations.some((item) => item.project.id === project.id) ? "已精选" : "未精选"}
+                    {myRecommendation(project) ? "我已精选" : "我未精选"}
                   </span>
                 </button>
               ))}
@@ -187,9 +190,9 @@ export function AdminRecommendations({
           ) : null}
         </>
       )}
-      {editingId || selectedProject ? (
+      {selection ? (
         <div className="grid grid-cols-2 gap-2.5 max-sm:grid-cols-1">
-          {!editingId ? (
+          {!selection.id ? (
             <FieldLabel className="gap-1.5 font-normal text-muted">
               有效期（1～90 天，仅首次推荐生效）
               <Input {...duration.input} className={ADMIN_INPUT_CLASS} disabled={recBusy} />
@@ -206,13 +209,13 @@ export function AdminRecommendations({
           </FieldLabel>
         </div>
       ) : null}
-      {editingId || selectedProject ? (
+      {selection ? (
         <div className="flex flex-wrap gap-2">
           <Button
             type="button"
             variant="default"
             className="max-sm:min-h-11"
-            disabled={recBusy || !comment.trim() || (!editingId && !duration.valid)}
+            disabled={recBusy || !comment.trim() || (!selection.id && !duration.valid)}
             onClick={() => void saveRecommendation()}
           >
             {recBusy ? "保存中…" : "保存精选"}

@@ -247,6 +247,29 @@ it("keeps the explicit owner editorial route privileged while forbidding self-re
   ).toBe(403);
 });
 
+it("never recreates a removed selection or replaces an existing or expired recommendation on add", async () => {
+  await bindings.DB.prepare("UPDATE users SET role='owner' WHERE id='player-two'").run();
+  const save = (expectedRecommendationId: string | null, comment: string) =>
+    SELF.fetch("https://workshop.test/api/v1/admin/recommendations/p", {
+      method: "PUT",
+      headers: { authorization: "Bearer player-two", "content-type": "application/json" },
+      body: JSON.stringify({ projectVersionId: "v1", expectedRecommendationId, comment }),
+    });
+  await seedRecommendation("other", "player", "player comment");
+  expect((await save("removed", "stale edit")).status).toBe(409);
+  const created = await save(null, "first");
+  expect(created.status).toBe(200);
+  const { id, expiresAt } = (await created.json()) as { id: string; expiresAt: string };
+  expect((await save("removed", "stale edit")).status).toBe(409);
+  expect((await save(null, "duplicate")).status).toBe(409);
+  expect(await (await save(id, "edited")).json()).toMatchObject({ id, expiresAt, comment: "edited" });
+  vi.setSystemTime(new Date(expiresAt));
+  expect((await save(null, "replace expired")).status).toBe(409);
+  expect((await save(id, "edit expired")).status).toBe(409);
+  expect(await state("player-two")).toMatchObject({ items: [{ recommendation: { comment: "edited", expiresAt } }] });
+  expect(await state("player")).toMatchObject({ items: [{ recommendation: { comment: "player comment" } }] });
+});
+
 it("keeps one endorsement per player/version and rejects stale publications", async () => {
   expect((await request("unknown", "v1", "text")).status).toBe(401);
   expect((await request("player", "other", "text")).status).toBe(404);

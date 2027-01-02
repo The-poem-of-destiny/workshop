@@ -23,6 +23,7 @@ import type {
   CoverCrop,
   DeleteProjectEntryResponse,
   DiscoveryResponse,
+  EditorialUpdate,
   ExperienceNote,
   ExperienceNotesResponse,
   HomeResponse,
@@ -49,7 +50,6 @@ import type {
   ProjectSummary,
   ProjectVariablePreview,
   PublishedBaseline,
-  Recommendation,
   RotateSubmissionTokenResponse,
   SiteSettings,
   SubmissionDiff,
@@ -122,7 +122,6 @@ export type {
   ProjectPreviewKind,
   ProjectSummary,
   PublishedBaseline,
-  Recommendation,
   ReportError,
   ReportRequiredError,
   RotateSubmissionTokenResponse,
@@ -345,7 +344,6 @@ export const api = {
       body.rating == null ? "DELETE" : "PUT",
       body,
     ),
-  recommendations: () => requestJson<{ items: Recommendation[] }>("/api/v1/recommendations", {}, true),
   meState: (ids: string[]) => requestJson<MeStateResponse>(`/api/v1/me/state?ids=${encode(ids.join(","))}`),
   setLike: (id: string, liked: boolean) =>
     requestJson<null>(`/api/v1/me/likes/${encode(id)}`, { method: liked ? "PUT" : "DELETE" }),
@@ -577,14 +575,14 @@ export const api = {
       remove ? "DELETE" : "PUT",
       body,
     ),
-  updateRecommendation: (projectId: string, body: AdminRecommendationUpdate) =>
+  updateRecommendation: (projectId: string, body: EditorialUpdate) =>
     jsonRequest<{ id: string; comment: string; projectVersionId: string; expiresAt?: string | null }>(
       `/api/v1/admin/recommendations/${encode(projectId)}`,
       "PUT",
       body,
     ),
-  deleteRecommendation: (projectId: string, id?: string) =>
-    requestJson<void>(`/api/v1/admin/recommendations/${encode(projectId)}${id ? `?id=${encode(id)}` : ""}`, {
+  deleteRecommendation: (projectId: string, id: string) =>
+    requestJson<void>(`/api/v1/admin/recommendations/${encode(projectId)}?id=${encode(id)}`, {
       method: "DELETE",
     }),
   submissionToken: () => requestJson<SubmissionTokenStatusResponse>("/api/v1/me/submission-token"),

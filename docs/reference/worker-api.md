@@ -244,7 +244,7 @@ curl -fsS -X POST -H "Authorization: Bearer $TOKEN" -H "If-Match: $VERSION" -H '
 | PUT `/members/:id/role` | owner；JSON 例如 `{"role":"reviewer"}`，角色取值为 member、reviewer 或 owner；成功 `{ok:true}`；最后一个 owner 不能降级，返回 409。 |
 | PUT `/members/:id/ban` | reviewer 或 owner；`adminBanRequestSchema`（`{banned:boolean,reason?:string}`，`reason` 最多 240 字）；禁止封禁自己或 owner，reviewer 仅可封禁/解封 member，owner 可封禁/解封 member 与 reviewer。写审计 `member.ban` / `member.unban`，返回 `{ok:true,bannedAt,banReason}`。被封禁账号保留登录态但除 `GET /api/v1/me`、`DELETE /api/v1/sessions/current`、`GET /api/v1/me/projects`、删除本人项目与删除本人合集外，其余鉴权业务接口一律返回 403 `account_banned`。 |
 | GET `/audit-events` | `limit`、`cursor`、`action`；`action` 必须符合 `auditActionSchema`，未知值 400。事件按 action 判别 detail，读写复用 `adminAuditEventSchema`，不接受任意 JSON 冒充已知操作。 |
-| PUT `/recommendations/:projectId` | reviewer 或 owner；`adminRecommendationUpdateSchema`，返回推荐内容（`reviewer` 仍受 5 个生效中编辑推荐名额限制）；项目不存在 404。 |
+| PUT `/recommendations/:projectId` | reviewer 或 owner；`editorialUpdateSchema`。传 `expectedRecommendationId: null` 仅新增本人在该版本尚无记录的精选，传 ID 仅编辑本人该版本对应的未到期精选，不匹配返回 409 且不写入；省略则沿用原新增或更新行为。返回推荐内容（`reviewer` 仍受 5 个生效中编辑推荐名额限制）；项目不存在 404。 |
 | DELETE `/recommendations/:projectId` | reviewer 或 owner；不传 `id` 时删除本人对该项目的推荐，传入可选查询参数 `?id=<recommendationId>` 时删除该项目下的指定推荐记录（用于内容治理）并写入审计；成功 204，不存在 404，无效参数 400。 |
 
 操作审计不保存项目批准、拒绝或计数重算；批准与拒绝的权威记录属于审查表。迁移明确排除对应三种旧日志，原始备份不变。历史兼容信息修改统一为 `project.patch`，detail 保留来源表、原作者／目标标识及 beforeValue／afterValue；不因此恢复兼容字段。其余保留的历史管理操作使用明确的 `legacy.*` 枚举，不开放任意前缀。
