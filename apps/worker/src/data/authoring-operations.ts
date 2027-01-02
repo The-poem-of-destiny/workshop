@@ -133,6 +133,12 @@ export async function authorGetDraft(env: DataEnv, authorization: string | undef
         rowId: workingRowId,
         versionId: project.working_version_id,
       }),
+      authorTokenEstimate: parseAuthorTokenEstimate(project.author_token_estimate, {
+        table: "project_versions",
+        column: "author_token_estimate",
+        rowId: workingRowId,
+        versionId: project.working_version_id,
+      }),
       collectionIds: collectionMap.get(project.id) ?? [],
       publishedBaseline,
     },

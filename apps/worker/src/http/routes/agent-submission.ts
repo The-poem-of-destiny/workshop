@@ -28,8 +28,8 @@ import submitScriptSource from "../../../agent-submission/submit.mjs";
 import type { DataEnv, Env } from "../../env";
 import { jsonError } from "../helpers.js";
 
-export const AGENT_SUBMISSION_SKILL_VERSION = "2026-12-30.1";
-const AGENT_SUBMISSION_UPDATED_AT = "2026-12-30T18:05:00.000Z";
+export const AGENT_SUBMISSION_SKILL_VERSION = "2027-01-02.2";
+const AGENT_SUBMISSION_UPDATED_AT = "2027-01-02T21:36:00.000Z";
 
 const CARD_COMPATIBILITY = {
   cardName: "命定之诗与黄昏之歌",
