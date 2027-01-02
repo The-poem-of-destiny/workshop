@@ -126,7 +126,8 @@ export function InstalledRow({
   const unavailable = !item.failed && item.project === null;
   const update = hasPublishedUpdate(instance, item.project);
   const versionUnknown = isInstalledVersionUnknown(instance);
-  const applyCurrent = versionUnknown && Boolean(item.project?.publishedVersionId);
+  const applyCurrent =
+    !update && (versionUnknown || instance.state === "localChanged") && Boolean(item.project?.publishedVersionId);
   const currentVersionText = item.project?.versionLabel ? `v${item.project.versionLabel}` : "当前线上版本";
   const installedVersionText = isInstalledVersionCurrent(instance, item.project)
     ? currentVersionText
@@ -176,7 +177,7 @@ export function InstalledRow({
             {instance.state === "clean"
               ? "与安装内容一致"
               : instance.state === "localChanged"
-                ? "本地条目已修改"
+                ? "本地内容有差异"
                 : "更新前可预览改动"}
           </span>
           {allDisabled ? <span className={`${BADGE_BASE} text-dim`}>已全部停用</span> : null}

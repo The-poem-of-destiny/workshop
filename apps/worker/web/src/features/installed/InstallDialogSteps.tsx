@@ -415,9 +415,10 @@ function previewSummary(
   addCount: number,
 ) {
   if (risk) {
-    const warning = risk === "unknown" ? "无法判断是否有本地修改。" : "检测到本地修改。";
+    const warning = risk === "unknown" ? "无法判断是否有本地修改。" : "本地内容有差异。";
     return (
-      warning + (isUninstall ? "卸载会删除此处的作品内容和修改。" : "更新会按新版本覆盖或移除旧内容，不会合并修改。")
+      warning +
+      (isUninstall ? "卸载会删除此处的作品内容和修改。" : "确认后将按线上版本覆盖或移除旧内容，不会合并修改。")
     );
   }
   if (anomalyCount) {
@@ -684,7 +685,7 @@ export function InstallPreviewStep({
       {visiblePlayerChanges.length > 0 ? (
         <>
           <h4 className="mt-5 mb-2 text-sm font-semibold text-ink">
-            你本地修改过的内容（{visiblePlayerChanges.length} 项）
+            本地与安装记录的差异（{visiblePlayerChanges.length} 项）
           </h4>
           <DiffList changes={visiblePlayerChanges} empty="未发现本地修改。" />
         </>
