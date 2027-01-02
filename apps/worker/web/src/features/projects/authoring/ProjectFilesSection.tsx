@@ -5,6 +5,8 @@ import { EDITOR_SCROLL_MARGIN_CLASS, EditorSectionHeader } from "./EditorWorkspa
 
 export function ProjectFilesSection({
   kind,
+  needsFiles,
+  missingContent,
   inventory,
   projectTitle,
   projectType,
@@ -20,6 +22,8 @@ export function ProjectFilesSection({
   onDelete,
 }: {
   kind: "worldbook" | "regex" | "start";
+  needsFiles: boolean;
+  missingContent: boolean;
   inventory: ReturnType<typeof useSavedEntries> | null;
   projectTitle: string;
   projectType: ProjectType | "";
@@ -36,12 +40,20 @@ export function ProjectFilesSection({
 }) {
   const title = { worldbook: "世界书", regex: "正则", start: "开局设定" }[kind];
   return (
-    <div id={`editor-sec-${kind}`} tabIndex={-1} className={`flex flex-col gap-3 ${EDITOR_SCROLL_MARGIN_CLASS}`}>
-      <EditorSectionHeader title={title} />
+    <div
+      id={`editor-sec-${kind}`}
+      tabIndex={-1}
+      className={`flex flex-col gap-3 lg:gap-4 ${EDITOR_SCROLL_MARGIN_CLASS}`}
+    >
+      <EditorSectionHeader
+        title={title}
+        scopeLabel={frozen ? "只读" : missingContent ? "三类文件至少选一种" : undefined}
+      />
       {!frozen && inventory ? (
         <section className="flex flex-col gap-3">
           <AssetPicker
             kind={kind}
+            needsFiles={needsFiles}
             assets={assets}
             writes={writes}
             projectTitle={projectTitle}

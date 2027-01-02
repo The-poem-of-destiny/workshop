@@ -33,8 +33,8 @@ export function PrimaryClassificationField({
   if (presentation === "chips") {
     return (
       <fieldset className="m-0 min-w-0 border-0 p-0" disabled={disabled}>
-        <legend className="mb-2 text-compact font-medium text-ink">主要分类（必选）</legend>
-        <div className="flex flex-wrap gap-2">
+        <legend className="mb-2 text-sm font-semibold text-ink">主要分类（必选）</legend>
+        <div className="flex flex-wrap gap-1.5 sm:gap-2">
           {PROJECT_TYPES.map((type, index) => (
             <label key={type} className="relative cursor-pointer text-sm">
               <input
@@ -47,7 +47,7 @@ export function PrimaryClassificationField({
                 aria-describedby={describedBy}
                 onChange={() => changePrimary(type)}
               />
-              <span className="inline-flex min-h-9 items-center rounded-md border border-border bg-surface-raised px-3 text-muted peer-checked:border-accent/60 peer-checked:bg-accent/12 peer-checked:text-accent-strong peer-focus-visible:ring-2 peer-focus-visible:ring-accent peer-disabled:opacity-50">
+              <span className="inline-flex min-h-9 items-center rounded-md border border-border bg-surface px-3 text-muted peer-checked:border-accent/60 peer-checked:bg-accent/12 peer-checked:font-medium peer-checked:text-accent-strong peer-focus-visible:ring-2 peer-focus-visible:ring-accent peer-disabled:opacity-50">
                 {type}
               </span>
             </label>
@@ -101,8 +101,8 @@ export function PrimaryClassificationField({
 
 export function ClassificationGuideDetails() {
   return (
-    <details className="rounded-[6px] border border-border bg-surface-muted px-2.5 py-2 text-compact text-muted">
-      <summary className="cursor-pointer font-medium text-ink">查看六大分类边界说明</summary>
+    <details className="text-xs text-muted">
+      <summary className="cursor-pointer text-muted hover:text-accent-strong">查看六大分类边界说明</summary>
       <ul className="mt-2 mb-0 grid gap-1.5 pl-[18px] leading-[1.5]">
         <li>
           <strong>系统核心</strong>：陪伴并主持整局游戏的「命定核心」主控作品。

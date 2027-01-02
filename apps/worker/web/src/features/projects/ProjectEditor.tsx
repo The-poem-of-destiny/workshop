@@ -69,9 +69,10 @@ export function ProjectEditor(props: ProjectEditorProps) {
         onCreateFirstVersion={() => void state.actions.createFirstVersion()}
         onSubmit={state.actions.submit}
         onSelectTab={state.selectTab}
+        firstFileTab={state.form.projectType === "开局设定" ? "start" : "worldbook"}
       />
 
-      <div className="mx-auto grid w-full max-w-[1220px] grid-cols-1 items-start gap-5 pb-14 pt-3 lg:gap-7 lg:pt-5 lg:grid-cols-[224px_minmax(0,1fr)]">
+      <div className="mx-auto grid w-full max-w-[1220px] grid-cols-1 items-start gap-4 pb-12 pt-3 lg:gap-8 lg:pt-6 lg:grid-cols-[218px_minmax(0,1fr)]">
         <EditorSidebar
           activeTab={state.activeTab}
           dirtyTabs={state.dirtyTabs.all}
@@ -81,7 +82,10 @@ export function ProjectEditor(props: ProjectEditorProps) {
           draftVersionLabel={state.draftVersionLabel}
           onSelectTab={state.selectTab}
         />
-        <div ref={state.feedback.root} className="flex min-w-0 flex-col gap-3 pb-24 lg:gap-5 lg:pb-12">
+        <div
+          ref={state.feedback.root}
+          className="flex min-w-0 flex-col gap-4 pb-20 lg:gap-5 lg:border-l lg:border-border/60 lg:pl-8 lg:pb-12"
+        >
           {!canAuthor ? <AuthorGuildNotice communityInviteUrl={communityInviteUrl} /> : null}
           <ProjectStatusBanner
             entry={entry}

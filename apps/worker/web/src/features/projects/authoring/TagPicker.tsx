@@ -1,5 +1,6 @@
 import { MAX_CUSTOM_TAGS, orderedPresetTagGroups, type ProjectType } from "@workshop/domain";
 import { clsx } from "clsx";
+import { Check } from "lucide-react";
 import { useState } from "react";
 import { FieldError } from "../../../components/ui/field";
 import { Input } from "../../../components/ui/input";
@@ -63,11 +64,11 @@ export function TagPicker({
   }
 
   return (
-    <div className="grid gap-2">
-      <div>
-        <p className="m-0 mb-2 font-medium text-ink">
+    <div className="grid gap-3">
+      <div className="rounded-lg bg-surface-muted px-3 py-2.5">
+        <p className="m-0 mb-2 flex items-center justify-between gap-2 text-[13px] font-semibold text-ink">
           已选标签{" "}
-          <span className={clsx("ml-1 text-xs font-normal", atLimit ? "text-warning" : "text-muted")}>
+          <span className={clsx("text-xs font-normal tabular-nums", atLimit ? "text-warning" : "text-muted")}>
             {value.length} / {MAX_CUSTOM_TAGS}
           </span>
         </p>
@@ -75,13 +76,13 @@ export function TagPicker({
           {value.length === 0 ? <span className="text-compact text-dim">还没有选择标签。</span> : null}
           {value.map((tag) => (
             <span
-              className="tag-chip inline-flex items-center gap-1.5 rounded-full border border-accent bg-accent-soft py-0.5 pl-2.5 pr-1 text-xs text-ink"
+              className="tag-chip inline-flex items-center gap-1.5 rounded-md bg-accent/15 py-0.5 pl-2.5 pr-1 text-xs font-medium text-accent-strong"
               key={tag}
             >
               {tag}
               <button
                 type="button"
-                className="min-h-5 rounded-full border-0 bg-transparent px-1.5 text-compact leading-none text-muted hover:text-ink"
+                className="min-h-6 rounded-md border-0 bg-transparent px-1.5 text-compact leading-none text-accent-strong hover:bg-accent/20 hover:text-ink"
                 aria-label={`移除标签 ${tag}`}
                 title="移除"
                 disabled={disabled}
@@ -135,11 +136,11 @@ export function TagPicker({
       </div>
       {limitMessage ? <FieldError role="alert">{limitMessage}</FieldError> : null}
       {groups.length > 0 ? (
-        <div className="grid grid-cols-1 items-start gap-2 sm:grid-cols-2">
+        <div className="grid grid-cols-1 items-start gap-x-5 gap-y-4 sm:grid-cols-2">
           {groups.map((group) => (
-            <section className="tag-group rounded-md border border-border bg-surface" key={group.name}>
-              <h4 className="m-0 px-2.5 py-2 text-compact font-medium text-ink">{group.name}</h4>
-              <div className="tag-options flex flex-wrap gap-1.5 px-2.5 pb-2.5">
+            <section className="tag-group border-t border-border pt-2.5" key={group.name}>
+              <h4 className="m-0 mb-2 text-[13px] font-semibold text-ink">{group.name}</h4>
+              <div className="tag-options flex flex-wrap gap-1.5">
                 {group.tags.map((option) => {
                   const selected = value.includes(option);
                   return (
@@ -147,16 +148,17 @@ export function TagPicker({
                       type="button"
                       key={option}
                       className={clsx(
-                        "min-h-6.5 rounded-md border px-2.5 py-0.5 text-compact transition-colors disabled:opacity-50",
+                        "inline-flex min-h-7 items-center gap-1 rounded-md border px-2.5 py-0.5 text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50",
                         selected
-                          ? "border-accent bg-accent/20 text-ink"
-                          : "border-border-strong bg-surface-raised text-ink hover:border-accent hover:bg-accent-soft",
+                          ? "border-accent/50 bg-accent/15 font-medium text-accent-strong"
+                          : "border-transparent bg-surface-muted text-ink/85 hover:bg-surface-raised hover:text-ink",
                       )}
                       aria-pressed={selected}
                       disabled={disabled || (atLimit && !selected)}
                       onClick={() => toggle(option)}
                     >
                       {option}
+                      {selected ? <Check aria-hidden="true" className="size-3 shrink-0" /> : null}
                     </button>
                   );
                 })}

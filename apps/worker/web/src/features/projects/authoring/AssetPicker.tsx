@@ -28,7 +28,7 @@ const PRIMARY_BTN_CLASS =
   "inline-flex h-8 shrink-0 items-center justify-center rounded-md border border-accent bg-accent px-3 text-xs font-semibold text-accent-ink transition-opacity hover:opacity-90 disabled:opacity-45";
 
 const PICKER_BTN_CLASS =
-  "inline-flex h-8 shrink-0 items-center justify-center rounded-md border border-dashed border-border-strong bg-surface-raised px-3 text-xs font-medium text-ink transition-colors hover:border-accent hover:bg-accent-soft focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-45";
+  "inline-flex h-8 shrink-0 items-center justify-center rounded-md border border-border bg-surface-raised px-3 text-xs font-medium text-ink transition-colors hover:border-accent hover:bg-accent-soft focus-visible:border-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/40 disabled:opacity-45";
 
 const SECONDARY_BTN_CLASS =
   "inline-flex h-8 shrink-0 items-center justify-center rounded-md border border-border-strong bg-transparent px-2.5 text-xs text-muted transition-colors hover:border-accent hover:text-ink disabled:opacity-45";
@@ -47,6 +47,8 @@ function AssetRowShell({
   saveDisabled = false,
   saving = false,
   hasFile,
+  hasSavedContent,
+  emphasizeEmpty,
   uploaded,
   summary,
   removeLabel,
@@ -67,6 +69,8 @@ function AssetRowShell({
   saveDisabled?: boolean;
   saving?: boolean;
   hasFile: boolean;
+  hasSavedContent: boolean;
+  emphasizeEmpty: boolean;
   uploaded: boolean;
   summary: ReactNode;
   removeLabel: string;
@@ -119,44 +123,75 @@ function AssetRowShell({
         }}
       />
 
-      <div
-        className={clsx(
-          "flex min-w-0 items-center gap-2 rounded-lg border p-2.5 transition-colors sm:gap-3 sm:px-3",
-          dragActive ? "border-accent bg-accent-soft" : "border-border bg-surface-muted",
-        )}
-      >
-        <strong id={`${inputId}-heading`} className="sr-only">
-          {title}
-        </strong>
-        <FileJson aria-hidden="true" className="h-5 w-5 shrink-0 text-accent-strong" />
-        <div className="min-w-0 flex-1 text-xs text-muted">
-          {hasFile ? summary : <span className="text-dim">{hint}</span>}
-          {!hasFile && <span className="sr-only">{spec}</span>}
-          {hasFile && uploaded ? <span className="text-xs text-[#79c985]">已保存</span> : null}
-        </div>
-        <div className="flex shrink-0 flex-wrap items-center gap-1">
-          {hasFile && !uploaded && onSave ? (
-            <button type="button" onClick={onSave} disabled={disabled || saveDisabled} className={PRIMARY_BTN_CLASS}>
-              {saving ? "保存中…" : `保存${title}`}
+      <strong id={`${inputId}-heading`} className="sr-only">
+        {title}
+      </strong>
+      {!hasFile && !hasSavedContent ? (
+        <button
+          type="button"
+          onClick={openPicker}
+          disabled={disabled}
+          aria-label={`选择${title} JSON`}
+          className={clsx(
+            "group flex min-h-20 w-full items-center gap-3 rounded-lg border border-dashed px-3.5 py-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 disabled:opacity-50 sm:min-h-24 sm:px-5",
+            dragActive
+              ? "border-accent bg-accent-soft"
+              : emphasizeEmpty
+                ? "border-accent/60 bg-accent/5 hover:border-accent hover:bg-accent/10"
+                : "border-border-strong bg-surface-muted hover:border-accent hover:bg-accent/5",
+          )}
+        >
+          <FileJson
+            aria-hidden="true"
+            className={clsx("size-7 shrink-0", emphasizeEmpty ? "text-accent-strong" : "text-muted")}
+          />
+          <span className="min-w-0 flex-1">
+            <strong className={clsx("block text-sm font-semibold", emphasizeEmpty ? "text-accent-strong" : "text-ink")}>
+              选择{title} JSON
+            </strong>
+            <span className="mt-0.5 block text-xs leading-relaxed text-muted">
+              {spec} · {hint}
+            </span>
+          </span>
+          <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-muted" />
+        </button>
+      ) : (
+        <div
+          className={clsx(
+            "flex min-w-0 items-center gap-2 rounded-lg border border-transparent bg-surface-muted p-2.5 transition-colors sm:gap-3 sm:px-3",
+            dragActive && "border-accent bg-accent-soft",
+          )}
+        >
+          <FileJson aria-hidden="true" className="h-5 w-5 shrink-0 text-accent-strong" />
+          <div className="min-w-0 flex-1 text-xs text-muted">
+            {hasFile ? summary : <span className="text-dim">{hint}</span>}
+            {!hasFile && <span className="sr-only">{spec}</span>}
+            {hasFile && uploaded ? <span className="text-xs text-[#79c985]">已保存</span> : null}
+          </div>
+          <div className="flex shrink-0 flex-wrap items-center gap-1">
+            {hasFile && !uploaded && onSave ? (
+              <button type="button" onClick={onSave} disabled={disabled || saveDisabled} className={PRIMARY_BTN_CLASS}>
+                {saving ? "保存中…" : `保存${title}`}
+              </button>
+            ) : null}
+            <button type="button" disabled={disabled} onClick={openPicker} className={PICKER_BTN_CLASS}>
+              {!hasFile ? `选择${title} JSON` : multiple ? "+ 追加待传" : "重新选择"}
             </button>
-          ) : null}
-          <button type="button" disabled={disabled} onClick={openPicker} className={PICKER_BTN_CLASS}>
-            {!hasFile ? `选择${title} JSON` : multiple ? "+ 追加待传" : "重新选择"}
-          </button>
-          {hasFile ? (
-            <button
-              type="button"
-              aria-label={removeLabel}
-              title={uploaded ? "清除本地预览" : restoreTitle}
-              disabled={disabled}
-              onClick={onRemove}
-              className={GHOST_DANGER_BTN_CLASS}
-            >
-              {uploaded ? "清除" : "撤销"}
-            </button>
-          ) : null}
+            {hasFile ? (
+              <button
+                type="button"
+                aria-label={removeLabel}
+                title={uploaded ? "清除本地预览" : restoreTitle}
+                disabled={disabled}
+                onClick={onRemove}
+                className={GHOST_DANGER_BTN_CLASS}
+              >
+                {uploaded ? "清除" : "撤销"}
+              </button>
+            ) : null}
+          </div>
         </div>
-      </div>
+      )}
 
       {alerts}
 
@@ -175,6 +210,7 @@ function WorldbookPickerRow({
   busy,
   saving,
   inlineSave,
+  emphasizeEmpty,
   savedWorldbook,
   savedWorldbookContext,
   onEditWorldbook,
@@ -191,6 +227,7 @@ function WorldbookPickerRow({
   busy: boolean;
   saving: boolean;
   inlineSave: boolean;
+  emphasizeEmpty: boolean;
   savedWorldbook: unknown;
   savedWorldbookContext: WorldbookFormatContext;
   onEditWorldbook: (asset: WorldbookAsset) => void;
@@ -235,15 +272,13 @@ function WorldbookPickerRow({
       inputId="worldbook-file"
       title="世界书"
       spec="单个 JSON 文件"
-      hint={
-        hasEntries
-          ? `当前草稿已保存 ${entries.length} 条`
-          : "点击选择或将文件拖到此处 · 自动规范为 [工坊][DLC][分类][组名]"
-      }
+      hint={hasEntries ? `当前草稿已保存 ${entries.length} 条` : "或拖入文件，自动规范为 [工坊][DLC][分类][组名]"}
       accept=".json,application/json,text/plain"
       disabled={busy}
       saving={saving}
       hasFile={Boolean(worldbook)}
+      hasSavedContent={savedEntries.length > 0}
+      emphasizeEmpty={emphasizeEmpty}
       uploaded={worldbookUploaded}
       onFiles={onPickWorldbook}
       summary={
@@ -268,14 +303,19 @@ function WorldbookPickerRow({
             <FieldError role="alert">没有识别到条目，请检查 JSON 结构。</FieldError>
           ) : null}
           {pending ? (
-            <p className="m-0 text-xs text-warning">
+            <p
+              className={clsx(
+                "m-0 border-l-2 pl-2.5 text-xs leading-relaxed",
+                savedEntries.length > 0 ? "border-warning/50 text-warning" : "border-accent/40 text-accent-strong",
+              )}
+            >
               {savedEntries.length > 0
                 ? `本次保存将用 ${entries.length} 条新内容替换草稿中原有 ${savedEntries.length} 条。`
                 : `本次保存将添加 ${entries.length} 条世界书内容。`}
             </p>
           ) : null}
           {hasEntries && metadataUnsaved ? (
-            <p className="m-0 rounded-md border border-warning/35 bg-warning/10 px-3 py-2 text-xs leading-relaxed text-warning">
+            <p className="m-0 border-l-2 border-warning/50 pl-2.5 text-xs leading-relaxed text-warning">
               标题或主要分类尚未保存；保存草稿时会同步更新采用默认分组的条目名称。
             </p>
           ) : null}
@@ -286,7 +326,7 @@ function WorldbookPickerRow({
           <>
             <div className="space-y-2 text-xs">
               <div className="flex items-center justify-between gap-2">
-                <strong className="shrink-0 text-sm text-ink">条目明细（{entries.length} 条）</strong>
+                <strong className="shrink-0 text-sm font-semibold text-ink">条目明细（{entries.length} 条）</strong>
                 <Input
                   type="search"
                   value={query}
@@ -310,24 +350,36 @@ function WorldbookPickerRow({
                 </p>
               </details>
             </div>
-            <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-4 border-y border-border bg-surface-muted px-2 py-1.5 text-[11px] text-muted">
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-4 border-b border-border px-2 py-1.5 text-[11px] text-muted">
               <span>安装后名称 / 原名称</span>
               <span>角色页</span>
             </div>
             {visibleEntries.length === 0 ? <p className="text-muted text-xs">没有匹配的条目。</p> : null}
             <ul className="m-0 flex list-none flex-col divide-y divide-border p-0">
               {visibleEntries.map(({ entry, formattedName, characterPage }) => {
+                const prefix = /^(?:\[[^\]]*\]\s*)+/.exec(formattedName)?.[0] ?? "";
+                const title = formattedName.slice(prefix.length);
                 return (
                   <li
                     key={entry.entryKey}
-                    className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 px-1 py-2.5 sm:px-3"
+                    className={clsx(
+                      "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 px-2 py-2.5 sm:px-3",
+                      characterPage && "bg-accent/5",
+                    )}
                   >
                     <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                       <strong
-                        className="min-w-0 flex-1 break-all text-[13px] font-medium text-ink"
+                        className="min-w-0 flex-1 break-all text-[13px] font-semibold leading-[1.5] text-ink"
                         title={formattedName}
                       >
-                        {formattedName}
+                        {title ? (
+                          <>
+                            {prefix ? <span className="me-1 text-xs font-normal text-muted">{prefix}</span> : null}
+                            {title}
+                          </>
+                        ) : (
+                          formattedName
+                        )}
                       </strong>
                       {!entry.enabled ? (
                         <span className="rounded-full border border-border px-1.5 text-[10px] text-dim">停用</span>
@@ -338,13 +390,20 @@ function WorldbookPickerRow({
                         </span>
                       ) : null}
                     </div>
-                    <label className="row-span-3 inline-flex cursor-pointer items-center gap-1.5 text-xs text-ink">
+                    <label
+                      className={clsx(
+                        "row-span-3 inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-md px-2 text-xs",
+                        characterPage
+                          ? "bg-accent/10 font-medium text-accent-strong"
+                          : "text-muted hover:bg-surface-muted hover:text-ink",
+                      )}
+                    >
                       <input
                         type="checkbox"
                         aria-label={`角色页：${entry.rawName || entry.name}`}
                         checked={characterPage}
                         disabled={busy || Boolean(worldbookError) || source === undefined}
-                        className="size-4 shrink-0 accent-accent"
+                        className="size-4 shrink-0 accent-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                         onChange={() =>
                           onEditWorldbook(
                             editCharacterPage(
@@ -358,10 +417,10 @@ function WorldbookPickerRow({
                       />
                       角色页
                     </label>
-                    <div className="col-start-1 break-all text-[11px] text-muted">
+                    <div className="col-start-1 break-all text-[11px] leading-relaxed text-muted">
                       原名：{entry.rawName || "（空名称）"}
                     </div>
-                    <div className="col-start-1 break-words text-[11px] text-muted">
+                    <div className="col-start-1 break-words text-[11px] leading-relaxed text-muted">
                       {entry.contentChars} 字{entry.keys.length ? ` · 关键词：${entry.keys.join("、")}` : ""}
                       {entry.secondaryKeys.length ? ` · 次关键词：${entry.secondaryKeys.join("、")}` : ""}
                       {entry.position !== "未指定" ? ` · ${entry.position}` : ""}
@@ -386,6 +445,7 @@ function RegexPickerRow({
   savedRegexCount,
   savedRegex,
   inlineSave,
+  emphasizeEmpty,
   busy,
   saving,
   onPickRegex,
@@ -400,6 +460,7 @@ function RegexPickerRow({
   savedRegexCount: number;
   savedRegex: unknown;
   inlineSave: boolean;
+  emphasizeEmpty: boolean;
   busy: boolean;
   saving: boolean;
   onPickRegex: (files: FileList) => void;
@@ -438,7 +499,7 @@ function RegexPickerRow({
       hint={
         savedEntries.length
           ? `当前草稿已保存 ${savedEntries.length} 条正则`
-          : "点击选择或批量拖入多个 JSON 文件 · 保存时自动合并为一份 JSON 数组"
+          : "或拖入文件，保存时自动合并为一份 JSON 数组"
       }
       accept=".json,application/json,text/plain"
       multiple
@@ -446,6 +507,8 @@ function RegexPickerRow({
       saveDisabled={Boolean(regexError)}
       saving={saving}
       hasFile={regexAssets.length > 0}
+      hasSavedContent={savedEntries.length > 0}
+      emphasizeEmpty={emphasizeEmpty}
       uploaded={regexUploaded}
       onFiles={onPickRegex}
       summary={
@@ -480,7 +543,12 @@ function RegexPickerRow({
               </div>
             ) : null}
             {replaceNotice ? (
-              <p className="m-0 rounded-md border border-warning/35 bg-warning/10 px-3 py-2 text-xs leading-relaxed text-warning">
+              <p
+                className={clsx(
+                  "m-0 border-l-2 pl-2.5 text-xs leading-relaxed",
+                  savedRegexCount > 0 ? "border-warning/50 text-warning" : "border-accent/40 text-accent-strong",
+                )}
+              >
                 {replaceNotice}
               </p>
             ) : null}
@@ -521,7 +589,7 @@ function RegexPickerRow({
             ) : (
               <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
                 {visibleAssets.map(({ asset, index }) => (
-                  <li key={fileKey(asset.file)} className="rounded-md border border-white/[0.08] bg-surface px-3 py-2">
+                  <li key={fileKey(asset.file)} className="border-t border-border px-2 py-2.5 sm:px-3">
                     <div className="flex items-start justify-between gap-2">
                       <details open className="group min-w-0 flex-1">
                         <summary className="flex cursor-pointer list-none items-center gap-2 text-xs text-ink [&::-webkit-details-marker]:hidden">
@@ -534,14 +602,13 @@ function RegexPickerRow({
                           </span>
                           <span className="shrink-0 font-mono text-accent-strong">{asset.entries.length} 条</span>
                         </summary>
-                        <ul className="m-0 mt-2 flex list-none flex-col gap-1.5 border-t border-white/[0.08] p-0 pt-2">
+                        <ul className="m-0 mt-1.5 flex list-none flex-col divide-y divide-border/60 border-l border-border pl-3 pr-0">
                           {keyedItems(asset.entries).map(({ item: entry, key }) => (
-                            <li
-                              key={key}
-                              className="space-y-0.5 rounded border border-white/[0.06] bg-surface-muted px-2.5 py-1.5 text-xs"
-                            >
+                            <li key={key} className="space-y-0.5 py-2 text-xs">
                               <div className="flex flex-wrap items-center gap-1.5">
-                                <strong className="break-all font-medium text-ink">{entry.scriptName}</strong>
+                                <strong className="break-all text-[13px] font-semibold text-ink">
+                                  {entry.scriptName}
+                                </strong>
                                 {entry.disabled ? (
                                   <span className="rounded-full border border-white/[0.12] px-1.5 text-[11px] text-dim">
                                     停用
@@ -593,7 +660,7 @@ function RegexPickerRow({
             <ul className="m-0 flex list-none flex-col divide-y divide-border p-0">
               {keyedItems(filteredSaved).map(({ item: entry, key }) => (
                 <li key={key} className="space-y-1 px-3 py-2.5">
-                  <strong className="break-all text-ink">
+                  <strong className="break-all text-[13px] font-semibold text-ink">
                     {entry.scriptName}
                     {entry.disabled ? " · 停用" : ""}
                   </strong>
@@ -615,6 +682,7 @@ function StartPickerRow({
   startUploaded,
   savedStart,
   inlineSave,
+  emphasizeEmpty,
   busy,
   saving,
   onPickStart,
@@ -626,6 +694,7 @@ function StartPickerRow({
   startUploaded: boolean;
   savedStart: unknown;
   inlineSave: boolean;
+  emphasizeEmpty: boolean;
   busy: boolean;
   saving: boolean;
   onPickStart: (files: FileList) => void;
@@ -640,11 +709,13 @@ function StartPickerRow({
       inputId="start-file"
       title="开局设定"
       spec="自定义开局 JSON 包"
-      hint={savedEntries.length ? `当前草稿已保存 ${savedEntries.length} 项开局设定` : "点击选择或将开局包拖到此处"}
+      hint={savedEntries.length ? `当前草稿已保存 ${savedEntries.length} 项开局设定` : "或拖入开局包"}
       accept=".json,application/json,text/plain"
       disabled={busy}
       saving={saving}
       hasFile={Boolean(startAsset)}
+      hasSavedContent={savedEntries.length > 0}
+      emphasizeEmpty={emphasizeEmpty}
       uploaded={startUploaded}
       onFiles={onPickStart}
       summary={
@@ -666,7 +737,12 @@ function StartPickerRow({
         <>
           {startError ? <FieldError role="alert">{startError}</FieldError> : null}
           {startAsset && !startUploaded ? (
-            <p className="m-0 text-xs text-warning">
+            <p
+              className={clsx(
+                "m-0 border-l-2 pl-2.5 text-xs leading-relaxed",
+                savedEntries.length > 0 ? "border-warning/50 text-warning" : "border-accent/40 text-accent-strong",
+              )}
+            >
               {savedEntries.length > 0
                 ? `本次保存将用 ${entries.length} 项新内容替换草稿中原有 ${savedEntries.length} 项。`
                 : `本次保存将添加 ${entries.length} 项开局设定。`}
@@ -685,9 +761,9 @@ function StartPickerRow({
             ) : null}
             <ul className="m-0 flex list-none flex-col divide-y divide-border p-0">
               {entries.map((entry) => (
-                <li key={entry.key} className="space-y-1 rounded-md border border-white/[0.08] bg-surface px-3 py-2">
+                <li key={entry.key} className="space-y-1 px-2 py-2.5 sm:px-3">
                   <div className="flex flex-wrap items-center gap-1.5 text-xs">
-                    <strong className="break-all font-medium text-ink">{entry.name}</strong>
+                    <strong className="break-all text-[13px] font-semibold text-ink">{entry.name}</strong>
                     <span className="rounded-full border border-accent-border px-2 py-0.5 text-[11px] text-accent-strong">
                       {entry.kindLabel}
                     </span>
@@ -756,6 +832,7 @@ export function AssetPicker({
   savedStart,
   kind,
   savedRegexCount = 0,
+  needsFiles = false,
   busy,
 }: {
   assets: AssetPickerSelection;
@@ -768,6 +845,7 @@ export function AssetPicker({
   savedStart?: unknown;
   kind?: "worldbook" | "regex" | "start";
   savedRegexCount?: number;
+  needsFiles?: boolean;
   busy: boolean;
 }) {
   return (
@@ -775,6 +853,7 @@ export function AssetPicker({
       {!kind || kind === "worldbook" ? (
         <WorldbookPickerRow
           inlineSave={!kind}
+          emphasizeEmpty={needsFiles}
           worldbook={assets.worldbook}
           worldbookError={assets.worldbookError}
           worldbookUploaded={assets.worldbookUploaded}
@@ -794,6 +873,7 @@ export function AssetPicker({
       {!kind || kind === "regex" ? (
         <RegexPickerRow
           inlineSave={!kind}
+          emphasizeEmpty={needsFiles}
           savedRegex={savedRegex}
           regexAssets={assets.regexAssets}
           regexError={assets.regexError}
@@ -811,6 +891,7 @@ export function AssetPicker({
       {!kind || kind === "start" ? (
         <StartPickerRow
           inlineSave={!kind}
+          emphasizeEmpty={needsFiles}
           savedStart={savedStart}
           startAsset={assets.startAsset}
           startError={assets.startError}

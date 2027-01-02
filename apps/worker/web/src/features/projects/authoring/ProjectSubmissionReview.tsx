@@ -1,4 +1,5 @@
 import { CONTENT_CARRIER_KINDS, CONTENT_CARRIER_LABELS, type ProjectEntryKind } from "@workshop/domain";
+import { clsx } from "clsx";
 import { AlertTriangle, CheckCircle2, XCircle } from "lucide-react";
 import { useRef } from "react";
 import { ConfirmDialog } from "../../../components/ui/confirm-dialog";
@@ -17,23 +18,33 @@ function ChecklistRow({
   description,
   actionLabel,
   onAction,
+  prominent = false,
 }: {
   status: "ok" | "warn" | "error";
   title: string;
   description: string;
   actionLabel?: string;
   onAction?: () => void;
+  prominent?: boolean;
 }) {
-  const borderClass =
+  const toneClass =
     status === "error"
-      ? "border-danger/45 bg-danger/10"
+      ? "border-danger/65 bg-danger/10"
       : status === "warn"
-        ? "border-warning/40 bg-warning/10"
-        : "border-border bg-surface-input";
-
+        ? "border-warning/60 bg-warning/5"
+        : "border-border bg-surface-muted";
   return (
-    <div className={`flex items-start justify-between gap-3 rounded-lg border p-3 ${borderClass}`}>
-      <div className="flex min-w-0 items-start gap-2.5">
+    <div
+      className={clsx(
+        "flex items-start justify-between gap-3",
+        prominent
+          ? `rounded-md border-l-2 px-3 py-2.5 ${toneClass}`
+          : status === "error"
+            ? `border-l-2 py-2 pl-2.5 pr-1 ${toneClass}`
+            : "border-b border-border/70 py-2 px-1",
+      )}
+    >
+      <div className="flex min-w-0 items-start gap-2">
         {status === "error" ? (
           <XCircle className="mt-0.5 h-4 w-4 shrink-0 text-danger" aria-hidden="true" />
         ) : status === "warn" ? (
@@ -42,15 +53,15 @@ function ChecklistRow({
           <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-[#79c985]" aria-hidden="true" />
         )}
         <div className="min-w-0">
-          <div className="font-semibold text-ink">{title}</div>
-          <div className="mt-0.5 text-muted">{description}</div>
+          <div className={clsx("font-semibold text-ink", prominent ? "text-sm" : "text-[13px]")}>{title}</div>
+          <div className="mt-0.5 text-xs leading-relaxed text-muted">{description}</div>
         </div>
       </div>
       {actionLabel && onAction ? (
         <button
           type="button"
           onClick={onAction}
-          className="shrink-0 rounded border border-border-strong bg-surface-raised px-2.5 py-1 text-xs text-accent-strong hover:border-accent"
+          className="shrink-0 rounded-md border border-border bg-surface-raised px-2.5 py-1 text-xs font-medium text-accent-strong hover:border-accent"
         >
           {actionLabel}
         </button>
@@ -128,6 +139,75 @@ function resolveProfileDescription(input: {
   if (input.projectTypeMissing) return "请先选择主要分类";
   if (input.metadataInvalid) return input.metadataError ?? "部分资料字段超出限制或格式无效，请修正后再提交";
   return "必填资料完整";
+}
+
+function SubmissionContentSummary({
+  fileSummary,
+  metadataDirty,
+  pendingCover,
+}: {
+  fileSummary: ReadonlyArray<{ kind: ProjectEntryKind; saved: number; pending?: number }>;
+  metadataDirty: boolean;
+  pendingCover: boolean;
+}) {
+  return (
+    <section className="grid gap-2">
+      <strong className="px-1 text-sm font-semibold text-ink">本次将提交的内容</strong>
+      <div className="divide-y divide-border/70 border-y border-border">
+        {fileSummary.map(({ kind, saved, pending }) => (
+          <div
+            className={clsx(
+              "flex items-center justify-between gap-2 px-2.5 py-1.5",
+              pending !== undefined && "border-l-2 border-accent/60 bg-accent/5",
+            )}
+            key={kind}
+          >
+            <span className={pending === undefined ? "text-muted" : "font-medium text-ink"}>
+              {CONTENT_CARRIER_LABELS[kind]}
+            </span>
+            <span className={pending === undefined ? "text-dim" : "font-semibold text-accent-strong"}>
+              {pending === undefined ? (
+                saved ? (
+                  `${saved} 条（保留草稿内容）`
+                ) : (
+                  "未添加"
+                )
+              ) : (
+                <>
+                  <span className="tabular-nums">
+                    {saved} → {pending} 条
+                  </span>
+                  <span className="ml-1 text-xs font-normal text-muted">（保存时{saved ? "替换" : "新增"}）</span>
+                </>
+              )}
+            </span>
+          </div>
+        ))}
+        <div
+          className={clsx(
+            "flex justify-between gap-2 px-2.5 py-1.5",
+            metadataDirty ? "border-l-2 border-accent/60 bg-accent/5 font-medium text-ink" : "text-dim",
+          )}
+        >
+          <span>作品资料</span>
+          <span className={metadataDirty ? "text-accent-strong" : undefined}>
+            {metadataDirty ? "保存未保存修改" : "使用已保存资料"}
+          </span>
+        </div>
+        <div
+          className={clsx(
+            "flex justify-between gap-2 px-2.5 py-1.5",
+            pendingCover ? "border-l-2 border-accent/60 bg-accent/5 font-medium text-ink" : "text-dim",
+          )}
+        >
+          <span>封面</span>
+          <span className={pendingCover ? "text-accent-strong" : undefined}>
+            {pendingCover ? "上传新封面" : "不替换"}
+          </span>
+        </div>
+      </div>
+    </section>
+  );
 }
 
 export function ProjectSubmissionReview({
@@ -283,6 +363,7 @@ export function ProjectSubmissionReview({
       <div className="flex flex-col gap-2.5 text-xs">
         {readiness ? (
           <ChecklistRow
+            prominent
             status={
               readiness.outcome === "auto_publish" ? "ok" : readiness.outcome === "cannot_submit" ? "error" : "warn"
             }
@@ -318,35 +399,15 @@ export function ProjectSubmissionReview({
         />
 
         {pendingEntryCounts && !inventory.loading && !inventory.error && inventory.provenance !== "changed" ? (
-          <section className="grid gap-2 rounded-lg border border-border bg-surface-input p-3">
-            <strong className="text-sm text-ink">本次将提交的内容</strong>
-            <div className="grid gap-1.5">
-              {fileSummary.map(({ kind, saved, pending }) => (
-                <div className="flex items-center justify-between gap-2" key={kind}>
-                  <span className="text-muted">{CONTENT_CARRIER_LABELS[kind]}</span>
-                  <span className={pending === undefined ? "text-muted" : "font-medium text-ink"}>
-                    {pending === undefined
-                      ? saved
-                        ? `${saved} 条（保留草稿内容）`
-                        : "未添加"
-                      : `${saved} → ${pending} 条（保存时${saved ? "替换" : "新增"}）`}
-                  </span>
-                </div>
-              ))}
-              <div className="flex justify-between gap-2 text-muted">
-                <span>作品资料</span>
-                <span>{metadataDirty ? "保存未保存修改" : "使用已保存资料"}</span>
-              </div>
-              <div className="flex justify-between gap-2 text-muted">
-                <span>封面</span>
-                <span>{pendingCover ? "上传新封面" : "不替换"}</span>
-              </div>
-            </div>
-          </section>
+          <SubmissionContentSummary
+            fileSummary={fileSummary}
+            metadataDirty={metadataDirty}
+            pendingCover={pendingCover}
+          />
         ) : null}
 
         {isCheckBlocked && blockingFindings.length > 0 ? (
-          <div className="grid gap-2 rounded-lg border border-danger/40 bg-danger/10 p-3">
+          <div className="grid gap-2 border-l-2 border-danger/65 bg-danger/5 p-2.5">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <strong className="text-xs font-semibold text-danger">
                 阻断自动发布的问题（共 {blockingFindings.length} 项）
@@ -370,9 +431,9 @@ export function ProjectSubmissionReview({
                 </button>
               </div>
             </div>
-            <ul className="m-0 grid max-h-48 list-none gap-1.5 overflow-auto p-0 text-xs text-ink">
+            <ul className="m-0 max-h-48 list-none divide-y divide-danger/15 overflow-auto p-0 text-xs text-ink">
               {keyedItems(blockingFindings.slice(0, MAX_INLINE_FINDINGS)).map(({ item: finding, key }) => (
-                <li key={key} className="rounded border border-danger/25 bg-surface px-2.5 py-1.5">
+                <li key={key} className="py-1.5">
                   <div className="flex flex-wrap items-center gap-1.5">
                     <span className="rounded bg-[rgba(224,120,120,0.18)] px-1.5 py-px text-[10px] font-semibold text-danger">
                       阻断
@@ -397,7 +458,7 @@ export function ProjectSubmissionReview({
         ) : null}
 
         {!isCheckBlocked && advisoryFindings.length > 0 ? (
-          <div className="grid gap-1.5 rounded-lg border border-warning/35 bg-warning/10 p-3">
+          <div className="grid gap-1.5 border-l-2 border-warning/60 bg-warning/5 p-2.5">
             <strong className="text-xs font-semibold text-warning">
               提示项（共 {advisoryFindings.length} 条 · 不阻断自动发布）
             </strong>

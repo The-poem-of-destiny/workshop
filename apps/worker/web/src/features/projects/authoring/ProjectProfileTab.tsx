@@ -79,7 +79,7 @@ export function ProjectProfileTab({
     </div>
   );
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex min-w-0 flex-col gap-4 lg:gap-5">
       {section !== "classification" ? (
         <>
           <EditorSectionHeader
@@ -93,8 +93,8 @@ export function ProjectProfileTab({
             }
           />
 
-          <details className="rounded-lg border border-accent/30 bg-accent/5 px-3.5 py-2.5">
-            <summary className="cursor-pointer text-sm font-medium text-accent-strong">
+          <details className="border-b border-border/60 pb-3 text-muted">
+            <summary className="cursor-pointer text-xs font-medium text-muted hover:text-accent-strong">
               作者投稿指南与实用小贴士
             </summary>
             <div className="mt-3">
@@ -102,7 +102,7 @@ export function ProjectProfileTab({
             </div>
           </details>
 
-          <section className={EDITOR_CARD_CLASS}>
+          <section className={creating ? EDITOR_CARD_CLASS : "flex min-w-0 flex-col gap-5 lg:gap-6"}>
             <div className={section === "all" ? "grid grid-cols-1 gap-4 md:grid-cols-2" : "grid gap-4"}>
               <div className="flex flex-col gap-1">
                 <label htmlFor={ids.title} className="flex flex-col gap-[7px] text-compact font-medium text-ink">
@@ -164,7 +164,7 @@ export function ProjectProfileTab({
               disabled={disabled}
               invalid={Boolean(feedback.control("description")["aria-invalid"])}
               ariaDescribedBy={feedback.control("description")["aria-describedby"]}
-              minHeightClass="min-h-[360px]"
+              minHeightClass="min-h-[240px] lg:min-h-[360px]"
               onChange={(next) => update("description", next)}
             />
             {feedback.message("description")}
@@ -188,7 +188,7 @@ export function ProjectProfileTab({
         </>
       ) : null}
       {section !== "profile" ? (
-        <section className={section === "classification" ? "flex flex-col gap-3" : EDITOR_CARD_CLASS}>
+        <section className={section === "classification" ? "flex flex-col gap-4 lg:gap-5" : EDITOR_CARD_CLASS}>
           {section === "classification" ? (
             <>
               <EditorSectionHeader title="分类与标签" description="帮助玩家通过目录筛选找到你的作品。" />
@@ -216,8 +216,16 @@ export function ProjectProfileTab({
           />
           {feedback.message("includedTypes")}
 
-          <div className="flex flex-col gap-1.5">
-            <span className="text-compact font-medium text-ink">作品标签（选填，最多 20 个）</span>
+          <div
+            className={
+              section === "classification"
+                ? "flex min-w-0 flex-col gap-2 border-t border-border/70 pt-4 lg:pt-5"
+                : "flex flex-col gap-1.5"
+            }
+          >
+            <h4 className="m-0 text-[15px] font-semibold text-ink">
+              作品标签 <span className="text-xs font-normal text-muted">（选填，最多 20 个）</span>
+            </h4>
             {feedback.message("tags")}
             <TagPicker
               idPrefix={idPrefix}
