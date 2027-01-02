@@ -1,6 +1,6 @@
 ---
 name: workshop-author-submission
-version: "2026-12-30.1"
+version: "2027-01-02.1"
 targetCardVersion: "命定之诗与黄昏之歌 v4.3.4"
 description: 使用工坊「作者投稿专用令牌」查阅参考资料与 JSON Schema、打包/解包世界书与正则、运行官方检查器、创建草稿、上传文件并送审。
 ---
@@ -14,7 +14,7 @@ description: 使用工坊「作者投稿专用令牌」查阅参考资料与 JSO
 `<API_BASE_URL>/api/v1/agent/submission/manifest`
 
 对比返回的清单：
-1. 若 `skillVersion` 与你当前使用的版本（`2026-12-30.1`）不同，或任一文件的 `sha256` 与本地缓存不一致：
+1. 若 `skillVersion` 与你当前使用的版本（`2027-01-02.1`）不同，或任一文件的 `sha256` 与本地缓存不一致：
    - 立即按清单中的 `files.skill.url`、`files.script.url`（`submit.mjs`）、`files.pack.url`（`pack.mjs`）、`files.meta.url` 下载最新文件（**禁止携带 Token**）。
    - 执行本地内容检查时，`submit.mjs check` 会自动按 `files.checker.url` 下载并校验工坊官方 `browser-checker.js`（**同样禁止携带 Token**，不要自行修改检查器代码）。
    - 每个下载的文件必须先计算 SHA-256 并与清单中的 `sha256` 比对，校验一致后再使用。
@@ -101,6 +101,7 @@ node pack.mjs pack-regex       ./rx-src ./regex.json
 - 为防止旧文件残留混入下次打包，若目标解包目录已有 `.md` 文件，默认会拒绝覆盖；确认清空旧 `.md` 文件时传入 `--force`。
 - `unpack-worldbook` 会保存 `worldbook.meta.json`（记录原容器是对象还是数组）并在 frontmatter 保留原 `entryKey`，回包时原样恢复，避免无修改往返导致工坊 diff 误判条目删增；新增条目留空 `entryKey` 即可自动分配不冲突的新键。
 - Frontmatter 支持标量、字符串列表（`key:` 下缩进 `- item`）与单行 JSON 对象（如 `extra: {"k": 1}`），不支持嵌套或多行 YAML 块标量；`pack-worldbook` 会检查重复 `uid`/`entryKey`，`pack-regex` 会检查空或重复 `id`。
+- 为角色管理器标记独立角色页时，只在每个角色的主条目标题（`comment`）中加 `[角色页]`，不要按分类批量添加。已有标记保留原位；新标记放在所有前置方括号标签之后、描述之前。角色管理器拟按整包识别：包内无标记时沿用旧规则，否则只收录标题中任意位置含此标记的条目，不逐条回退。因此一旦标记，就要标全该包内应独立成页的角色主条目。示例见 `node submit.mjs ref workshop-rules`。
 - 打包完成后直接将生成的 JSON 交给 `submit.mjs check` 与 `submit.mjs upload`。两者都会给旧版根数组世界书补上顶层 `entries`，不会改写原文件。
 
 **条目元信息（`destined_meta` v1，可选）**：如需为单条世界书声明 `author`、条目介绍或依赖/互斥关系，可在条目的 `<%# ... %>` 注释块顶部写 `destined_meta:`（推荐省略开头 `---`，用单个零缩进 `---` 分隔 YAML 与 Markdown 正文，也兼容带开头 `---` 的写法，可选开头 `---` 须为首个非空行）：
