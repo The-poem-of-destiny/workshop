@@ -1,12 +1,23 @@
-import { formatWorldbookEntryName, type ProjectType } from "@workshop/domain";
+import {
+  type ProjectType,
+  reformatWorldbookEntryName,
+  stripWorldbookCharacterPage,
+  type WorldbookFormatContext,
+} from "@workshop/domain";
 import { clsx } from "clsx";
 import { ChevronRight } from "lucide-react";
 import { type ReactNode, useMemo, useReducer, useRef, useState } from "react";
 import { FieldError } from "../../../components/ui/field";
 import { Input } from "../../../components/ui/input";
 import { keyedItems } from "../../../lib/keyedItems";
-import { CharacterPagePicker } from "./CharacterPagePicker";
-import { formatBytes, type RegexAsset, type StartAsset, type WorldbookAsset } from "./preview";
+import {
+  editCharacterPage,
+  formatBytes,
+  previewWorldbookEntries,
+  type RegexAsset,
+  type StartAsset,
+  type WorldbookAsset,
+} from "./preview";
 import { fileKey, initialRegexView, matchingRegexFiles, regexReplacementNotice, regexView } from "./regexSelection";
 import type { useDraftAssetSelection } from "./useDraftAssetSelection";
 import type { useDraftSubmissionActions } from "./useDraftSubmissionActions";
@@ -148,7 +159,7 @@ function AssetRowShell({
               {!hasFile ? `选择${title} JSON` : multiple ? (uploaded ? "追加文件" : "+ 追加") : "重新选择"}
             </button>
           ) : null}
-          {hasFile && detailsToggle ? (
+          {detailsToggle ? (
             <button
               type="button"
               aria-expanded={detailsToggle.expanded}
@@ -189,7 +200,9 @@ function WorldbookPickerRow({
   metadataUnsaved,
   busy,
   saving,
-  characterPages,
+  savedWorldbook,
+  savedWorldbookContext,
+  onEditWorldbook,
   onPickWorldbook,
   onRemoveWorldbook,
   onUploadWorldbook,
@@ -202,27 +215,43 @@ function WorldbookPickerRow({
   metadataUnsaved: boolean;
   busy: boolean;
   saving: boolean;
-  characterPages: ReactNode;
+  savedWorldbook: unknown;
+  savedWorldbookContext: WorldbookFormatContext;
+  onEditWorldbook: (asset: WorldbookAsset) => void;
   onPickWorldbook: (files: FileList) => void;
   onRemoveWorldbook: () => void;
   onUploadWorldbook: () => void;
 }) {
   const [expanded, setExpanded] = useState(false);
 
+  const pending = worldbook && !worldbookUploaded ? worldbook : null;
+  const source = pending?.raw ?? savedWorldbook;
+  const savedEntries = useMemo(() => previewWorldbookEntries(savedWorldbook), [savedWorldbook]);
+  const entries = pending?.entries ?? (savedWorldbook === undefined ? worldbook?.entries : undefined) ?? savedEntries;
+  const previous = pending ? pending.savedContext : savedWorldbook !== undefined ? savedWorldbookContext : undefined;
+  const previousTitle = previous?.projectTitle;
+  const previousType = previous?.projectType;
   const formattedEntries = useMemo(
     () =>
-      (worldbook?.entries ?? []).map((entry) => {
-        const formattedName = formatWorldbookEntryName({ comment: entry.rawName }, { projectType, projectTitle });
+      entries.map((entry) => {
+        const formattedName = reformatWorldbookEntryName(
+          entry.currentName,
+          { projectType, projectTitle },
+          previousTitle === undefined && previousType === undefined
+            ? undefined
+            : { projectTitle: previousTitle, projectType: previousType },
+        );
         return {
           entry,
           formattedName,
           changed: entry.rawName !== formattedName,
+          characterPage: stripWorldbookCharacterPage(formattedName) !== formattedName,
         };
       }),
-    [worldbook, projectType, projectTitle],
+    [entries, projectTitle, projectType, previousTitle, previousType],
   );
   const changedCount = formattedEntries.filter((item) => item.changed).length;
-  const hasEntries = Boolean(worldbook && worldbook.entries.length > 0);
+  const hasEntries = entries.length > 0;
   if (!hasEntries && expanded) setExpanded(false);
 
   return (
@@ -230,7 +259,11 @@ function WorldbookPickerRow({
       inputId="worldbook-file"
       title="世界书"
       spec="单个 JSON 文件"
-      hint="点击选择或将文件拖到此处 · 自动规范为 [工坊][DLC][分类][组名]"
+      hint={
+        hasEntries
+          ? `当前草稿已保存 ${entries.length} 条`
+          : "点击选择或将文件拖到此处 · 自动规范为 [工坊][DLC][分类][组名]"
+      }
       accept=".json,application/json,text/plain"
       disabled={busy}
       saving={saving}
@@ -260,10 +293,10 @@ function WorldbookPickerRow({
       onRemove={onRemoveWorldbook}
       removeLabel={`${worldbookUploaded ? "清除" : "撤销"} ${worldbook?.file.name ?? ""}`}
       detailsToggle={
-        worldbook && hasEntries
+        hasEntries
           ? {
               expanded,
-              label: expanded ? "收起明细" : `查看明细 (${worldbook.entries.length})`,
+              label: expanded ? "收起明细" : `查看明细 (${entries.length})`,
               toggle: () => setExpanded((value) => !value),
             }
           : undefined
@@ -276,11 +309,10 @@ function WorldbookPickerRow({
           ) : null}
           {hasEntries ? (
             <p className="m-0 text-xs leading-relaxed text-muted">
-              普通条目未指定分类时沿用项目主分类，未指定组名时用项目标题；已写好的有效分类和组名会保留。
+              普通条目未指定分类时沿用项目主分类，未指定组名时用项目标题；已写好的有效分类和组名会保留。「查看明细」可核对名称及设置角色页。
             </p>
           ) : null}
-          {characterPages}
-          {worldbook && hasEntries && metadataUnsaved ? (
+          {hasEntries && metadataUnsaved ? (
             <p className="m-0 rounded-md border border-warning/35 bg-warning/10 px-3 py-2 text-xs leading-relaxed text-warning">
               当前表单中的标题或主要分类尚未保存；保存世界书或点击顶栏「保存草稿」后，服务端将按已保存的标题与主要分类同步写入最终条目名。
             </p>
@@ -288,12 +320,16 @@ function WorldbookPickerRow({
         </>
       }
       details={
-        worldbook && hasEntries && expanded ? (
+        hasEntries && expanded ? (
           <>
             <div className="space-y-1.5 rounded-md border border-white/[0.08] bg-surface px-3 py-2.5 text-xs">
               <p className="m-0 text-muted">
                 <strong className="text-ink">名称预览</strong> · {changedCount} 条将自动格式化 ·{" "}
                 {formattedEntries.length - changedCount} 条已符合规范
+              </p>
+              <p className="m-0 leading-relaxed text-muted">
+                勾选「角色页」为对应条目添加
+                [角色页]。适配角色管理器：只要有一个标记，就请标全本作品需要独立成页的角色；不标则沿用旧规则。
               </p>
               <details className="text-muted">
                 <summary className="cursor-pointer text-accent-strong">条目如何分组？</summary>
@@ -307,10 +343,12 @@ function WorldbookPickerRow({
               </details>
             </div>
             <ul className="m-0 flex max-h-[300px] list-none flex-col gap-2 overflow-y-auto p-0 pr-1">
-              {keyedItems(formattedEntries).map(({ item, key }) => {
-                const { entry, formattedName, changed } = item;
+              {formattedEntries.map(({ entry, formattedName, changed, characterPage }) => {
                 return (
-                  <li key={key} className="space-y-1.5 rounded-md border border-white/[0.08] bg-surface px-3 py-2.5">
+                  <li
+                    key={entry.entryKey}
+                    className="space-y-1.5 rounded-md border border-white/[0.08] bg-surface px-3 py-2.5"
+                  >
                     <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                       <strong className="min-w-0 flex-1 break-all text-xs font-medium text-ink" title={formattedName}>
                         {formattedName}
@@ -339,6 +377,26 @@ function WorldbookPickerRow({
                         </span>
                       ) : null}
                     </div>
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-ink">
+                      <input
+                        type="checkbox"
+                        aria-label={`角色页：${entry.rawName || entry.name}`}
+                        checked={characterPage}
+                        disabled={busy || Boolean(worldbookError) || source === undefined}
+                        className="size-4 shrink-0 accent-accent"
+                        onChange={() =>
+                          onEditWorldbook(
+                            editCharacterPage(
+                              source,
+                              entry.entryKey,
+                              pending?.file.name ?? worldbook?.file.name,
+                              entries,
+                            ),
+                          )
+                        }
+                      />
+                      角色页
+                    </label>
                     {changed ? (
                       <div className="space-y-0.5 break-all text-xs text-dim">
                         <div>原名称：{entry.rawName || "（空名称）"}</div>
@@ -684,6 +742,7 @@ function StartPickerRow({
 
 export type AssetPickerSelection = Pick<
   ReturnType<typeof useDraftAssetSelection>,
+  | "savedWorldbookContext"
   | "worldbook"
   | "regexAssets"
   | "startAsset"
@@ -740,15 +799,9 @@ export function AssetPicker({
         metadataUnsaved={metadataUnsaved}
         busy={busy}
         saving={writes.savingAsset === "worldbook"}
-        characterPages={
-          <CharacterPagePicker
-            pending={assets.worldbookUploaded ? null : assets.worldbook}
-            saved={savedWorldbook}
-            context={{ projectType, projectTitle }}
-            disabled={busy || Boolean(assets.worldbookError)}
-            onEdit={assets.editWorldbook}
-          />
-        }
+        savedWorldbook={savedWorldbook}
+        savedWorldbookContext={assets.savedWorldbookContext}
+        onEditWorldbook={assets.editWorldbook}
         onPickWorldbook={assets.pickWorldbook}
         onRemoveWorldbook={assets.removeWorldbook}
         onUploadWorldbook={() => void writes.uploadWorldbook()}

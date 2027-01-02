@@ -225,6 +225,7 @@ export function useDraftAssetSelection(
   return {
     reset,
     worldbook: wb.asset,
+    savedWorldbookContext: { projectTitle: saved.title, projectType: saved.projectType },
     setWorldbook: wb.setAsset,
     regexAssets,
     setRegexAssets,

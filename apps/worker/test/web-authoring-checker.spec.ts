@@ -49,6 +49,9 @@ describe("authoring local check synchronization and blocking separation", () => 
     expect(normalized).toEqual({
       entries: [{ name: "[工坊][DLC][角色][新标题][角色页]莉亚" }, { name: "[工坊][DLC][角色][旧标题]露娜" }],
     });
+    expect(edited.entries[0]?.rawName).toBe(original.comment);
+    const toggledBack = editCharacterPage(edited.raw, "object:a", edited.file.name, edited.entries);
+    expect(toggledBack.entries[0]?.rawName).toBe(original.comment);
     expect(original.comment).toBe("[DLC][角色][角色页][<港口]莉亚");
     expect(editCharacterPage(edited.raw, "object:b").entries[1]?.name).toBe("[剧情]露娜");
   });

@@ -14,6 +14,8 @@ import { positionLabel } from "../positionLabel";
 export { positionLabel };
 
 type WorldbookEntryPreview = {
+  entryKey: string;
+  currentName: string;
   name: string;
   rawName: string;
   keys: string[];
@@ -111,7 +113,12 @@ function readWorldbookEntryName(value: unknown): string {
   return comment || legacyName;
 }
 
-function normalizeWorldbookEntry(value: unknown, index: number, rawNameOverride?: string): WorldbookEntryPreview {
+function normalizeWorldbookEntry(
+  value: unknown,
+  index: number,
+  entryKey: string,
+  rawNameOverride?: string,
+): WorldbookEntryPreview {
   const entry = asRecord(value) ?? {};
   const position = asRecord(entry.position);
   const contentCandidate = entry.content ?? entry.text;
@@ -121,6 +128,8 @@ function normalizeWorldbookEntry(value: unknown, index: number, rawNameOverride?
   const order = position?.order ?? entry.order;
   const depth = position?.depth ?? entry.depth;
   return {
+    entryKey,
+    currentName: originalName,
     name: originalName || `条目 ${index + 1}`,
     rawName: rawNameOverride ?? originalName,
     keys: stringItems(Array.isArray(entry.key) ? entry.key : entry.keys),
@@ -191,9 +200,25 @@ function parseRegexText(
   };
 }
 
-export function editCharacterPage(source: unknown, key: string, fileName = "草稿世界书.json"): WorldbookAsset {
+export function previewWorldbookEntries(
+  raw: unknown,
+  previous: readonly WorldbookEntryPreview[] = [],
+): WorldbookEntryPreview[] {
+  const rawNames = new Map(previous.map((entry) => [entry.entryKey, entry.rawName]));
+  return extractProjectEntries(raw, "worldbook").map(({ entry, index, entryKey }) =>
+    normalizeWorldbookEntry(entry, index, entryKey, rawNames.get(entryKey)),
+  );
+}
+
+export function editCharacterPage(
+  source: unknown,
+  key: string,
+  fileName = "草稿世界书.json",
+  previous?: readonly WorldbookEntryPreview[],
+): WorldbookAsset {
   // Never mutate the verified draft or the previous selection used by a pending check.
   const raw: unknown = JSON.parse(JSON.stringify(source));
+  const original = previous ?? previewWorldbookEntries(source);
   const entries = extractProjectEntries(raw, "worldbook");
   const { entry } = entries.find((item) => item.entryKey === key)!;
   entry.name = toggleWorldbookCharacterPage(entry);
@@ -204,7 +229,7 @@ export function editCharacterPage(source: unknown, key: string, fileName = "草�
     file: new File([text], fileName, { type: "application/json" }),
     text,
     raw,
-    entries: entries.map(({ entry, index }) => normalizeWorldbookEntry(entry, index)),
+    entries: previewWorldbookEntries(raw, original),
   };
 }
 
@@ -238,7 +263,7 @@ export async function loadWorldbookAsset(
   const initialValidation = validateProjectContent(root, "worldbook");
   if (!initialValidation.valid) return { ok: false, error: `${file.name}：${initialValidation.error}` };
 
-  const rawEntries = extractProjectEntries(root, "worldbook");
+  const original = previewWorldbookEntries(root);
   if (!context) {
     return {
       ok: true,
@@ -247,19 +272,16 @@ export async function loadWorldbookAsset(
         file,
         text,
         raw: root,
-        entries: rawEntries.map(({ entry, index }) => normalizeWorldbookEntry(entry, index)),
+        entries: original,
       },
     };
   }
 
-  const rawNames = rawEntries.map(({ entry }) => readWorldbookEntryName(entry));
   markWorldbookNames(root, context);
   text = JSON.stringify(root);
   const postValidation = validateProjectContent(root, "worldbook");
   if (!postValidation.valid) return { ok: false, error: `${file.name}：${postValidation.error}` };
-  const entries = extractProjectEntries(root, "worldbook").map(({ entry, index }) =>
-    normalizeWorldbookEntry(entry, index, rawNames[index]),
-  );
+  const entries = previewWorldbookEntries(root, original);
   return { ok: true, value: { kind: "worldbook", file, text, raw: root, entries } };
 }
 
