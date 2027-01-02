@@ -148,11 +148,11 @@ describe("notificationModel", () => {
 
     const approved = presentNotification(items[0]!, { isReviewer: false });
     expect(approved.badge).toBe("自动过审");
-    expect(approved.action).toEqual({ kind: "author_project", projectId: "p1", tab: "release" });
+    expect(approved.action).toEqual({ kind: "author_project", projectId: "p1", tab: "check" });
 
     const rejected = presentNotification(items[1]!, { isReviewer: false });
     expect(rejected.body).toContain("缺少必要的开局说明");
-    expect(rejected.action).toEqual({ kind: "author_project", projectId: "p1", tab: "release" });
+    expect(rejected.action).toEqual({ kind: "author_project", projectId: "p1", tab: "check" });
 
     const discovery = presentNotification(items[2]!, { isReviewer: false });
     expect(discovery.badge).toBe("小众发掘");

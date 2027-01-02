@@ -181,9 +181,37 @@ function buildEditorPresentation(input: {
       livePending: input.dirtyTabs.livePending,
     }),
     subtitle: resolveEditorSubtitle({ activeTab: input.activeTab, lock: input.lock, draftVersionLabel }),
-    tabBadge: (id: EditorTabId) =>
-      resolveTabBadge(id, input.inventory.loading, input.inventory.entries.length, advancedFilled, input.check),
+    tabBadge: (id: EditorTabId) => {
+      if (id === "worldbook" || id === "regex" || id === "start") {
+        if (input.inventory.loading) return "读取中";
+        if (input.inventory.error) return "读取失败";
+        const count = input.inventory.entries.filter((entry) => entry.kind === id).length;
+        const pending = pendingEntryCount(input.assets, id);
+        return pending !== null ? `${count}→${pending} 条` : count ? `${count} 条` : "未添加";
+      }
+      if (id === "classification") return input.form.tags.length ? `${input.form.tags.length} 标签` : "选填标签";
+      if (id === "profile") return input.form.title.trim() ? "已填写" : "待填写";
+      if (id === "requirements") return "选填";
+      if (id === "release") return "选填";
+      return resolveTabBadge(id, input.inventory.loading, advancedFilled, input.check);
+    },
   };
+}
+
+function pendingEntryCount(
+  assets: ReturnType<typeof useDraftAssetSelection>,
+  kind: "worldbook" | "regex" | "start",
+): number | null {
+  switch (kind) {
+    case "worldbook":
+      return assets.worldbook && !assets.worldbookUploaded ? assets.worldbook.entries.length : null;
+    case "regex":
+      return assets.regexAssets.length && !assets.regexUploaded
+        ? assets.regexAssets.reduce((total, item) => total + item.entries.length, 0)
+        : null;
+    case "start":
+      return assets.startAsset && !assets.startUploaded ? assets.startAsset.entries.length : null;
+  }
 }
 
 function useEditorChecksAndBaseline(

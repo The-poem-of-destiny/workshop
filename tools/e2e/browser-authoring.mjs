@@ -27,9 +27,7 @@ async function createClassifiedDraft(page) {
   const included = create.getByRole("group", { name: "包含的其他类型（可选）", exact: true });
   await included.getByRole("checkbox", { name: "世界与事件", exact: true }).check();
   await included.getByRole("checkbox", { name: "玩法机制", exact: true }).check();
-  const race = create.locator(".tag-group").filter({ has: page.locator("summary", { hasText: /^种族/ }) });
-  await race.locator("summary").focus();
-  await page.keyboard.press("Enter");
+  const race = create.locator(".tag-group").filter({ has: page.getByRole("heading", { name: "种族", exact: true }) });
   await race.getByRole("button", { name: "人类", exact: true }).click();
   const input = create.getByRole("textbox", { name: "添加项目标签", exact: true });
   await input.fill("cbz,中型");
@@ -67,14 +65,17 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
   await editor.waitFor({ state: "visible", timeout: 10_000 });
   assert(
     (await editor
-      .getByRole("tab", { name: /^版本更新与文件/ })
+      .getByRole("tab", { name: /^分类与标签/ })
       .first()
       .getAttribute("aria-selected")) === "true",
-    "newly created draft opens directly on the version and files tab",
+    "newly created draft continues through the classification step",
   );
   await checkUnfinishedDependencyLocate(editor, openEditorTab);
-  await openEditorTab(editor, "作品资料");
-  await editor.getByRole("combobox", { name: "主要分类（必选）", exact: true }).selectOption("玩法机制");
+  await openEditorTab(editor, "分类与标签");
+  await editor
+    .getByRole("group", { name: "主要分类（必选）", exact: true })
+    .getByRole("radio", { name: "玩法机制", exact: true })
+    .check();
   const editIncluded = editor.getByRole("group", { name: "包含的其他类型（可选）", exact: true });
   assert(
     (await editIncluded.getByRole("checkbox", { name: "玩法机制", exact: true }).count()) === 0,
@@ -113,8 +114,12 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
   await page.locator(".workspace-project-row").filter({ hasText: "E2E Taxonomy Draft" }).click();
   editor = page.getByRole("region", { name: "E2E Taxonomy Draft · 编辑项目", exact: true });
   await editor.waitFor({ state: "visible" });
+  await openEditorTab(editor, "分类与标签");
   assert(
-    (await editor.getByRole("combobox", { name: "主要分类（必选）", exact: true }).inputValue()) === "玩法机制",
+    await editor
+      .getByRole("group", { name: "主要分类（必选）", exact: true })
+      .getByRole("radio", { name: "玩法机制", exact: true })
+      .isChecked(),
     "saved primary survives a full reload",
   );
   assert(
@@ -124,6 +129,7 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
   assert((await editor.locator(".tag-chip").count()) === 2, "saved ordinary tags survive a full reload");
 
   const review = editor.getByRole("button", { name: "核对送审", exact: true });
+  await openEditorTab(editor, "基本资料");
   await checkMarkdownToolbarAndUndo(page, editor);
   await checkSubmissionTokenJump(page, editor, openEditorTab, review);
   await review.click();
@@ -137,49 +143,53 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
   await emptyChecklist.getByRole("button", { name: "取消", exact: true }).click();
   await emptyChecklist.waitFor({ state: "hidden" });
   const savedZoom = await checkImageReplacement(page, editor);
-  await openEditorTab(editor, "版本更新与文件");
+  await openEditorTab(editor, "世界书");
   await editor.locator("#worldbook-file").setInputFiles({
     name: "e2e-book.json",
     mimeType: "application/json",
     buffer: Buffer.from(JSON.stringify(mixedTokenWorldbook)),
   });
   await editor
-    .getByRole("region", { name: "世界书" })
-    .getByRole("button", { name: /^查看明细/ })
-    .click();
-  await editor
-    .getByText("[工坊][DLC][玩法机制][E2E Taxonomy Draft]测试世界书条目")
+    .getByText("[工坊][DLC][玩法机制][E2E Taxonomy Draft]测试世界书条目", { exact: true })
     .first()
     .waitFor({ state: "visible" });
+  await editor.getByRole("checkbox", { name: "角色页：对照条目" }).check();
+  await editor.getByText("[工坊][DLC][玩法机制][E2E Taxonomy Draft][角色页]对照条目", { exact: true }).waitFor();
   const [uploadWbRes] = await Promise.all([
     page.waitForResponse((res) => res.url().endsWith("/files/worldbook") && res.request().method() === "PUT"),
-    editor.getByRole("button", { name: "保存世界书", exact: true }).click(),
+    editor.getByRole("button", { name: "保存草稿", exact: true }).click(),
   ]);
   assert(uploadWbRes.ok(), `e2e worldbook upload ${uploadWbRes.status()}`);
   await editor
-    .locator(".saved-entries-panel")
-    .getByText("[工坊][DLC][玩法机制][E2E Taxonomy Draft]测试世界书条目")
+    .getByRole("region", { name: "世界书" })
+    .getByText("[工坊][DLC][玩法机制][E2E Taxonomy Draft]测试世界书条目", { exact: true })
     .waitFor({ state: "visible" });
 
   await review.waitFor();
   await checkMixedTokenEstimate(editor);
-  await openEditorTab(editor, "版本更新与文件");
+  await openEditorTab(editor, "变量与 Token");
   const systemEstimate = (region) =>
-    region.getByRole("tabpanel", { name: /^版本更新与文件/ }).getByText(/系统估算.*常态\s*约\s*\d+/);
+    region.getByRole("tabpanel", { name: /^变量与 Token/ }).getByText(/系统估算.*常态\s*约\s*\d+/);
   await systemEstimate(editor).waitFor();
-  await editor.locator("summary").filter({ hasText: "补充整包 Token 实测" }).click();
   const wholeNormal = (region) => region.getByRole("textbox", { name: "常态占用下限或单值", exact: true });
   await wholeNormal(editor).fill("321");
-  await editor.getByText("如需逐条标注，请先清空整包实测值。", { exact: true }).waitFor();
+  await editor.getByText("要改为逐条微调，请先清空整包实测值。", { exact: true }).waitFor();
   assert(
     (await editor.getByRole("button", { name: "查看逐条 Token 标注", exact: true }).count()) === 0,
     "do not offer a trip to entry editing while the whole-work mode is active",
   );
-  await openEditorTab(editor, "作品资料");
+  await openEditorTab(editor, "基本资料");
   await editor.getByRole("textbox", { name: "标题", exact: true }).fill("E2E 联动[新]");
-  await editor.getByRole("combobox", { name: "主要分类（必选）", exact: true }).selectOption("世界与事件");
-  await openEditorTab(editor, "版本更新与文件");
-  await editor.getByText("[工坊][DLC][世界与事件][E2E 联动【新】]测试世界书条目").first().waitFor({ state: "visible" });
+  await openEditorTab(editor, "分类与标签");
+  await editor
+    .getByRole("group", { name: "主要分类（必选）", exact: true })
+    .getByRole("radio", { name: "世界与事件", exact: true })
+    .check();
+  await openEditorTab(editor, "世界书");
+  await editor
+    .getByText("[工坊][DLC][世界与事件][E2E 联动【新】]测试世界书条目", { exact: true })
+    .first()
+    .waitFor({ state: "visible" });
   const [syncSaveRes] = await Promise.all([
     page.waitForResponse(
       (res) => new URL(res.url()).pathname === `/api/v1/projects/${projectId}` && res.request().method() === "PATCH",
@@ -198,19 +208,23 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
   );
   editor = page.getByRole("region", { name: "E2E 联动[新] · 编辑项目", exact: true });
   await editor
-    .locator(".saved-entries-panel")
-    .getByText("[工坊][DLC][世界与事件][E2E 联动【新】]测试世界书条目")
+    .getByRole("region", { name: "世界书" })
+    .getByText("[工坊][DLC][世界与事件][E2E 联动【新】]测试世界书条目", { exact: true })
     .waitFor({ state: "visible" });
 
   await editor.getByRole("button", { name: "返回我的项目", exact: true }).click();
   await editor.waitFor({ state: "hidden" });
   await page.locator(".workspace-project-row").filter({ hasText: "E2E 联动[新]" }).click();
-  await openEditorTab(editor, "版本更新与文件");
+  await openEditorTab(editor, "世界书");
+  assert(
+    await editor.getByRole("checkbox", { name: /角色页：.*对照条目/ }).isChecked(),
+    "saved character-page marker survives reopening the draft",
+  );
+  await openEditorTab(editor, "变量与 Token");
   await systemEstimate(editor).waitFor();
-  await editor.locator("summary").filter({ hasText: "补充整包 Token 实测" }).click();
   assert((await wholeNormal(editor).inputValue()) === "321", "the whole estimate survives reopening");
   await wholeNormal(editor).fill("");
-  await openEditorTab(editor, "作品资料");
+  await openEditorTab(editor, "基本资料");
   await editor.getByRole("textbox", { name: "标题", exact: true }).fill("E2E Taxonomy Draft");
   const [restoreSaveRes] = await Promise.all([
     page.waitForResponse(
@@ -220,35 +234,35 @@ async function editDraftAndSyncWorldbook(page, projectId, screenshot) {
   ]);
   assert(restoreSaveRes.ok(), `e2e worldbook restore save ${restoreSaveRes.status()}`);
   editor = page.getByRole("region", { name: "E2E Taxonomy Draft · 编辑项目", exact: true });
-  await openEditorTab(editor, "版本更新与文件");
+  await openEditorTab(editor, "世界书");
   await editor
-    .locator(".saved-entries-panel")
-    .getByText("[工坊][DLC][世界与事件][E2E Taxonomy Draft]测试世界书条目")
+    .getByRole("region", { name: "世界书" })
+    .getByText("[工坊][DLC][世界与事件][E2E Taxonomy Draft]测试世界书条目", { exact: true })
     .waitFor({ state: "visible" });
 
   await screenshot(page, "taxonomy-authoring");
 
   // A staged file can reuse an existing UID, but metadata saves still target the saved book.
-  await openEditorTab(editor, "进阶声明");
+  await openEditorTab(editor, "变量与 Token");
   const tokenDetails = editor.locator("details").filter({ hasText: "按单个世界书条目微调" });
   if (!(await tokenDetails.evaluate((el) => el.open))) {
     await tokenDetails.locator("summary").click();
   }
   const normal = editor.getByRole("textbox", { name: /测试世界书条目 常态下限或单值$/ });
   await normal.fill("23");
-  await openEditorTab(editor, "版本更新与文件");
+  await openEditorTab(editor, "世界书");
   const buffer = Buffer.from(JSON.stringify({ entries: [{ uid: 1, comment: "替换条目", content: "另一段正文" }] }));
   await editor.locator("#worldbook-file").setInputFiles({ name: "other.json", mimeType: "application/json", buffer });
   const cancel = editor.getByRole("button", { name: "撤销 other.json" });
   await cancel.waitFor();
-  await openEditorTab(editor, "进阶声明");
+  await openEditorTab(editor, "变量与 Token");
   assert(
     (await editor.getByRole("textbox", { name: /常态下限或单值/ }).count()) === 0,
     "no editable estimates for an unuploaded book",
   );
-  await openEditorTab(editor, "版本更新与文件");
+  await openEditorTab(editor, "世界书");
   await cancel.click();
-  await openEditorTab(editor, "进阶声明");
+  await openEditorTab(editor, "变量与 Token");
   assert((await normal.inputValue()) === "23", "cancelling replacement preserves the draft annotation");
   await normal.fill("");
 
@@ -329,7 +343,7 @@ export async function runAuthorReviseRejectedCheck(ctx, state) {
       `rejected submission rendered: ${bannerText}`,
     );
     const pendingEditor = page.getByRole("region", { name: "E2E Pending · 编辑项目", exact: true });
-    await openEditorTab(pendingEditor, "版本更新与文件");
+    await openEditorTab(pendingEditor, "世界书");
     const fileInputReady = () =>
       page.waitForFunction(() => {
         const input = document.querySelector('input[type="file"][accept*=".json"]');
@@ -352,7 +366,7 @@ export async function runAuthorReviseRejectedCheck(ctx, state) {
           mimeType: "application/json",
           buffer: Buffer.from(JSON.stringify({ entries: [{ uid: 2, key: ["revised"], content: "revised pending" }] })),
         })
-        .then(() => page.getByRole("button", { name: "保存世界书", exact: true }).click()),
+        .then(() => page.getByRole("button", { name: "保存草稿", exact: true }).click()),
     ]);
     assert(
       revisionResponse.status() === 201,
@@ -402,7 +416,7 @@ async function checkPendingMembership(page, collectionId, deletedId, api) {
   // Simulate the author deleting the second selection in another tab.
   const removed = await api(`/api/v1/collections/${deletedId}`, { method: "DELETE" }, tokens.author);
   assert(removed.response.ok, "second tab deleted the temporary collection");
-  await openEditorTab(editor, "作品资料");
+  await openEditorTab(editor, "基本资料");
   await editor.getByRole("textbox", { name: /卡片简介/ }).fill("资料与合集分开保存");
   const [refreshed] = await Promise.all([
     page.waitForResponse((r) => r.url().endsWith("/me/projects")),
@@ -732,6 +746,7 @@ async function checkWithdrawalWithExistingDraft(page, editor) {
   const button = (name) => page.getByRole("button", { name, exact: true });
   // Saved draft assets now run local check automatically; wait for the blocking finding to surface
   // so submitting routes to manual review instead of auto-publishing.
+  await openEditorTab(editor, "核对送审");
   await editor.getByRole("button", { name: /^预计转人工 / }).waitFor();
   await button("核对送审").click();
   await button("忽略阻断，提交人工审核").click();
@@ -745,6 +760,7 @@ async function checkWithdrawalWithExistingDraft(page, editor) {
   await openEditorTab(editor, "合集、记录与管理");
   const pending = editor.locator(".submission-item").first();
   const submittedAt = await pending.getByText(/^提交于 /).textContent();
+  await openEditorTab(editor, "核对送审");
   await editor.getByRole("button", { name: /^预计转人工 / }).waitFor();
   await button("核对送审").click();
   const replace = page.getByRole("dialog").filter({ has: button("忽略阻断并替换送审") });
@@ -755,10 +771,10 @@ async function checkWithdrawalWithExistingDraft(page, editor) {
   );
   await button("取消").click();
   await replace.waitFor({ state: "hidden" });
-  await openEditorTab(editor, "作品资料");
+  await openEditorTab(editor, "基本资料");
   const summary = editor.getByRole("textbox", { name: /卡片简介/ });
   await summary.fill("下一版未保存的简介");
-  await openEditorTab(editor, "版本更新与文件");
+  await openEditorTab(editor, "世界书");
   await editor.locator("#worldbook-file").setInputFiles({
     name: "next-draft.json",
     mimeType: "application/json",
@@ -785,7 +801,7 @@ async function checkWithdrawalWithExistingDraft(page, editor) {
   assert(withdrawal.ok() && refreshed.ok(), "previous submission withdrawn");
   await openEditorTab(editor, "合集、记录与管理");
   await editor.locator(".submission-item").first().getByText("已撤回", { exact: true }).waitFor();
-  await openEditorTab(editor, "作品资料");
+  await openEditorTab(editor, "基本资料");
   assert((await summary.inputValue()) === "下一版未保存的简介", "existing draft edits survive withdrawal");
   const [savedSummary, replacement] = await Promise.all([
     page.waitForResponse(
@@ -800,14 +816,14 @@ async function checkWithdrawalWithExistingDraft(page, editor) {
     "saving draft sends the modified summary together with pending files",
   );
   assert(replacement.url().endsWith(`/versions/${versionId}/files/worldbook`), "upload targets the existing draft");
-  await openEditorTab(editor, "版本更新与文件");
+  await openEditorTab(editor, "世界书");
+  await editor.getByRole("button", { name: /^管理已保存世界书/ }).click();
   const inventory = editor.getByRole("region", { name: "当前版本已保存条目" });
   await inventory.getByRole("button", { name: /草稿条目/ }).click();
   await button("确认删除条目").click();
   const next = inventory.getByRole("button", { name: /保留条目/ }).and(page.locator(":focus"));
   await next.waitFor();
-  // The report above the inventory can push a previously visible button below the viewport.
-  await editor.getByRole("heading", { name: "提交前本地自检", exact: true }).waitFor();
+  // The page may relayout after the inventory refresh; focus must remain on the next deletion action.
   assert(
     await next.evaluate((el) => {
       const { left, top, width, height } = el.getBoundingClientRect();

@@ -10,7 +10,6 @@ import {
 } from "@workshop/domain";
 import { clsx } from "clsx";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { Badge } from "../../../components/ui/badge";
 import { FieldError, FieldHint } from "../../../components/ui/field";
 import { Input } from "../../../components/ui/input";
@@ -54,7 +53,6 @@ export function TokenEstimateEditor({
   systemEstimate,
   previousEstimate,
   worldbookEntries,
-  wholeTarget,
   focusRequest,
   onFocusHandled,
   onChange,
@@ -65,7 +63,6 @@ export function TokenEstimateEditor({
   systemEstimate?: WorldbookTokenEstimate | null;
   previousEstimate?: AuthorTokenEstimateContract | null;
   worldbookEntries?: readonly WorldbookEntryTokenSummary[];
-  wholeTarget?: HTMLDivElement | null;
   focusRequest?: { nonce: number; issue: TokenEstimateIssue } | null;
   onFocusHandled?: (nonce: number) => void;
   onChange: (next: AuthorTokenEstimateForm) => void;
@@ -236,13 +233,7 @@ export function TokenEstimateEditor({
           </div>
         </div>
       ))}
-      {wholeTarget ? (
-        <div className="col-span-full">
-          <FieldHint>两项都不填就用系统估算；只填左边可记录单值。</FieldHint>
-          {tokenError ? <FieldError role="alert">{tokenError}</FieldError> : null}
-        </div>
-      ) : null}
-      {hasWholeEstimate && hasWorldbookEntries && !wholeTarget ? (
+      {hasWholeEstimate && hasWorldbookEntries ? (
         <div className="col-span-full">
           <FieldHint>要改为逐条微调，请先清空整包实测值。</FieldHint>
         </div>
@@ -256,9 +247,7 @@ export function TokenEstimateEditor({
         <FieldHint>已按条目标注，未填写的条目使用系统估算。清空条目标注后可填写整包实测值。</FieldHint>
       ) : (
         <FieldHint>
-          {wholeTarget
-            ? "整包实测值可在版本更新与文件填写。"
-            : "整包实测值可填一个数字或范围。两项都不填就使用系统估算：常态计默认开启的条目，最高计全部条目。"}
+          整包实测值可填一个数字或范围。两项都不填就使用系统估算：常态计默认开启的条目，最高计全部条目。
         </FieldHint>
       )}
       {merged && hasEntryValues ? (
@@ -276,7 +265,7 @@ export function TokenEstimateEditor({
         <SystemTokenEstimate estimate={systemEstimate} />
       )}
 
-      {wholeTarget && wholeFields ? createPortal(wholeFields, wholeTarget) : wholeFields}
+      {wholeFields}
 
       {hasWorldbookEntries && !hasWholeEstimate ? (
         <details
@@ -414,7 +403,7 @@ export function TokenEstimateEditor({
         </details>
       ) : null}
 
-      {tokenError && (!wholeTarget || hasEntryValues) ? (
+      {tokenError ? (
         <FieldError tabIndex={-1} data-metadata-error="" role="alert">
           {rejectedTotals
             ? `合并后最高上限 ${NUM_FMT.format(rejectedTotals.peak.max)} 低于常态上限 ${NUM_FMT.format(rejectedTotals.constant.max)}。${entrySearch.trim() ? "清除筛选可检查全部条目。" : ""}`

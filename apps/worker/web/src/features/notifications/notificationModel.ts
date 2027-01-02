@@ -304,7 +304,7 @@ export function presentNotification(
             ? "系统检查通过并已发布，前往「我的项目」可查看公开状态。"
             : "人工审核已通过并发布，前往「我的项目」可查看详情。",
         tone: "success",
-        action: { kind: "author_project", projectId, tab: "release" },
+        action: { kind: "author_project", projectId, tab: "check" },
         actionLabel: "前往我的项目",
       };
     }
@@ -316,7 +316,7 @@ export function presentNotification(
         title: `《${projectTitle}》${version}审核未通过`,
         body: reason ? `退回说明：${reason}` : "请前往「我的项目」查看审核说明并修改后重新提交。",
         tone: "warning",
-        action: { kind: "author_project", projectId, tab: "release" },
+        action: { kind: "author_project", projectId, tab: "check" },
         actionLabel: "去修改提交",
       };
     }

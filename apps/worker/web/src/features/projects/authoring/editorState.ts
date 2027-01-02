@@ -3,20 +3,25 @@ import { type ProjectForm, parseAuthorTokenEstimateForm } from "../projectMetada
 import type { LocalCheck } from "./checker";
 import type { useDraftAssetSelection } from "./useDraftAssetSelection";
 import type { usePendingCover } from "./usePendingImage";
-export type EditorTabId = "profile" | "release" | "visuals" | "advanced" | "manage";
+export type EditorTabId =
+  | "profile"
+  | "classification"
+  | "visuals"
+  | "worldbook"
+  | "regex"
+  | "start"
+  | "requirements"
+  | "advanced"
+  | "release"
+  | "check"
+  | "gallery"
+  | "manage";
 
-const PROFILE_KEYS: ReadonlyArray<keyof ProjectForm> = [
-  "title",
-  "summary",
-  "description",
-  "projectType",
-  "includedTypes",
-  "tags",
-  "discordThreadUrl",
-];
+const PROFILE_KEYS: ReadonlyArray<keyof ProjectForm> = ["title", "summary", "description", "discordThreadUrl"];
+const CLASSIFICATION_KEYS: ReadonlyArray<keyof ProjectForm> = ["projectType", "includedTypes", "tags"];
 const RELEASE_KEYS: ReadonlyArray<keyof ProjectForm> = ["versionLabel", "schemaVersion", "changelog"];
 const VISUALS_KEYS: ReadonlyArray<keyof ProjectForm> = ["coverPositionX", "coverPositionY", "coverZoom"];
-const ADVANCED_KEYS: ReadonlyArray<keyof ProjectForm> = ["requirements", "variableUsage", "authorTokenEstimate"];
+const ADVANCED_KEYS: ReadonlyArray<keyof ProjectForm> = ["variableUsage", "authorTokenEstimate"];
 
 function fieldsChanged(form: ProjectForm, saved: ProjectForm, keys: ReadonlyArray<keyof ProjectForm>): boolean {
   return keys.some((key) => JSON.stringify(form[key]) !== JSON.stringify(saved[key]));
@@ -45,7 +50,7 @@ export function resolveEditorDirtyState(input: {
     saved: input.saved,
     coverPending: input.coverPending,
     galleryPending: input.galleryPending,
-    filesPending: input.pendingFileLabels.length > 0,
+    pendingFileLabels: input.pendingFileLabels,
     membershipDirty: input.membershipDirty,
   });
   return { dirty, dirtyTabs };
@@ -56,7 +61,7 @@ function collectDirtyTabs(input: {
   saved: ProjectForm;
   coverPending: boolean;
   galleryPending: boolean;
-  filesPending: boolean;
+  pendingFileLabels: readonly string[];
   membershipDirty: boolean;
 }): {
   all: ReadonlySet<EditorTabId>;
@@ -65,11 +70,20 @@ function collectDirtyTabs(input: {
 } {
   const draft = new Set<EditorTabId>();
   if (fieldsChanged(input.form, input.saved, PROFILE_KEYS)) draft.add("profile");
-  if (input.filesPending || fieldsChanged(input.form, input.saved, RELEASE_KEYS)) draft.add("release");
+  if (fieldsChanged(input.form, input.saved, CLASSIFICATION_KEYS)) draft.add("classification");
+  if (fieldsChanged(input.form, input.saved, RELEASE_KEYS)) draft.add("release");
+  if (fieldsChanged(input.form, input.saved, ["requirements"])) draft.add("requirements");
+  for (const [kind, label] of [
+    ["worldbook", "世界书"],
+    ["regex", "正则"],
+    ["start", "开局设定"],
+  ] as const) {
+    if (input.pendingFileLabels.includes(label)) draft.add(kind);
+  }
   if (input.coverPending || fieldsChanged(input.form, input.saved, VISUALS_KEYS)) draft.add("visuals");
   if (fieldsChanged(input.form, input.saved, ADVANCED_KEYS)) draft.add("advanced");
   const all = new Set<EditorTabId>(draft);
-  if (input.galleryPending) all.add("visuals");
+  if (input.galleryPending) all.add("gallery");
   if (input.membershipDirty) all.add("manage");
   return { all, draft, livePending: input.galleryPending || input.membershipDirty };
 }
@@ -128,6 +142,8 @@ export function formatVersionBadge(label: string | null | undefined, fallback: s
 
 export function fieldToEditorTab(field: keyof ProjectForm | null): EditorTabId {
   if (!field) return "profile";
+  if (CLASSIFICATION_KEYS.includes(field)) return "classification";
+  if (field === "requirements") return "requirements";
   if (RELEASE_KEYS.includes(field)) return "release";
   if (VISUALS_KEYS.includes(field)) return "visuals";
   if (ADVANCED_KEYS.includes(field)) return "advanced";
@@ -199,7 +215,7 @@ export function resolveEditorSubtitle(input: {
   lock: EditorLockContext;
   draftVersionLabel: string;
 }): string {
-  if (input.activeTab === "manage") {
+  if (input.activeTab === "manage" || input.activeTab === "gallery") {
     return "本页设置操作后立即生效，与左侧草稿内容相互独立";
   }
   if (!input.lock.canAuthor) {
@@ -254,7 +270,7 @@ export function resolveEditorStatus(input: {
   if (input.metadataError) return { tone: "bg-danger", text: input.metadataError };
   if (input.metadataInvalid) return { tone: "bg-danger", text: "有待修正项" };
   if (input.draftDirtyCount > 0) {
-    return { tone: "bg-warning", text: `草稿未保存（${input.draftDirtyCount} 处）` };
+    return { tone: "bg-warning", text: `草稿有未保存项` };
   }
   if (input.livePending) {
     return {
@@ -294,14 +310,13 @@ export function resolveEditorCrop(cover: ReturnType<typeof usePendingCover>, for
 export function resolveTabBadge(
   id: EditorTabId,
   loading: boolean,
-  entryCount: number,
   advancedFilled: boolean,
   check?: LocalCheck | null,
 ): string | null {
-  if (id === "release") {
+  if (id === "check") {
     if (check && check.blockingFindings.length > 0) return `阻断 ${check.blockingFindings.length}`;
     if (check && check.advisoryFindings.length > 0) return `提示 ${check.advisoryFindings.length}`;
-    return loading ? "…" : `${entryCount} 条`;
+    return loading ? "…" : null;
   }
   if (id === "advanced") return advancedFilled ? "已填" : "选填";
   return null;

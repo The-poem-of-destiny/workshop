@@ -1,12 +1,10 @@
 import type { ProjectType } from "@workshop/domain";
-import type { ReactNode } from "react";
 import { AssetPicker, type AssetPickerSelection, type AssetPickerWrites } from "./AssetPicker";
-import { CheckPanel } from "./CheckPanel";
 import { CurrentVersionEntries, type useSavedEntries } from "./CurrentVersionEntries";
-import type { LocalCheck } from "./checker";
-import { EDITOR_CARD_CLASS, EDITOR_SCROLL_MARGIN_CLASS } from "./EditorWorkspaceChrome";
+import { EDITOR_SCROLL_MARGIN_CLASS, EditorSectionHeader } from "./EditorWorkspaceChrome";
 
 export function ProjectFilesSection({
+  kind,
   inventory,
   projectTitle,
   projectType,
@@ -15,16 +13,13 @@ export function ProjectFilesSection({
   frozen,
   readOnlyReason,
   dirty,
+  galleryPending,
   assets,
   writes,
-  check,
   checkPending = false,
-  tokenPreview,
   onDelete,
-  onOpenVariables,
-  onOpenReadiness,
-  onNotice,
 }: {
+  kind: "worldbook" | "regex" | "start";
   inventory: ReturnType<typeof useSavedEntries> | null;
   projectTitle: string;
   projectType: ProjectType | "";
@@ -33,38 +28,34 @@ export function ProjectFilesSection({
   frozen: boolean;
   readOnlyReason?: string | null;
   dirty: boolean;
+  galleryPending: boolean;
   assets: AssetPickerSelection;
   writes: AssetPickerWrites;
-  check: LocalCheck | null;
   checkPending?: boolean;
-  tokenPreview?: ReactNode;
   onDelete: (kind: "worldbook" | "regex" | "start", key: string) => Promise<void>;
-  onOpenVariables: () => void;
-  onOpenReadiness?: () => void;
-  onNotice: (message: string) => void;
 }) {
+  const title = { worldbook: "世界书", regex: "正则", start: "开局设定" }[kind];
   return (
-    <div id="editor-sec-files" tabIndex={-1} className={`flex flex-col gap-5 ${EDITOR_SCROLL_MARGIN_CLASS}`}>
+    <div id={`editor-sec-${kind}`} tabIndex={-1} className={`flex flex-col gap-3 ${EDITOR_SCROLL_MARGIN_CLASS}`}>
+      <EditorSectionHeader title={title} />
       {!frozen && inventory ? (
-        <section className={EDITOR_CARD_CLASS}>
-          <div className="flex flex-col gap-1">
-            <h3 className="m-0 text-[15px] font-semibold text-ink">内容文件与本地预检</h3>
-            <p className="m-0 text-xs text-muted">自检包含新选文件和草稿中保留的文件。保存后只替换同类文件。</p>
-          </div>
+        <section className="flex flex-col gap-3">
           <AssetPicker
+            kind={kind}
             assets={assets}
             writes={writes}
             projectTitle={projectTitle}
             projectType={projectType}
             metadataUnsaved={metadataUnsaved}
             savedWorldbook={inventory.verifiedFiles?.worldbook}
+            savedRegex={inventory.verifiedFiles?.regex}
+            savedStart={inventory.verifiedFiles?.start}
             savedRegexCount={inventory.entries.filter((entry) => entry.kind === "regex").length}
             busy={busy || frozen}
           />
-          {tokenPreview}
         </section>
       ) : frozen && readOnlyReason ? (
-        <section className={EDITOR_CARD_CLASS}>
+        <section className="flex flex-col gap-3">
           <div className="flex flex-col gap-1">
             <h3 className="m-0 text-[15px] font-semibold text-ink">内容文件（当前只读）</h3>
             <p className="m-0 text-xs leading-[1.6] text-muted">{readOnlyReason}</p>
@@ -72,23 +63,16 @@ export function ProjectFilesSection({
         </section>
       ) : null}
 
-      {check ? (
-        <CheckPanel
-          check={check}
-          onOpenVariables={onOpenVariables}
-          onOpenReadiness={onOpenReadiness}
-          onNotice={onNotice}
-        />
-      ) : null}
-
       {inventory ? (
         <CurrentVersionEntries
+          kind={kind}
           inventory={inventory}
           metadataUnsaved={metadataUnsaved}
           busy={busy}
           checkPending={checkPending}
           frozen={frozen}
           dirty={dirty}
+          galleryPending={galleryPending}
           onDelete={onDelete}
         />
       ) : null}

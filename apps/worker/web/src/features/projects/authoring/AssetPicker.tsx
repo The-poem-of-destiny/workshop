@@ -5,7 +5,7 @@ import {
   type WorldbookFormatContext,
 } from "@workshop/domain";
 import { clsx } from "clsx";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, FileJson } from "lucide-react";
 import { type ReactNode, useMemo, useReducer, useRef, useState } from "react";
 import { FieldError } from "../../../components/ui/field";
 import { Input } from "../../../components/ui/input";
@@ -13,6 +13,8 @@ import { keyedItems } from "../../../lib/keyedItems";
 import {
   editCharacterPage,
   formatBytes,
+  previewRegexEntries,
+  previewStartEntries,
   previewWorldbookEntries,
   type RegexAsset,
   type StartAsset,
@@ -34,18 +36,6 @@ const SECONDARY_BTN_CLASS =
 const GHOST_DANGER_BTN_CLASS =
   "inline-flex h-8 shrink-0 items-center justify-center rounded-md px-2 text-xs text-dim transition-colors hover:text-danger disabled:opacity-45";
 
-function StatusBadge({ uploaded }: { uploaded: boolean }) {
-  return uploaded ? (
-    <span className="shrink-0 rounded-full border border-[rgba(121,201,133,0.34)] bg-[rgba(121,201,133,0.12)] px-2 py-0.5 text-[11px] font-medium text-[#79c985]">
-      已保存
-    </span>
-  ) : (
-    <span className="shrink-0 rounded-full border border-accent-border bg-accent-soft px-2 py-0.5 text-[11px] font-medium text-accent-strong">
-      待保存
-    </span>
-  );
-}
-
 function AssetRowShell({
   inputId,
   title,
@@ -59,7 +49,6 @@ function AssetRowShell({
   hasFile,
   uploaded,
   summary,
-  detailsToggle,
   removeLabel,
   restoreTitle = "撤销选择，恢复当前草稿原内容",
   onRemove,
@@ -80,11 +69,10 @@ function AssetRowShell({
   hasFile: boolean;
   uploaded: boolean;
   summary: ReactNode;
-  detailsToggle?: { expanded: boolean; label: string; toggle: () => void };
   removeLabel: string;
   restoreTitle?: string;
   onRemove: () => void;
-  onSave: () => void;
+  onSave?: () => void;
   alerts?: ReactNode;
   details?: ReactNode;
   onFiles: (files: FileList) => void;
@@ -112,10 +100,7 @@ function AssetRowShell({
         setDragActive(false);
         if (!disabled && event.dataTransfer.files.length > 0) onFiles(event.dataTransfer.files);
       }}
-      className={clsx(
-        "flex min-w-0 flex-col gap-3 rounded-lg border p-3.5 transition-colors sm:px-4",
-        dragActive ? "border-accent bg-accent-soft" : "border-white/[0.09] bg-surface-muted",
-      )}
+      className="flex min-w-0 flex-col gap-2.5"
     >
       <input
         ref={inputRef}
@@ -134,41 +119,30 @@ function AssetRowShell({
         }}
       />
 
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="min-w-0 flex-1 space-y-1">
-          <div className="flex flex-wrap items-center gap-2">
-            <strong id={`${inputId}-heading`} className="text-[13px] font-semibold text-ink">
-              {title}
-            </strong>
-            <span className="text-xs text-dim">{spec}</span>
-            {hasFile ? <StatusBadge uploaded={uploaded} /> : null}
-          </div>
-          <div className="min-w-0 text-xs text-muted">
-            {hasFile ? summary : <span className="text-dim">{hint}</span>}
-          </div>
+      <div
+        className={clsx(
+          "flex min-w-0 items-center gap-2 rounded-lg border p-2.5 transition-colors sm:gap-3 sm:px-3",
+          dragActive ? "border-accent bg-accent-soft" : "border-border bg-surface-muted",
+        )}
+      >
+        <strong id={`${inputId}-heading`} className="sr-only">
+          {title}
+        </strong>
+        <FileJson aria-hidden="true" className="h-5 w-5 shrink-0 text-accent-strong" />
+        <div className="min-w-0 flex-1 text-xs text-muted">
+          {hasFile ? summary : <span className="text-dim">{hint}</span>}
+          {!hasFile && <span className="sr-only">{spec}</span>}
+          {hasFile && uploaded ? <span className="text-xs text-[#79c985]">已保存</span> : null}
         </div>
-
-        <div className="flex shrink-0 flex-wrap items-center gap-2">
-          {hasFile && !uploaded ? (
+        <div className="flex shrink-0 flex-wrap items-center gap-1">
+          {hasFile && !uploaded && onSave ? (
             <button type="button" onClick={onSave} disabled={disabled || saveDisabled} className={PRIMARY_BTN_CLASS}>
               {saving ? "保存中…" : `保存${title}`}
             </button>
           ) : null}
-          {!hasFile || uploaded || multiple ? (
-            <button type="button" disabled={disabled} onClick={openPicker} className={PICKER_BTN_CLASS}>
-              {!hasFile ? `选择${title} JSON` : multiple ? (uploaded ? "追加文件" : "+ 追加") : "重新选择"}
-            </button>
-          ) : null}
-          {detailsToggle ? (
-            <button
-              type="button"
-              aria-expanded={detailsToggle.expanded}
-              onClick={detailsToggle.toggle}
-              className={SECONDARY_BTN_CLASS}
-            >
-              {detailsToggle.label}
-            </button>
-          ) : null}
+          <button type="button" disabled={disabled} onClick={openPicker} className={PICKER_BTN_CLASS}>
+            {!hasFile ? `选择${title} JSON` : multiple ? "+ 追加待传" : "重新选择"}
+          </button>
           {hasFile ? (
             <button
               type="button"
@@ -186,7 +160,7 @@ function AssetRowShell({
 
       {alerts}
 
-      {details ? <div className="space-y-3 border-t border-white/[0.08] pt-3">{details}</div> : null}
+      {details ? <div className="mt-1 space-y-2.5">{details}</div> : null}
     </section>
   );
 }
@@ -200,6 +174,7 @@ function WorldbookPickerRow({
   metadataUnsaved,
   busy,
   saving,
+  inlineSave,
   savedWorldbook,
   savedWorldbookContext,
   onEditWorldbook,
@@ -215,6 +190,7 @@ function WorldbookPickerRow({
   metadataUnsaved: boolean;
   busy: boolean;
   saving: boolean;
+  inlineSave: boolean;
   savedWorldbook: unknown;
   savedWorldbookContext: WorldbookFormatContext;
   onEditWorldbook: (asset: WorldbookAsset) => void;
@@ -222,7 +198,7 @@ function WorldbookPickerRow({
   onRemoveWorldbook: () => void;
   onUploadWorldbook: () => void;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [query, setQuery] = useState("");
 
   const pending = worldbook && !worldbookUploaded ? worldbook : null;
   const source = pending?.raw ?? savedWorldbook;
@@ -244,15 +220,15 @@ function WorldbookPickerRow({
         return {
           entry,
           formattedName,
-          changed: entry.rawName !== formattedName,
           characterPage: stripWorldbookCharacterPage(formattedName) !== formattedName,
         };
       }),
     [entries, projectTitle, projectType, previousTitle, previousType],
   );
-  const changedCount = formattedEntries.filter((item) => item.changed).length;
   const hasEntries = entries.length > 0;
-  if (!hasEntries && expanded) setExpanded(false);
+  const visibleEntries = formattedEntries.filter(({ entry, formattedName }) =>
+    `${entry.rawName} ${formattedName}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
+  );
 
   return (
     <AssetRowShell
@@ -272,64 +248,56 @@ function WorldbookPickerRow({
       onFiles={onPickWorldbook}
       summary={
         worldbook ? (
-          <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
-            <strong className="max-w-full truncate font-medium text-ink" title={worldbook.file.name}>
+          <div className="min-w-0">
+            <strong className="block truncate text-sm font-semibold text-ink" title={worldbook.file.name}>
               {worldbook.file.name}
             </strong>
-            <span>·</span>
-            <span className="font-medium text-accent-strong">{worldbook.entries.length} 条</span>
-            <span>·</span>
-            <span>{formatBytes(worldbook.file.size)}</span>
-            {hasEntries ? (
-              <>
-                <span>·</span>
-                <span>{changedCount > 0 ? `${changedCount} 条将自动格式化` : "已全部符合命名规范"}</span>
-              </>
-            ) : null}
+            <span className="text-xs text-dim">
+              {formatBytes(worldbook.file.size)} · {worldbook.entries.length} 条
+            </span>
           </div>
         ) : null
       }
-      onSave={onUploadWorldbook}
+      onSave={inlineSave ? onUploadWorldbook : undefined}
       onRemove={onRemoveWorldbook}
       removeLabel={`${worldbookUploaded ? "清除" : "撤销"} ${worldbook?.file.name ?? ""}`}
-      detailsToggle={
-        hasEntries
-          ? {
-              expanded,
-              label: expanded ? "收起明细" : `查看明细 (${entries.length})`,
-              toggle: () => setExpanded((value) => !value),
-            }
-          : undefined
-      }
       alerts={
         <>
           {worldbookError ? <FieldError role="alert">{worldbookError}</FieldError> : null}
           {worldbook && worldbook.entries.length === 0 ? (
             <FieldError role="alert">没有识别到条目，请检查 JSON 结构。</FieldError>
           ) : null}
-          {hasEntries ? (
-            <p className="m-0 text-xs leading-relaxed text-muted">
-              普通条目未指定分类时沿用项目主分类，未指定组名时用项目标题；已写好的有效分类和组名会保留。「查看明细」可核对名称及设置角色页。
+          {pending ? (
+            <p className="m-0 text-xs text-warning">
+              {savedEntries.length > 0
+                ? `本次保存将用 ${entries.length} 条新内容替换草稿中原有 ${savedEntries.length} 条。`
+                : `本次保存将添加 ${entries.length} 条世界书内容。`}
             </p>
           ) : null}
           {hasEntries && metadataUnsaved ? (
             <p className="m-0 rounded-md border border-warning/35 bg-warning/10 px-3 py-2 text-xs leading-relaxed text-warning">
-              当前表单中的标题或主要分类尚未保存；保存世界书或点击顶栏「保存草稿」后，服务端将按已保存的标题与主要分类同步写入最终条目名。
+              标题或主要分类尚未保存；保存草稿时会同步更新采用默认分组的条目名称。
             </p>
           ) : null}
         </>
       }
       details={
-        hasEntries && expanded ? (
+        hasEntries ? (
           <>
-            <div className="space-y-1.5 rounded-md border border-white/[0.08] bg-surface px-3 py-2.5 text-xs">
-              <p className="m-0 text-muted">
-                <strong className="text-ink">名称预览</strong> · {changedCount} 条将自动格式化 ·{" "}
-                {formattedEntries.length - changedCount} 条已符合规范
-              </p>
+            <div className="space-y-2 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <strong className="shrink-0 text-sm text-ink">条目明细（{entries.length} 条）</strong>
+                <Input
+                  type="search"
+                  value={query}
+                  onChange={(event) => setQuery(event.target.value)}
+                  placeholder="搜索条目名称"
+                  aria-label="搜索世界书条目"
+                  className="h-8 min-w-0 w-36 sm:w-52"
+                />
+              </div>
               <p className="m-0 leading-relaxed text-muted">
-                勾选「角色页」为对应条目添加
-                [角色页]。适配角色管理器：只要有一个标记，就请标全本作品需要独立成页的角色；不标则沿用旧规则。
+                每个角色只勾选一个主条目；开始标记后，请标全本作品的角色主条目。不标则沿用旧规则。
               </p>
               <details className="text-muted">
                 <summary className="cursor-pointer text-accent-strong">条目如何分组？</summary>
@@ -342,42 +310,35 @@ function WorldbookPickerRow({
                 </p>
               </details>
             </div>
-            <ul className="m-0 flex max-h-[300px] list-none flex-col gap-2 overflow-y-auto p-0 pr-1">
-              {formattedEntries.map(({ entry, formattedName, changed, characterPage }) => {
+            <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-4 border-y border-border bg-surface-muted px-2 py-1.5 text-[11px] text-muted">
+              <span>安装后名称 / 原名称</span>
+              <span>角色页</span>
+            </div>
+            {visibleEntries.length === 0 ? <p className="text-muted text-xs">没有匹配的条目。</p> : null}
+            <ul className="m-0 flex list-none flex-col divide-y divide-border p-0">
+              {visibleEntries.map(({ entry, formattedName, characterPage }) => {
                 return (
                   <li
                     key={entry.entryKey}
-                    className="space-y-1.5 rounded-md border border-white/[0.08] bg-surface px-3 py-2.5"
+                    className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-0.5 px-1 py-2.5 sm:px-3"
                   >
                     <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                      <strong className="min-w-0 flex-1 break-all text-xs font-medium text-ink" title={formattedName}>
+                      <strong
+                        className="min-w-0 flex-1 break-all text-[13px] font-medium text-ink"
+                        title={formattedName}
+                      >
                         {formattedName}
                       </strong>
-                      <span
-                        className={clsx(
-                          "shrink-0 rounded-full border px-2 py-0.5 text-[11px]",
-                          changed
-                            ? "border-accent-border text-accent-strong"
-                            : "border-[rgba(121,201,133,0.34)] text-[#79c985]",
-                        )}
-                      >
-                        {changed ? "将格式化" : "已符合规范"}
-                      </span>
-                      <span
-                        className={clsx(
-                          "shrink-0 rounded-full border px-2 py-0.5 text-[11px]",
-                          entry.enabled ? "border-white/[0.14] text-muted" : "border-white/[0.1] text-dim",
-                        )}
-                      >
-                        {entry.enabled ? "启用" : "停用"}
-                      </span>
+                      {!entry.enabled ? (
+                        <span className="rounded-full border border-border px-1.5 text-[10px] text-dim">停用</span>
+                      ) : null}
                       {entry.hasEjs ? (
                         <span className="shrink-0 rounded-full border border-white/[0.14] px-2 py-0.5 text-[11px] text-muted">
                           含 EJS
                         </span>
                       ) : null}
                     </div>
-                    <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs text-ink">
+                    <label className="row-span-3 inline-flex cursor-pointer items-center gap-1.5 text-xs text-ink">
                       <input
                         type="checkbox"
                         aria-label={`角色页：${entry.rawName || entry.name}`}
@@ -397,18 +358,16 @@ function WorldbookPickerRow({
                       />
                       角色页
                     </label>
-                    {changed ? (
-                      <div className="space-y-0.5 break-all text-xs text-dim">
-                        <div>原名称：{entry.rawName || "（空名称）"}</div>
-                      </div>
-                    ) : null}
-                    <div className="break-words text-xs text-muted">
-                      关键词：{entry.keys.length > 0 ? entry.keys.join("、") : "无"} · 位置：{entry.position} · 顺序{" "}
-                      {entry.order} · 深度 {entry.depth} · {entry.contentChars} 字
+                    <div className="col-start-1 break-all text-[11px] text-muted">
+                      原名：{entry.rawName || "（空名称）"}
                     </div>
-                    {entry.secondaryKeys.length > 0 ? (
-                      <div className="break-words text-xs text-muted">次关键词：{entry.secondaryKeys.join("、")}</div>
-                    ) : null}
+                    <div className="col-start-1 break-words text-[11px] text-muted">
+                      {entry.contentChars} 字{entry.keys.length ? ` · 关键词：${entry.keys.join("、")}` : ""}
+                      {entry.secondaryKeys.length ? ` · 次关键词：${entry.secondaryKeys.join("、")}` : ""}
+                      {entry.position !== "未指定" ? ` · ${entry.position}` : ""}
+                      {entry.order !== 0 ? ` · 顺序 ${entry.order}` : ""}
+                      {entry.depth !== 4 ? ` · 深度 ${entry.depth}` : ""}
+                    </div>
                   </li>
                 );
               })}
@@ -425,6 +384,8 @@ function RegexPickerRow({
   regexError,
   regexUploaded,
   savedRegexCount,
+  savedRegex,
+  inlineSave,
   busy,
   saving,
   onPickRegex,
@@ -437,6 +398,8 @@ function RegexPickerRow({
   regexError: string | null;
   regexUploaded: boolean;
   savedRegexCount: number;
+  savedRegex: unknown;
+  inlineSave: boolean;
   busy: boolean;
   saving: boolean;
   onPickRegex: (files: FileList) => void;
@@ -446,9 +409,9 @@ function RegexPickerRow({
   onUploadRegex: () => void;
 }) {
   const [view, dispatch] = useReducer(regexView, initialRegexView);
-  const { expanded, query, visibleLimit } = view;
+  const { query, visibleLimit } = view;
   // Keep the file input mounted so clearing a selection does not remount the picker.
-  if (!regexAssets.length && view !== initialRegexView) dispatch({ type: "reset" });
+  const savedEntries = useMemo(() => previewRegexEntries(savedRegex), [savedRegex]);
 
   const regexCount = useMemo(
     () => regexAssets.reduce((total, asset) => total + asset.entries.length, 0),
@@ -456,17 +419,27 @@ function RegexPickerRow({
   );
   const totalBytes = useMemo(() => regexAssets.reduce((total, asset) => total + asset.file.size, 0), [regexAssets]);
 
-  const indexedAssets = useMemo(() => matchingRegexFiles(regexAssets, query), [regexAssets, query]);
+  const shownAssets = regexUploaded && savedRegex !== undefined ? [] : regexAssets;
+  const indexedAssets = useMemo(() => matchingRegexFiles(shownAssets, query), [shownAssets, query]);
+  const normalizedQuery = query.trim().toLocaleLowerCase();
+  const filteredSaved = savedEntries.filter((entry) => entry.scriptName.toLocaleLowerCase().includes(normalizedQuery));
   const visibleAssets = indexedAssets.slice(0, visibleLimit);
   const singleFile = regexAssets.length === 1 ? regexAssets[0] : null;
-  const replaceNotice = !regexUploaded ? regexReplacementNotice(savedRegexCount, regexCount) : null;
+  const replaceNotice =
+    !regexUploaded && regexCount > 0
+      ? (regexReplacementNotice(savedRegexCount, regexCount) ?? `本次保存将添加 ${regexCount} 条正则。`)
+      : null;
 
   return (
     <AssetRowShell
       inputId="regex-file"
       title="正则"
       spec="可一次选择多个 JSON 文件"
-      hint="点击选择或批量拖入多个 JSON 文件 · 保存时自动合并为一份 JSON 数组"
+      hint={
+        savedEntries.length
+          ? `当前草稿已保存 ${savedEntries.length} 条正则`
+          : "点击选择或批量拖入多个 JSON 文件 · 保存时自动合并为一份 JSON 数组"
+      }
       accept=".json,application/json,text/plain"
       multiple
       disabled={busy}
@@ -477,36 +450,20 @@ function RegexPickerRow({
       onFiles={onPickRegex}
       summary={
         regexAssets.length > 0 ? (
-          <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
-            {singleFile ? (
-              <strong className="max-w-full truncate font-medium text-ink" title={singleFile.file.name}>
-                {singleFile.file.name}
-              </strong>
-            ) : (
-              <strong className="font-medium text-ink">已选 {regexAssets.length} 个文件</strong>
-            )}
-            <span>·</span>
-            <span className="font-medium text-accent-strong">共 {regexCount} 条正则</span>
-            <span>·</span>
-            <span>{formatBytes(totalBytes)}</span>
-            {regexAssets.length > 1 ? (
-              <>
-                <span>·</span>
-                <span>保存时自动合并</span>
-              </>
-            ) : null}
+          <div className="min-w-0">
+            <strong className="block truncate text-sm font-semibold text-ink" title={singleFile?.file.name}>
+              {singleFile?.file.name ?? `已选 ${regexAssets.length} 个文件`}
+            </strong>
+            <span className="text-xs text-dim">
+              {formatBytes(totalBytes)} · {regexCount} 条{regexAssets.length > 1 ? "（合并保存）" : ""}
+            </span>
           </div>
         ) : null
       }
-      onSave={onUploadRegex}
+      onSave={inlineSave ? onUploadRegex : undefined}
       onRemove={onClearAllRegex}
       removeLabel={regexUploaded ? "清除已选正则预览" : "清空已选正则"}
       restoreTitle="清空已选正则，恢复当前草稿原内容"
-      detailsToggle={{
-        expanded,
-        label: expanded ? "收起清单" : `管理文件 (${regexAssets.length})`,
-        toggle: () => dispatch({ type: "toggle" }),
-      }}
       alerts={
         regexError || replaceNotice ? (
           <div className="flex flex-col gap-2">
@@ -531,10 +488,10 @@ function RegexPickerRow({
         ) : null
       }
       details={
-        regexAssets.length > 0 && expanded ? (
+        shownAssets.length > 0 ? (
           <>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              {regexAssets.length > 5 || query.length > 0 ? (
+              {regexAssets.length > 1 || regexCount > 5 || query.length > 0 ? (
                 <Input
                   type="search"
                   value={query}
@@ -549,20 +506,10 @@ function RegexPickerRow({
                 </span>
               )}
               <div className="flex items-center gap-2 text-xs text-muted">
-                {regexAssets.length > 5 || query.length > 0 ? (
+                {regexAssets.length > 1 || regexCount > 5 || query.length > 0 ? (
                   <span>
                     匹配 {indexedAssets.length} / {regexAssets.length} 个文件
                   </span>
-                ) : null}
-                {regexAssets.length > 1 ? (
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={onClearAllRegex}
-                    className="rounded-md border border-danger-border bg-danger-soft px-2.5 py-1 text-xs text-danger transition-opacity hover:opacity-90 disabled:opacity-45"
-                  >
-                    清空全部
-                  </button>
                 ) : null}
               </div>
             </div>
@@ -572,11 +519,11 @@ function RegexPickerRow({
                 没有匹配的正则文件。
               </p>
             ) : (
-              <ul className="m-0 flex max-h-[300px] list-none flex-col gap-1.5 overflow-y-auto p-0 pr-1">
+              <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
                 {visibleAssets.map(({ asset, index }) => (
                   <li key={fileKey(asset.file)} className="rounded-md border border-white/[0.08] bg-surface px-3 py-2">
                     <div className="flex items-start justify-between gap-2">
-                      <details className="group min-w-0 flex-1">
+                      <details open className="group min-w-0 flex-1">
                         <summary className="flex cursor-pointer list-none items-center gap-2 text-xs text-ink [&::-webkit-details-marker]:hidden">
                           <ChevronRight
                             className="h-3.5 w-3.5 shrink-0 text-dim transition-transform group-open:rotate-90"
@@ -629,6 +576,33 @@ function RegexPickerRow({
               </ul>
             )}
           </>
+        ) : savedEntries.length > 0 ? (
+          <div className="space-y-2 text-xs">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <strong className="text-sm text-ink">条目明细（{savedEntries.length} 条）</strong>
+              <Input
+                type="search"
+                value={query}
+                onChange={(event) => dispatch({ type: "search", query: event.target.value })}
+                aria-label="搜索正则条目"
+                placeholder="搜索正则名称"
+                className="h-8 w-full sm:w-52"
+              />
+            </div>
+            {filteredSaved.length === 0 ? <p className="text-muted text-xs">没有匹配的条目。</p> : null}
+            <ul className="m-0 flex list-none flex-col divide-y divide-border p-0">
+              {keyedItems(filteredSaved).map(({ item: entry, key }) => (
+                <li key={key} className="space-y-1 px-3 py-2.5">
+                  <strong className="break-all text-ink">
+                    {entry.scriptName}
+                    {entry.disabled ? " · 停用" : ""}
+                  </strong>
+                  <div className="break-all text-muted">匹配规则：{entry.findRegex}</div>
+                  <div className="text-muted">替换内容 {entry.replaceChars} 字</div>
+                </li>
+              ))}
+            </ul>
+          </div>
         ) : null
       }
     />
@@ -639,6 +613,8 @@ function StartPickerRow({
   startAsset,
   startError,
   startUploaded,
+  savedStart,
+  inlineSave,
   busy,
   saving,
   onPickStart,
@@ -648,22 +624,23 @@ function StartPickerRow({
   startAsset: StartAsset | null;
   startError: string | null;
   startUploaded: boolean;
+  savedStart: unknown;
+  inlineSave: boolean;
   busy: boolean;
   saving: boolean;
   onPickStart: (files: FileList) => void;
   onRemoveStart: () => void;
   onUploadStart: () => void;
 }) {
-  const [expanded, setExpanded] = useState(false);
-
-  if (!startAsset && expanded) setExpanded(false);
+  const savedEntries = useMemo(() => previewStartEntries(savedStart), [savedStart]);
+  const entries = startAsset && (!startUploaded || savedStart === undefined) ? startAsset.entries : savedEntries;
 
   return (
     <AssetRowShell
       inputId="start-file"
       title="开局设定"
       spec="自定义开局 JSON 包"
-      hint="点击选择或将开局包拖到此处 · 自动附上 [工坊] 包名前缀并绑定项目标识"
+      hint={savedEntries.length ? `当前草稿已保存 ${savedEntries.length} 项开局设定` : "点击选择或将开局包拖到此处"}
       accept=".json,application/json,text/plain"
       disabled={busy}
       saving={saving}
@@ -672,43 +649,42 @@ function StartPickerRow({
       onFiles={onPickStart}
       summary={
         startAsset ? (
-          <div className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
-            <strong className="max-w-full truncate font-medium text-ink" title={startAsset.file.name}>
+          <div className="min-w-0">
+            <strong className="block truncate text-sm font-semibold text-ink" title={startAsset.file.name}>
               {startAsset.file.name}
             </strong>
-            <span>·</span>
-            <span className="font-medium text-accent-strong">{startAsset.entries.length} 项</span>
-            <span>·</span>
-            <span>{formatBytes(startAsset.file.size)}</span>
-            <span>·</span>
-            <span className="max-w-full truncate" title={startAsset.packName}>
-              包名：{startAsset.packName}
+            <span className="text-xs text-dim">
+              {formatBytes(startAsset.file.size)} · {startAsset.entries.length} 项
             </span>
           </div>
         ) : null
       }
-      onSave={onUploadStart}
+      onSave={inlineSave ? onUploadStart : undefined}
       onRemove={onRemoveStart}
       removeLabel={`${startUploaded ? "清除" : "撤销"} ${startAsset?.file.name ?? ""}`}
-      detailsToggle={
-        startAsset
-          ? {
-              expanded,
-              label: expanded ? "收起明细" : `查看明细 (${startAsset.entries.length})`,
-              toggle: () => setExpanded((value) => !value),
-            }
-          : undefined
-      }
-      alerts={startError ? <FieldError role="alert">{startError}</FieldError> : null}
-      details={
-        startAsset && expanded ? (
-          <>
-            <p className="m-0 rounded-md border border-white/[0.08] bg-surface px-3 py-2 text-xs text-muted">
-              保存后包名：<strong className="text-ink">{startAsset.packName}</strong> · 适配参考{" "}
-              {startAsset.officialContentVersion}
+      alerts={
+        <>
+          {startError ? <FieldError role="alert">{startError}</FieldError> : null}
+          {startAsset && !startUploaded ? (
+            <p className="m-0 text-xs text-warning">
+              {savedEntries.length > 0
+                ? `本次保存将用 ${entries.length} 项新内容替换草稿中原有 ${savedEntries.length} 项。`
+                : `本次保存将添加 ${entries.length} 项开局设定。`}
             </p>
-            <ul className="m-0 flex max-h-[280px] list-none flex-col gap-1.5 overflow-y-auto p-0 pr-1">
-              {startAsset.entries.map((entry) => (
+          ) : null}
+        </>
+      }
+      details={
+        entries.length > 0 ? (
+          <>
+            <strong className="text-sm text-ink">条目明细（{entries.length} 项）</strong>
+            {startAsset ? (
+              <p className="m-0 text-xs text-muted">
+                保存后包名：{startAsset.packName} · 适配参考 {startAsset.officialContentVersion}
+              </p>
+            ) : null}
+            <ul className="m-0 flex list-none flex-col divide-y divide-border p-0">
+              {entries.map((entry) => (
                 <li key={entry.key} className="space-y-1 rounded-md border border-white/[0.08] bg-surface px-3 py-2">
                   <div className="flex flex-wrap items-center gap-1.5 text-xs">
                     <strong className="break-all font-medium text-ink">{entry.name}</strong>
@@ -776,6 +752,9 @@ export function AssetPicker({
   projectType,
   metadataUnsaved,
   savedWorldbook,
+  savedRegex,
+  savedStart,
+  kind,
   savedRegexCount = 0,
   busy,
 }: {
@@ -785,50 +764,64 @@ export function AssetPicker({
   projectType: ProjectType | "";
   metadataUnsaved: boolean;
   savedWorldbook?: unknown;
+  savedRegex?: unknown;
+  savedStart?: unknown;
+  kind?: "worldbook" | "regex" | "start";
   savedRegexCount?: number;
   busy: boolean;
 }) {
   return (
     <div className="flex flex-col gap-3">
-      <WorldbookPickerRow
-        worldbook={assets.worldbook}
-        worldbookError={assets.worldbookError}
-        worldbookUploaded={assets.worldbookUploaded}
-        projectTitle={projectTitle}
-        projectType={projectType}
-        metadataUnsaved={metadataUnsaved}
-        busy={busy}
-        saving={writes.savingAsset === "worldbook"}
-        savedWorldbook={savedWorldbook}
-        savedWorldbookContext={assets.savedWorldbookContext}
-        onEditWorldbook={assets.editWorldbook}
-        onPickWorldbook={assets.pickWorldbook}
-        onRemoveWorldbook={assets.removeWorldbook}
-        onUploadWorldbook={() => void writes.uploadWorldbook()}
-      />
-      <RegexPickerRow
-        regexAssets={assets.regexAssets}
-        regexError={assets.regexError}
-        regexUploaded={assets.regexUploaded}
-        savedRegexCount={savedRegexCount}
-        busy={busy}
-        saving={writes.savingAsset === "regex"}
-        onPickRegex={assets.pickRegex}
-        onRemoveRegex={assets.removeRegex}
-        onClearAllRegex={assets.clearAllRegex}
-        onDismissRegexError={assets.dismissRegexError}
-        onUploadRegex={() => void writes.uploadRegex()}
-      />
-      <StartPickerRow
-        startAsset={assets.startAsset}
-        startError={assets.startError}
-        startUploaded={assets.startUploaded}
-        busy={busy}
-        saving={writes.savingAsset === "start"}
-        onPickStart={assets.pickStart}
-        onRemoveStart={assets.removeStart}
-        onUploadStart={() => void writes.uploadStart()}
-      />
+      {!kind || kind === "worldbook" ? (
+        <WorldbookPickerRow
+          inlineSave={!kind}
+          worldbook={assets.worldbook}
+          worldbookError={assets.worldbookError}
+          worldbookUploaded={assets.worldbookUploaded}
+          projectTitle={projectTitle}
+          projectType={projectType}
+          metadataUnsaved={metadataUnsaved}
+          busy={busy}
+          saving={writes.savingAsset === "worldbook"}
+          savedWorldbook={savedWorldbook}
+          savedWorldbookContext={assets.savedWorldbookContext}
+          onEditWorldbook={assets.editWorldbook}
+          onPickWorldbook={assets.pickWorldbook}
+          onRemoveWorldbook={assets.removeWorldbook}
+          onUploadWorldbook={() => void writes.uploadWorldbook()}
+        />
+      ) : null}
+      {!kind || kind === "regex" ? (
+        <RegexPickerRow
+          inlineSave={!kind}
+          savedRegex={savedRegex}
+          regexAssets={assets.regexAssets}
+          regexError={assets.regexError}
+          regexUploaded={assets.regexUploaded}
+          savedRegexCount={savedRegexCount}
+          busy={busy}
+          saving={writes.savingAsset === "regex"}
+          onPickRegex={assets.pickRegex}
+          onRemoveRegex={assets.removeRegex}
+          onClearAllRegex={assets.clearAllRegex}
+          onDismissRegexError={assets.dismissRegexError}
+          onUploadRegex={() => void writes.uploadRegex()}
+        />
+      ) : null}
+      {!kind || kind === "start" ? (
+        <StartPickerRow
+          inlineSave={!kind}
+          savedStart={savedStart}
+          startAsset={assets.startAsset}
+          startError={assets.startError}
+          startUploaded={assets.startUploaded}
+          busy={busy}
+          saving={writes.savingAsset === "start"}
+          onPickStart={assets.pickStart}
+          onRemoveStart={assets.removeStart}
+          onUploadStart={() => void writes.uploadStart()}
+        />
+      ) : null}
     </div>
   );
 }

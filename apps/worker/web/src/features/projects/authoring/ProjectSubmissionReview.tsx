@@ -1,3 +1,4 @@
+import { CONTENT_CARRIER_KINDS, CONTENT_CARRIER_LABELS, type ProjectEntryKind } from "@workshop/domain";
 import { AlertTriangle, CheckCircle2, XCircle } from "lucide-react";
 import { useRef } from "react";
 import { ConfirmDialog } from "../../../components/ui/confirm-dialog";
@@ -107,9 +108,12 @@ function resolveProfileTitle(input: {
   projectTitle: string;
   versionSuffix: string;
 }): string {
-  if (input.metadataIssue?.tab === "advanced") return "进阶声明";
-  if (input.metadataIssue?.tab === "release") return "版本更新与文件";
-  return `作品资料（《${input.projectTitle.trim() || "未命名"}》${input.versionSuffix}）`;
+  if (input.metadataIssue?.tab === "advanced")
+    return input.metadataIssue.kind === "requirements" ? "搭配与冲突" : "变量与 Token";
+  if (input.metadataIssue?.tab === "release") return "版本说明";
+  if (input.metadataIssue?.tab === "profile" && input.metadataIssue.fieldId === "project-project-type")
+    return "分类与标签";
+  return `基本资料（《${input.projectTitle.trim() || "未命名"}》${input.versionSuffix}）`;
 }
 
 function resolveProfileDescription(input: {
@@ -144,6 +148,7 @@ export function ProjectSubmissionReview({
   pendingCover,
   pendingGallery,
   pendingFileLabels,
+  pendingEntryCounts,
   fileError,
   frozen,
   hasWorkingVersion,
@@ -174,6 +179,7 @@ export function ProjectSubmissionReview({
   pendingCover: boolean;
   pendingGallery: boolean;
   pendingFileLabels: string[];
+  pendingEntryCounts?: Partial<Record<ProjectEntryKind, number | undefined>>;
   fileError: boolean;
   frozen: boolean;
   hasWorkingVersion: boolean;
@@ -224,7 +230,11 @@ export function ProjectSubmissionReview({
 
   const confirmLabel = resolveConfirmLabel({ canConfirm, replacementWarning, needsAutoSave, kind: effectiveKind });
   const versionSuffix = versionLabel ? ` · v${versionLabel.replace(/^v/i, "")}` : "";
-  const pendingFileSuffix = pendingFileLabels.length > 0 ? ` · 待传 ${pendingFileLabels.join("、")}` : "";
+  const fileSummary = CONTENT_CARRIER_KINDS.map((kind) => ({
+    kind,
+    saved: inventory.entries.filter((entry) => entry.kind === kind).length,
+    pending: pendingEntryCounts?.[kind],
+  }));
 
   function go(fn: () => void) {
     pendingJumpRef.current = fn;
@@ -301,11 +311,39 @@ export function ProjectSubmissionReview({
 
         <ChecklistRow
           status={resolveFilesRowStatus({ filesBlocked, check })}
-          title={`草稿内容文件与本地自检（已保存 ${saved} 条${pendingFileSuffix}）`}
+          title="本地自检"
           description={resolveFilesDescription({ inventory, hasAnyContent, check })}
           actionLabel={filesBlocked ? "去上传文件" : isCheckBlocked ? "查看阻断项" : undefined}
           onAction={filesBlocked ? () => go(onJumpToFiles) : isCheckBlocked ? () => go(jumpToCheck) : undefined}
         />
+
+        {pendingEntryCounts && !inventory.loading && !inventory.error && inventory.provenance !== "changed" ? (
+          <section className="grid gap-2 rounded-lg border border-border bg-surface-input p-3">
+            <strong className="text-sm text-ink">本次将提交的内容</strong>
+            <div className="grid gap-1.5">
+              {fileSummary.map(({ kind, saved, pending }) => (
+                <div className="flex items-center justify-between gap-2" key={kind}>
+                  <span className="text-muted">{CONTENT_CARRIER_LABELS[kind]}</span>
+                  <span className={pending === undefined ? "text-muted" : "font-medium text-ink"}>
+                    {pending === undefined
+                      ? saved
+                        ? `${saved} 条（保留草稿内容）`
+                        : "未添加"
+                      : `${saved} → ${pending} 条（保存时${saved ? "替换" : "新增"}）`}
+                  </span>
+                </div>
+              ))}
+              <div className="flex justify-between gap-2 text-muted">
+                <span>作品资料</span>
+                <span>{metadataDirty ? "保存未保存修改" : "使用已保存资料"}</span>
+              </div>
+              <div className="flex justify-between gap-2 text-muted">
+                <span>封面</span>
+                <span>{pendingCover ? "上传新封面" : "不替换"}</span>
+              </div>
+            </div>
+          </section>
+        ) : null}
 
         {isCheckBlocked && blockingFindings.length > 0 ? (
           <div className="grid gap-2 rounded-lg border border-danger/40 bg-danger/10 p-3">
@@ -377,11 +415,10 @@ export function ProjectSubmissionReview({
         ) : null}
 
         {pendingAutoSaveSummary.length > 0 ? (
-          <ChecklistRow
-            status="warn"
-            title={`还有未保存项：${pendingAutoSaveSummary.join("、")}`}
-            description={`点击下方「${confirmLabel}」会自动按顺序先保存/上传，再提交审核，无需手动来回点击。`}
-          />
+          <p className="m-0 text-muted">
+            {pendingEntryCounts ? "" : `${pendingAutoSaveSummary.join("、")}。 `}
+            确认后将自动保存本次修改，再提交审核。
+          </p>
         ) : null}
 
         {pendingGallery ? (

@@ -37,15 +37,14 @@ export async function checkMarkdownToolbarAndUndo(page, editor) {
 }
 
 export async function checkSubmissionTokenJump(page, editor, openTab, review) {
-  await openTab(editor, "版本更新与文件");
-  await editor.locator("summary").filter({ hasText: "补充整包 Token 实测" }).click();
+  await openTab(editor, "变量与 Token");
   const constantMin = editor.getByRole("textbox", { name: "常态占用下限或单值", exact: true });
   const constantMax = editor.getByRole("textbox", { name: "常态占用上限", exact: true });
   const peakMin = editor.getByRole("textbox", { name: "最高占用下限或单值", exact: true });
 
   await constantMin.fill("90");
   await peakMin.fill("80");
-  await openTab(editor, "作品资料");
+  await openTab(editor, "基本资料");
   await review.click();
   const dialog = page.getByRole("dialog", { name: "核对发版清单并送审", exact: true });
   await dialog.waitFor({ state: "visible" });
@@ -60,7 +59,7 @@ export async function checkSubmissionTokenJump(page, editor, openTab, review) {
   await peakMin.fill("");
   await constantMin.fill("120");
   await constantMax.fill("80");
-  await openTab(editor, "作品资料");
+  await openTab(editor, "基本资料");
   await review.click();
   await dialog.waitFor({ state: "visible" });
   await dialog.getByRole("button", { name: "前往修改", exact: true }).click();
@@ -73,12 +72,11 @@ export async function checkSubmissionTokenJump(page, editor, openTab, review) {
 
   await constantMin.fill("");
   await constantMax.fill("");
-  await openTab(editor, "作品资料");
+  await openTab(editor, "基本资料");
 }
 
 export async function checkUnfinishedDependencyLocate(editor, openTab) {
-  await openTab(editor, "进阶声明");
-  await editor.getByText("前置依赖、冲突与推荐搭配", { exact: true }).click();
+  await openTab(editor, "搭配与冲突");
   await editor.getByRole("button", { name: "+ 添加前置依赖" }).click();
   await editor
     .getByRole("status")

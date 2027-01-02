@@ -52,9 +52,10 @@ export async function runWorldbookEstimateReceiptCheck({ api, base, browser, che
         if (new URL(req.url()).pathname.startsWith(project) && req.method() !== "GET") writes.push(req.method());
       });
       await editor
-        .getByRole("tab", { name: /^版本更新与文件/ })
+        .getByRole("tab", { name: /^世界书/ })
         .first()
         .click();
+      await editor.getByRole("button", { name: /^管理已保存世界书/ }).click();
       const row = editor.getByRole("button", { name: /删除已保存条目.*文件内第 1 条/ });
       await row.click();
       await page.route(
@@ -70,7 +71,7 @@ export async function runWorldbookEstimateReceiptCheck({ api, base, browser, che
       ]);
       assert(deleted.ok() && failed.status() === 503, "deletion succeeds even when its follow-up read fails");
       await editor
-        .getByRole("tab", { name: /^作品资料/ })
+        .getByRole("tab", { name: /^基本资料/ })
         .first()
         .click();
       const summary = editor.getByRole("textbox", { name: "卡片简介（选填）" });

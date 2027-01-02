@@ -18,8 +18,7 @@ export async function runStartPackCheck(ctx) {
     await create.getByRole("combobox", { name: "主要分类（必选）", exact: true }).selectOption("开局设定");
     const startTagGroup = create
       .locator(".tag-group")
-      .filter({ has: page.locator("summary", { hasText: /^开局要素/ }) });
-    await startTagGroup.locator("summary").click();
+      .filter({ has: page.getByRole("heading", { name: "开局要素", exact: true }) });
     await startTagGroup.getByRole("button", { name: "开局剧本", exact: true }).click();
     await startTagGroup.getByRole("button", { name: "初始装备与道具", exact: true }).click();
     const [createRes] = await Promise.all([
@@ -35,7 +34,7 @@ export async function runStartPackCheck(ctx) {
     const editor = page.getByRole("region", { name: "E2E 开局骑士团 · 编辑项目", exact: true });
     await editor.waitFor({ state: "visible" });
     await editor
-      .getByRole("tab", { name: /^版本更新与文件/ })
+      .getByRole("tab", { name: /^开局设定/ })
       .first()
       .click();
 
@@ -82,13 +81,12 @@ export async function runStartPackCheck(ctx) {
     });
 
     const startRow = editor.getByRole("region", { name: "开局设定" });
-    await startRow.getByRole("button", { name: /^查看明细/ }).click();
     await editor.getByText("[工坊] 边境骑士团 · 开局：雪夜哨站").waitFor({ state: "visible" });
     await editor.getByText("[工坊] 边境骑士团 · 装备：制式长剑").waitFor({ state: "visible" });
 
     const [uploadStartRes] = await Promise.all([
       page.waitForResponse((res) => res.url().endsWith("/files/start") && res.request().method() === "PUT"),
-      startRow.getByRole("button", { name: "保存开局设定", exact: true }).click(),
+      editor.getByRole("button", { name: "保存草稿", exact: true }).click(),
     ]);
     assert(uploadStartRes.status() === 200, `start upload ${uploadStartRes.status()}`);
     await startRow.getByText("已保存", { exact: true }).waitFor({ state: "visible" });

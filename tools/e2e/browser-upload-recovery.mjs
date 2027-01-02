@@ -27,7 +27,7 @@ async function openDraftReleaseTab(browser, base, observePage, title) {
   const editor = page.getByRole("region", { name: `${title} · 编辑项目`, exact: true });
   await editor.waitFor({ state: "visible" });
   await editor
-    .getByRole("tab", { name: /^版本更新与文件/ })
+    .getByRole("tab", { name: /^世界书/ })
     .first()
     .click();
   return { context, page, editor };
@@ -64,6 +64,7 @@ export async function runUploadRecoveryChecks(ctx) {
         mimeType: "application/json",
         buffer: Buffer.from(makeWorldbookJson("核对条目", "顶部保存失联测试正文"), "utf8"),
       });
+      await editor.getByRole("tab", { name: /^正则/ }).first().click();
       await editor.locator("#regex-file").setInputFiles({
         name: "local-regex.json",
         mimeType: "application/json",
@@ -113,10 +114,16 @@ export async function runUploadRecoveryChecks(ctx) {
       assert(worldbookPuts === 1, `verify must not duplicate worldbook upload, got ${worldbookPuts}`);
       assert(regexPuts === 1, `expected 1 regex upload after verify, got ${regexPuts}`);
 
-      const wbRow = editor.getByRole("region", { name: "世界书" });
       const rxRow = editor.getByRole("region", { name: "正则" });
-      await wbRow.getByText("已保存", { exact: true }).waitFor({ state: "visible" });
       await rxRow.getByText("已保存", { exact: true }).waitFor({ state: "visible" });
+      await editor
+        .getByRole("tab", { name: /^世界书/ })
+        .first()
+        .click();
+      await editor
+        .getByRole("region", { name: "世界书" })
+        .getByText("已保存", { exact: true })
+        .waitFor({ state: "visible" });
     } finally {
       await closeContext(context);
     }

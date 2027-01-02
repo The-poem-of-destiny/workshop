@@ -171,22 +171,31 @@ const KIND_BADGE_CLASSES: Record<ProjectEntryKind, string> = {
 
 export function CurrentVersionEntries({
   inventory,
+  kind,
   metadataUnsaved = false,
   busy,
   checkPending = false,
   frozen,
   dirty,
+  galleryPending = false,
   onDelete,
 }: {
   inventory: ReturnType<typeof useSavedEntries>;
+  kind?: ProjectEntryKind;
   metadataUnsaved?: boolean;
   busy: boolean;
   checkPending?: boolean;
   frozen: boolean;
   dirty: boolean;
+  galleryPending?: boolean;
   onDelete: (kind: Entry["kind"], key: string) => Promise<void>;
 }) {
-  const { entries, loading, error: readError, refresh } = inventory;
+  const { entries: allEntries, loading, error: readError, refresh } = inventory;
+  const entries = useMemo(
+    () => (kind ? allEntries.filter((entry) => entry.kind === kind) : allEntries),
+    [allEntries, kind],
+  );
+  const [manageExpanded, setManageExpanded] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dialogError, setDialogError] = useState<{ message: string; nonRetryable: boolean } | null>(null);
   const [selected, setSelected] = useState<Entry | null>(null);
@@ -194,7 +203,7 @@ export function CurrentVersionEntries({
   const [kindFilter, setKindFilter] = useState<"all" | ProjectEntryKind>("all");
   const [query, setQuery] = useState("");
   const current = selected && entries.includes(selected) ? selected : null;
-  const isLastEntry = !loading && !readError && entries.length === 1;
+  const isLastEntry = !loading && !readError && allEntries.length === 1;
   const panel = useRef<HTMLElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const refreshButton = useRef<HTMLButtonElement>(null);
@@ -285,6 +294,19 @@ export function CurrentVersionEntries({
     }
   }
 
+  if (kind && !manageExpanded && !loading && !readError) {
+    return entries.length ? (
+      <button
+        type="button"
+        aria-expanded={false}
+        onClick={() => setManageExpanded(true)}
+        className="self-start rounded-md border border-border px-3 py-2 text-xs text-muted hover:text-ink"
+      >
+        管理已保存{CONTENT_CARRIER_LABELS[kind]}（{entries.length} 条）
+      </button>
+    ) : null;
+  }
+
   return (
     <section
       ref={panel}
@@ -306,6 +328,16 @@ export function CurrentVersionEntries({
             <p className="m-0 mt-0.5 text-xs text-muted">无需重复上传。删除条目不会影响已公开的版本。</p>
           ) : null}
         </div>
+        {kind && manageExpanded ? (
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => setManageExpanded(false)}
+            className="text-xs text-muted hover:text-ink"
+          >
+            收起管理
+          </button>
+        ) : null}
         <button
           ref={refreshButton}
           type="button"
@@ -320,7 +352,7 @@ export function CurrentVersionEntries({
         </button>
       </div>
 
-      {metadataUnsaved && !frozen && entries.some((entry) => entry.kind === "worldbook") ? (
+      {!kind && metadataUnsaved && !frozen && entries.some((entry) => entry.kind === "worldbook") ? (
         <p className="m-0 rounded-md border border-warning/35 bg-warning/10 px-3 py-2 text-xs text-warning">
           标题或主要分类有未保存修改；点击「保存草稿」后，采用默认分组的世界书条目名将同步更新为最新格式（已指定独立子组或自定义类别的条目保持不变）。
         </p>
@@ -332,32 +364,34 @@ export function CurrentVersionEntries({
       {entries.length > 0 ? (
         <>
           <div className="flex flex-wrap items-center justify-between gap-2.5">
-            <fieldset
-              className="m-0 flex flex-wrap items-center gap-1.5 border-0 p-0"
-              aria-label="按文件类型筛选已保存条目"
-            >
-              {(["all", ...CONTENT_CARRIER_KINDS] as const).map((kind) => {
-                if (kind !== "all" && counts[kind] === 0 && kindFilter !== kind) return null;
-                const active = kindFilter === kind;
-                const label = kind === "all" ? "全部" : CONTENT_CARRIER_LABELS[kind];
-                return (
-                  <button
-                    key={kind}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => setKindFilter(kind)}
-                    className={clsx(
-                      "rounded-full border px-2.5 py-1 text-xs transition-colors",
-                      active
-                        ? "border-accent-border bg-accent-soft font-semibold text-accent-strong"
-                        : "border-border bg-surface-input text-muted hover:text-ink",
-                    )}
-                  >
-                    {label} ({counts[kind]})
-                  </button>
-                );
-              })}
-            </fieldset>
+            {!kind ? (
+              <fieldset
+                className="m-0 flex flex-wrap items-center gap-1.5 border-0 p-0"
+                aria-label="按文件类型筛选已保存条目"
+              >
+                {(["all", ...CONTENT_CARRIER_KINDS] as const).map((kind) => {
+                  if (kind !== "all" && counts[kind] === 0 && kindFilter !== kind) return null;
+                  const active = kindFilter === kind;
+                  const label = kind === "all" ? "全部" : CONTENT_CARRIER_LABELS[kind];
+                  return (
+                    <button
+                      key={kind}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setKindFilter(kind)}
+                      className={clsx(
+                        "rounded-full border px-2.5 py-1 text-xs transition-colors",
+                        active
+                          ? "border-accent-border bg-accent-soft font-semibold text-accent-strong"
+                          : "border-border bg-surface-input text-muted hover:text-ink",
+                      )}
+                    >
+                      {label} ({counts[kind]})
+                    </button>
+                  );
+                })}
+              </fieldset>
+            ) : null}
 
             {entries.length > 6 || query.length > 0 ? (
               <Input
@@ -373,7 +407,9 @@ export function CurrentVersionEntries({
 
           {dirty && !frozen ? (
             <p className="m-0 rounded-md border border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning">
-              检测到未保存资料或待上传文件，请先点击顶栏「保存草稿」后再删除已保存条目。
+              {galleryPending
+                ? "请先上传或取消选择详情展示图。其余未保存资料或待上传文件可点击顶栏「保存草稿」保存。"
+                : "检测到未保存资料或待上传文件，请先点击顶栏「保存草稿」后再删除已保存条目。"}
             </p>
           ) : null}
 
@@ -417,7 +453,9 @@ export function CurrentVersionEntries({
                       isLastEntry
                         ? "这是当前版本仅剩的最后 1 条内容，不能直接删空；如需替换请先上传新文件"
                         : dirty
-                          ? "请先保存未保存的资料或上传待传文件后再删除条目"
+                          ? galleryPending
+                            ? "请先上传或取消选择详情展示图"
+                            : "请先保存未保存的资料或上传待传文件后再删除条目"
                           : undefined
                     }
                     onClick={() => {

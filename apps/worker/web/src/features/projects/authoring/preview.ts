@@ -164,6 +164,10 @@ function normalizeRegexEntry(value: unknown, index: number): RegexEntryPreview {
   };
 }
 
+export function previewRegexEntries(raw: unknown): RegexEntryPreview[] {
+  return extractProjectEntries(raw, "regex").map(({ entry, index }) => normalizeRegexEntry(entry, index));
+}
+
 function parseRegexText(
   text: string,
 ): ParseResult<{ raw: unknown[]; needsArraySerialization: boolean; entries: RegexEntryPreview[] }> {
@@ -318,6 +322,10 @@ function toStartEntryPreview(item: ExtractedStartEntry): StartEntryPreview {
     contentChars: countCodePoints(item.content),
     content: item.content,
   };
+}
+
+export function previewStartEntries(raw: unknown): StartEntryPreview[] {
+  return extractStartPackEntries(raw).map(toStartEntryPreview);
 }
 
 export async function loadStartAsset(file: File, projectId?: string | null): Promise<ParseResult<StartAsset>> {

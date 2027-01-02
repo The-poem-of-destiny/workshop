@@ -10,7 +10,7 @@ export const mixedTokenWorldbook = {
 
 export async function checkMixedTokenEstimate(editor) {
   await editor
-    .getByRole("tab", { name: /^进阶声明/ })
+    .getByRole("tab", { name: /^变量与 Token/ })
     .first()
     .click();
   const details = editor.locator("details").filter({ hasText: "按单个世界书条目微调" });
