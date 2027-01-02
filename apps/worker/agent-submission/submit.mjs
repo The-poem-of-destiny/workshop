@@ -468,28 +468,70 @@ function metadataDiff(before, after) {
   return Object.fromEntries(Object.entries(after).filter(([key, value]) => !isDeepStrictEqual(value, before[key])));
 }
 
+function record(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function primitiveId(value) {
+  if (typeof value === "string") return value.trim() ? value : null;
+  return typeof value === "number" && Number.isFinite(value) ? String(value) : null;
+}
+
+// Match the domain's raw entry shapes and stable keys without importing the
+// server's normalization/rendering logic into the distributed CLI.
 function contentEntries(kind, value) {
-  if (!value) return [];
-  if (kind === "worldbook") {
-    const entries = Array.isArray(value) ? value : value.entries;
-    return Object.entries(entries ?? {}).map(([key, entry]) => ({
-      id: entry?.uid ?? (Array.isArray(entries) ? null : key),
-      name: entry?.comment ?? entry?.name ?? key,
-      entry,
-    }));
-  }
-  if (kind === "regex") {
-    return (Array.isArray(value) ? value : (value.regex_scripts ?? value.regexScripts ?? value.scripts ?? [value])).map(
-      (entry) => ({ id: entry?.id, name: entry?.scriptName, entry }),
+  if (kind === "start") {
+    return [
+      ["openings", "opening"],
+      ["contents", "content"],
+    ].flatMap(([group, prefix]) =>
+      (Array.isArray(value?.[group]) ? value[group] : []).filter(record).map((entry) => {
+        const id = primitiveId(entry.id);
+        const entryKey = id === null ? null : `${prefix}:${id}`;
+        return {
+          id: entryKey,
+          entryKey,
+          nameScope: prefix,
+          name: group === "openings" ? entry.name : entry.content?.data?.name,
+          entry,
+        };
+      }),
     );
   }
-  return ["contents", "openings"].flatMap((group) =>
-    (value[group] ?? []).map((entry) => ({
-      id: entry?.id == null ? null : `${group}:${entry.id}`,
-      name: entry?.name ?? entry?.content?.name ?? entry?.id,
-      entry,
-    })),
-  );
+  let entries = value;
+  if (!Array.isArray(value)) {
+    if (!record(value)) return [];
+    const singleRegex =
+      kind === "regex" &&
+      typeof value.scriptName === "string" &&
+      value.scriptName.trim() &&
+      typeof value.replaceString === "string";
+    // A single regex rule may have unrelated metadata named "entries".
+    if (singleRegex) entries = [value];
+    else if (Array.isArray(value.entries) || record(value.entries)) entries = value.entries;
+    else if (kind === "regex") entries = value.regex_scripts ?? value.regexScripts ?? value.scripts ?? [value];
+    else return [];
+  }
+  const keyed = !Array.isArray(entries);
+  return Object.entries(entries)
+    .filter(([, entry]) => record(entry))
+    .map(([key, entry]) => {
+      const id = kind === "worldbook" ? entry.uid : entry.id;
+      let entryKey = `index:${key}`;
+      if (keyed) entryKey = `object:${key}`;
+      else if (kind === "regex" && primitiveId(id) !== null) entryKey = `id:${id}`;
+      else if (kind === "worldbook") {
+        const stableId =
+          primitiveId(id) ?? primitiveId(entry.extensions?.cw_entry_id) ?? primitiveId(entry.extensions?.cw_entry_key);
+        if (stableId && stableId !== "uid:") entryKey = stableId.startsWith("uid:") ? stableId : `uid:${stableId}`;
+      }
+      return {
+        id: id ?? (keyed ? key : null),
+        entryKey,
+        name: kind === "worldbook" ? (entry.comment ?? entry.name ?? (keyed ? key : null)) : entry.scriptName,
+        entry,
+      };
+    });
 }
 
 function entryChanges(kind, before, after) {
@@ -498,14 +540,19 @@ function entryChanges(kind, before, after) {
   const remainingOld = new Set(old);
   const remainingNext = new Set(next);
   const pairs = [];
-  // Match only unique identifiers/names; duplicate or missing identifiers do
-  // not justify guessing which old entry has been replaced.
-  for (const field of ["id", "name"]) {
+  // Match only unique identifiers/names; do not infer identity from index alone.
+  for (const field of ["entryKey", "name"]) {
     const index = (rows) => {
       const values = new Map();
       for (const row of rows) {
-        const key = row[field] == null || row[field] === "" ? null : String(row[field]);
-        if (key !== null) values.set(key, values.has(key) ? null : row);
+        const raw = row[field];
+        // Positional fallbacks describe an entry's location, not its identity.
+        const key =
+          raw == null || raw === "" || (field === "entryKey" && raw.startsWith("index:")) ? null : String(raw);
+        if (key !== null) {
+          const scoped = field === "name" && row.nameScope ? `${row.nameScope}:${key}` : key;
+          values.set(scoped, values.has(scoped) ? null : row);
+        }
       }
       return values;
     };
@@ -520,14 +567,15 @@ function entryChanges(kind, before, after) {
       }
     }
   }
-  const label = (row) => ({ id: row.id ?? null, name: row.name ?? null });
+  const label = (row) => ({ id: row.id ?? null, entryKey: row.entryKey ?? null, name: row.name ?? null });
   pairs.sort(([a], [b]) => old.indexOf(a) - old.indexOf(b));
   const containerFields = kind === "worldbook" ? ["entries"] : kind === "start" ? ["contents", "openings"] : null;
-  const envelopeChanges = containerFields
-    ? [...new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])].filter(
-        (key) => !containerFields.includes(key) && !isDeepStrictEqual(before?.[key], after?.[key]),
-      )
-    : [];
+  const envelopeChanges =
+    containerFields && !Array.isArray(before) && !Array.isArray(after)
+      ? [...new Set([...Object.keys(before ?? {}), ...Object.keys(after ?? {})])].filter(
+          (key) => !containerFields.includes(key) && !isDeepStrictEqual(before?.[key], after?.[key]),
+        )
+      : [];
   return {
     ...(envelopeChanges.length ? { containerFieldsChanged: envelopeChanges } : {}),
     ...(kind === "start" && before?.name !== after?.name
@@ -540,6 +588,7 @@ function entryChanges(kind, before, after) {
       .map(([a, b]) => ({
         ...label(b),
         ...(a.name !== b.name ? { previousName: a.name ?? null } : {}),
+        ...(a.entryKey !== b.entryKey ? { previousEntryKey: a.entryKey ?? null } : {}),
         fields: [...new Set([...Object.keys(a.entry ?? {}), ...Object.keys(b.entry ?? {})])].filter(
           (key) => !isDeepStrictEqual(a.entry?.[key], b.entry?.[key]),
         ),

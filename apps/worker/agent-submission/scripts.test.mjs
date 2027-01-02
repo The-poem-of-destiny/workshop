@@ -542,7 +542,7 @@ describe("submit.mjs local check, optimistic locking, and idempotency", () => {
         author: { id: "u1" },
         visibility: "public",
         publishedVersionId: null,
-        entries: { worldbook: 2, regex: 0, start: 0 },
+        entries: { worldbook: 2, regex: 2, start: 0 },
         coverUrl: null,
         projectType: "角色",
       },
@@ -556,6 +556,12 @@ describe("submit.mjs local check, optimistic locking, and idempotency", () => {
         { uid: 2, comment: "删除", content: "b" },
       ],
     };
+    const regex = {
+      entries: {
+        first: { id: "legacy", scriptName: "规则甲", findRegex: "a", replaceString: "a" },
+        second: { id: "legacy", scriptName: "规则乙", findRegex: "b", replaceString: "b" },
+      },
+    };
     let failUpload = true;
     await withMockServer(
       (req) => {
@@ -563,6 +569,7 @@ describe("submit.mjs local check, optimistic locking, and idempotency", () => {
         if (req.method === "GET" && req.url === "/api/v1/projects/p1/draft")
           return { json: { ...draft, latestSubmission: { version_id: "v1", status: "superseded" } } };
         if (req.method === "GET" && req.url.endsWith("/files/worldbook")) return { json: original };
+        if (req.method === "GET" && req.url.endsWith("/files/regex")) return { json: regex };
         if (req.headers["if-match"] !== String(draft.rowVersion)) return { status: 412 };
         if (req.method === "POST" && req.url === "/api/v1/projects/p1/versions") {
           Object.assign(draft.project, JSON.parse(req.body));
@@ -594,7 +601,7 @@ describe("submit.mjs local check, optimistic locking, and idempotency", () => {
         const projects = await run(["projects"]);
         assert.equal(projects.items[0].draftState, "fork");
         assert.equal(projects.items[0].title, "旧作品");
-        await run(["pull", "p1", "--dir", dir, "--only", "metadata,worldbook"]);
+        await run(["pull", "p1", "--dir", dir, "--only", "metadata,worldbook,regex"]);
         const metaPath = path.join(dir, "metadata.json");
         const bookPath = path.join(dir, "worldbook.json");
         const metadata = JSON.parse(readFileSync(metaPath, "utf8"));
@@ -609,6 +616,10 @@ describe("submit.mjs local check, optimistic locking, and idempotency", () => {
             ],
           }),
         );
+        const regexPath = path.join(dir, "regex.json");
+        const reordered = structuredClone(regex);
+        reordered.entries.second.scriptName = "规则乙新名称";
+        writeFileSync(regexPath, JSON.stringify(reordered));
         const count = requests.length;
         const conflictPull = await runNodeScriptAsync(SUBMIT_SCRIPT, ["pull", "p1", "--dir", dir], env);
         assert.equal(conflictPull.ok, false);
@@ -621,6 +632,19 @@ describe("submit.mjs local check, optimistic locking, and idempotency", () => {
         assert.equal(book.modified[0].name, "新名");
         assert.equal(book.added[0].id, 3);
         assert.equal(book.deleted[0].id, 2);
+        const rx = diff.changes.find((change) => change.kind === "regex");
+        assert.deepEqual(rx.added, []);
+        assert.deepEqual(rx.deleted, []);
+        assert.deepEqual(rx.modified, [
+          {
+            id: "legacy",
+            entryKey: "object:second",
+            name: "规则乙新名称",
+            previousName: "规则乙",
+            fields: ["scriptName"],
+          },
+        ]);
+        writeFileSync(regexPath, JSON.stringify(regex));
         const partial = await runNodeScriptAsync(SUBMIT_SCRIPT, ["save-draft", "--dir", dir], env);
         assert.equal(partial.ok, false);
         assert.equal(draft.rowVersion, 8);
